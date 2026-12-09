@@ -1,0 +1,1779 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('Styles') ?>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="logo"><div class="brandlogo" role="img" aria-label="Orbix"></div><div class="tag">Admin Panel</div></div>
+    <div class="row hidden" id="topActions" style="gap:12px">
+      <button class="icon-btn" id="refreshBtn" title="Refresh" aria-label="Refresh">
+        <svg class="ico" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+      </button>
+      <div class="av-wrap">
+        <button class="av-btn" id="avBtn" aria-haspopup="true" aria-expanded="false">
+          <span id="avInit"><span class="av">A</span></span>
+          <span class="av-txt"><b id="whoami">admin</b><small id="avRole">Admin ▾</small></span>
+        </button>
+        <div class="av-menu hidden" id="avMenu">
+          <div class="av-head"><span id="avInit2"><span class="av">A</span></span><div><b id="whoami2">admin</b><div class="muted" style="font-size:12px">Signed in</div></div></div>
+          <button data-am="settings">⚙ Settings</button>
+          <button data-am="password">🔑 Change password</button>
+          <button data-am="admins">👥 Admin team</button>
+          <button data-am="logout" class="danger">⎋ Log out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOGIN -->
+  <div id="login" class="card" style="max-width:380px;margin:60px auto">
+    <h3>Admin login</h3>
+    <form id="loginForm">
+      <div class="field"><label>Admin ID</label><input name="id" autocomplete="username" required></div>
+      <div class="field"><label>Password</label><input name="pw" type="password" autocomplete="current-password" required></div>
+      <button class="btn block" type="submit">Log in</button>
+    </form>
+    <div id="loginMsg"></div>
+  </div>
+
+  <!-- APP -->
+  <div id="app" class="hidden">
+    <div class="tabs">
+      <button class="tab on" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="requests">Requests <span id="reqCount"></span></button>
+      <button class="tab" data-tab="customers">Customers</button>
+      <button class="tab" data-tab="newinv">New Invoice</button>
+      <button class="tab" data-tab="invoices">Invoices</button>
+      <button class="tab" data-tab="subs">Subscriptions</button>
+      <button class="tab" data-tab="products">Products</button>
+      <button class="tab" data-tab="reports">Report</button>
+      <button class="tab" data-tab="settings">Settings</button>
+    </div>
+    <section id="tab-overview"></section>
+    <section id="tab-customers" class="hidden"></section>
+    <section id="tab-newinv" class="hidden"></section>
+    <section id="tab-invoices" class="hidden"></section>
+    <section id="tab-subs" class="hidden"></section>
+    <section id="tab-requests" class="hidden"></section>
+    <section id="tab-products" class="hidden"></section>
+    <section id="tab-reports" class="hidden"></section>
+    <section id="tab-settings" class="hidden"></section>
+    <div class="foot" id="foot"></div>
+  </div>
+</div>
+
+<script>const CFG = <?!= JSON.stringify(config) ?>;</script>
+<?!= include('Shared') ?>
+<script>
+  /* ---------------- session ---------------- */
+  let TOKEN = '', ADMIN = '', D = null, TAB = 'overview';
+  const store = { get(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } },
+                  set(k,v){ try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k,v); } catch(e){} } };
+
+  async function api(fn, ...args){
+    try { return await run(fn, TOKEN, ...args); }
+    catch (e) { if (errMsg(e).includes('SESSION_EXPIRED')) { logout(); throw new Error('Session expired. Please log in again.'); } throw e; }
+  }
+  function showApp(on){
+    $('#login').classList.toggle('hidden', on); $('#app').classList.toggle('hidden', !on);
+    $('#topActions').classList.toggle('hidden', !on);
+    if (on) setAvatar(store.get('orbix_n') || ADMIN, store.get('orbix_r'), store.get('orbix_av'));
+  }
+  function logout(){ if (TOKEN) run('adminLogout', TOKEN).catch(()=>{}); TOKEN = ''; ADMIN = ''; TEAM = null; store.set('orbix_t', null); store.set('orbix_a', null); showApp(false); }
+
+  $('#loginForm').onsubmit = async e => {
+    e.preventDefault(); $('#loginMsg').innerHTML = '';
+    const f = Object.fromEntries(new FormData(e.target));
+    try {
+      const r = await busy(e.submitter, () => run('adminLogin', f.id, f.pw));
+      TOKEN = r.token; ADMIN = r.id; store.set('orbix_t', TOKEN); store.set('orbix_a', ADMIN); store.set('orbix_n', r.name || r.id); store.set('orbix_r', r.role || ''); store.set('orbix_av', r.avatar || ''); TEAM = null;
+      e.target.reset(); showApp(true); await load();
+    } catch (err) { $('#loginMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+  };
+  $('#refreshBtn').onclick = async e => {
+    const b = e.currentTarget; if (b.classList.contains('loading')) return;
+    b.classList.add('loading'); b.setAttribute('aria-busy', 'true');           // only the inner icon spins (see .icon-btn.loading .ico)
+    try { await load(); toast('Updated'); } finally { b.classList.remove('loading'); b.removeAttribute('aria-busy'); }
+  };
+  $('#avBtn').onclick = e => { e.stopPropagation(); const m = $('#avMenu'); m.classList.toggle('hidden'); $('#avBtn').setAttribute('aria-expanded', !m.classList.contains('hidden')); };
+  document.addEventListener('click', e => { if (!e.target.closest('.av-wrap')) $('#avMenu').classList.add('hidden'); });
+  $$('#avMenu [data-am]').forEach(b => b.onclick = () => {
+    $('#avMenu').classList.add('hidden');
+    const a = b.dataset.am;
+    if (a === 'logout') return logout();
+    go('settings');
+    if (a === 'password') setTimeout(() => $('#pwForm [name=old]')?.focus(), 50);
+    if (a === 'admins') setTimeout(() => $('#teamCard')?.scrollIntoView({ behavior: 'smooth' }), 300);
+    if (a === 'settings') setTimeout(() => $('#meForm [name=name]')?.focus(), 300);
+  });
+
+  $$('.tab').forEach(t => t.onclick = () => go(t.dataset.tab));
+  function go(tab){
+    TAB = tab;
+    $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
+    $$('#app > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
+    window.scrollTo(0, 0);
+  }
+
+  async function load(){
+    try { D = await api('adminDashboard'); renderAll(); }
+    catch (e) { toast(errMsg(e)); }
+  }
+  function renderAll(){
+    $('#foot').innerHTML = footerLine();
+    const nNew = D.requests.filter(r => r.status === 'Processing').length;
+    $('#reqCount').innerHTML = nNew ? `<span class="badge b-Unpaid">${nNew}</span>` : '';
+    renderOverview(); renderRequests(); renderCustomers(); renderNewInvoice(); renderInvoices(); renderSubs(); renderProducts(); renderReports(); renderSettings();
+  }
+  const allServices = extra => [...new Set([...(D ? D.products.map(p => p.name) : []), ...CFG.services, ...(extra ? [extra] : [])])];
+
+  const custOf = cid => D.customers.find(c => c.cid === cid) || { cid, name: '?' };
+  /* ---- Contact buttons: WhatsApp and Messenger show ONLY when that contact is saved for the customer ---- */
+  const ICON_WA = '<svg class="ct-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 2a8 8 0 1 1-4.2 14.8l-.3-.2-2.6.7.7-2.5-.2-.3A8 8 0 0 1 12 4zm-3.1 3.7c-.2 0-.5 0-.7.3-.3.3-.9.9-.9 2.1s.9 2.4 1 2.6c.1.2 1.8 2.8 4.4 3.8 2.2.9 2.6.7 3.1.6.5 0 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.2-.2-.5-.3l-1.7-.8c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-.3-.1-1.1-.4-2-1.2-.8-.7-1.3-1.5-1.4-1.8-.1-.2 0-.4.1-.5l.4-.4.3-.4c.1-.2 0-.3 0-.5l-.8-1.8c-.2-.4-.4-.4-.5-.4h-.6z"/></svg>';
+  const ICON_MS = '<svg class="ct-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2C6.4 2 2 6.1 2 11.6c0 2.9 1.2 5.4 3.1 7.1v3.3l3-1.7c1.2.3 2.5.5 3.9.5 5.6 0 10-4.1 10-9.6S17.6 2 12 2zm1 12.9-2.5-2.7-5 2.7 5.5-5.8 2.6 2.7 4.9-2.7-5.5 5.8z"/></svg>';
+  const waBtn = (phone, text, label = 'WhatsApp') => phone ? `<a class="btn wa sm ct-btn" target="_blank" rel="noopener" href="${waUrl(phone, text)}" title="Open WhatsApp chat">${ICON_WA}<span>${label}</span></a>` : '';
+  /** Messenger chat link from a saved facebook.com / m.me / messenger.com link, username or numeric ID */
+  function msgrUrl(v){
+    v = String(v || '').trim().replace(/^@/, ''); if (!v) return '';
+    if (/^(www\.|web\.|m\.)?(m\.me|facebook\.com|fb\.com|messenger\.com)\//i.test(v)) v = 'https://' + v;   // "m.me/name"
+    if (!/^https?:\/\//i.test(v)) return 'https://m.me/' + encodeURIComponent(v);
+    try {
+      const u = new URL(v), host = u.hostname.replace(/^(www|m|web|mobile)\./, '');
+      if (host === 'm.me' || host === 'messenger.com') return u.href;
+      const id = u.searchParams.get('id');                                  // facebook.com/profile.php?id=123
+      if (id) return 'https://m.me/' + encodeURIComponent(id);
+      const slug = u.pathname.split('/').filter(Boolean)[0];                // facebook.com/username
+      return slug ? 'https://m.me/' + encodeURIComponent(slug) : u.href;
+    } catch (e) { return ''; }
+  }
+  /** Messenger can't pre-fill text, so the button copies the message first, then opens the chat */
+  const msgrBtn = (link, text, label = 'Messenger') => { const url = msgrUrl(link); return url ? `<a class="btn msgr sm ct-btn" target="_blank" rel="noopener" href="${esc(url)}" data-msgr-text="${esc(text || '')}" title="${text ? 'Copies the message, then opens Messenger' : 'Open Messenger chat'}">${ICON_MS}<span>${label}</span></a>` : ''; };
+  /** Short handle for a saved Messenger link (m.me/<this>) */
+  const msgrHandle = v => { const u = msgrUrl(v); return u ? u.replace(/^https?:\/\/(www\.)?/, '').replace(/^messenger\.com\/t\//, 'm.me/') : ''; };
+  /** Action buttons: both, one, or none, depending on what is saved */
+  const contactBtns = (c, text) => c ? waBtn(c.whatsapp, text) + msgrBtn(c.messenger, text) : '';
+  /** Table cell: WhatsApp and/or Messenger badge with a one-click copy icon, or — when neither is saved */
+  const contactCell = c => {
+    const out = [];
+    if (c && c.whatsapp) out.push(`<div class="cp">${waBtn(c.whatsapp, `Hi ${c.name}, `, '+' + esc(c.whatsapp))}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</div>`);
+    if (c && msgrUrl(c.messenger)) out.push(`<div class="cp">${msgrBtn(c.messenger, '', esc(msgrHandle(c.messenger)))}${copyBtn(msgrUrl(c.messenger), 'Messenger link')}</div>`);
+    return out.length ? `<div class="ct-cell">${out.join('')}</div>` : '<span class="muted">—</span>';
+  };
+  const ICON_EYE = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  /** Compact contact cell: WhatsApp icon + copy, Messenger icon + copy, on one row; — when neither is saved */
+  const contactIcons = c => {
+    const out = [];
+    if (c && c.whatsapp) out.push(`<span class="ci-pair"><a class="icon-chat wa" target="_blank" rel="noopener" href="${waUrl(c.whatsapp, `Hi ${c.name}, `)}" title="WhatsApp +${esc(c.whatsapp)}" aria-label="WhatsApp">${ICON_WA}</a>${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>`);
+    const u = c && msgrUrl(c.messenger);
+    if (u) out.push(`<span class="ci-pair"><a class="icon-chat ms" target="_blank" rel="noopener" href="${esc(u)}" title="Messenger ${esc(msgrHandle(c.messenger))}" aria-label="Messenger">${ICON_MS}</a>${copyBtn(u, 'Messenger link')}</span>`);
+    return out.length ? `<div class="ci-row">${out.join('')}</div>` : '<span class="muted">—</span>';
+  };
+  // One listener for every Messenger button in the app: copy the prepared message first, then the m.me link opens.
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('[data-msgr-text]'); if (!a) return;
+    const t = a.dataset.msgrText; if (!t || !navigator.clipboard) return;
+    navigator.clipboard.writeText(t).then(() => toast('Message copied. Paste it in Messenger.'), () => {});
+  });
+  function bindMsgr(){}
+  const monthName = ym => { const [y, m] = String(ym || '').split('-').map(Number); return y ? new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' }) : ''; };
+  /** Donut chart (SVG). segs = [{label, value, color}] — percentages are each part's share of the total. */
+  function donut(title, segs, centerTop, centerSub){
+    const total = segs.reduce((a, x) => a + Math.max(0, Number(x.value) || 0), 0);
+    const r = 42, C = 2 * Math.PI * r, gap = total && segs.filter(x => x.value > 0).length > 1 ? 1.5 : 0;
+    let off = 0;
+    const arcs = total ? segs.map(x => {
+      const v = Math.max(0, Number(x.value) || 0); if (!v) return '';
+      const len = v / total * C, dash = Math.max(len - gap, 0.01);
+      const pct = Math.round(v / total * 100);
+      const el = `<circle class="dn-seg" r="${r}" cx="60" cy="60" fill="none" stroke="${x.color}" stroke-width="14" stroke-dasharray="${dash} ${C - dash}" stroke-dashoffset="${-off}"><title>${esc(x.label)}: ${esc(money(v))} (${pct}%)</title></circle>`;
+      off += len; return el;
+    }).join('') : '';
+    return `<div class="donut">
+      <div class="dn-title">${esc(title)}</div>
+      <div class="dn-body">
+        <svg viewBox="0 0 120 120" class="dn-svg" role="img" aria-label="${esc(title)}">
+          <circle r="${r}" cx="60" cy="60" fill="none" stroke="var(--line)" stroke-width="14"/>
+          <g transform="rotate(-90 60 60)">${arcs}</g>
+          <text x="60" y="58" text-anchor="middle" class="dn-c1">${esc(total ? centerTop : '—')}</text>
+          <text x="60" y="74" text-anchor="middle" class="dn-c2">${esc(total ? centerSub : 'no data yet')}</text>
+        </svg>
+        <ul class="dn-legend">${segs.map(x => `<li><span class="dn-dot" style="background:${x.color}"></span><span class="dn-l">${esc(x.label)}</span>
+          <b>${money(x.value)}</b><span class="muted dn-p">${total ? Math.round(Math.max(0, x.value) / total * 100) : 0}%</span></li>`).join('')}</ul>
+      </div></div>`;
+  }
+  const renewMsg = s => `Hi ${s.name}, your ${CFG.brand} ${s.service}${s.plan ? ' (' + s.plan + ')' : ''} ${s.daysLeft > 0 ? 'expires in ' + s.daysLeft + ' day(s)' : s.daysLeft === 0 ? 'expires today' : 'expired'} on ${s.expiryDate}. Renew for ${money(s.price)}? Your CID: ${s.cid}`;
+
+  /* ---------------- OVERVIEW + TODAY'S REMINDERS ---------------- */
+  function renderOverview(){
+    const payMsg = b => `Hi ${b.name}, a gentle reminder: invoice ${b.invoiceId} has ${money(b.due)} due. ${CFG.paymentInfo[0] || ''} — ${CFG.brand}`;
+    const s = D.stats, R = D.reminders, LM = monthName(s.lastMonth);
+    const moneyPct = (a, b) => (b > 0 ? Math.round(Math.max(0, a || 0) / b * 100) : 0) + '%';
+    const salesChange = !s.lastMonthSales ? (s.monthSales ? 'New' : '0%')
+      : ((d => (d > 0 ? '▲ ' : d < 0 ? '▼ ' : '') + Math.abs(d) + '%')(Math.round(((s.monthSales || 0) - s.lastMonthSales) / s.lastMonthSales * 100)));
+    $('#tab-overview').innerHTML = `
+      <div class="grid g5" style="margin-bottom:14px">
+        <div class="stat click" onclick="go('customers')"><div class="k">Total customers</div><div class="v">${s.totalCustomers ?? D.customers.length}</div><div class="sub">everyone registered</div></div>
+        <div class="stat click" onclick="go('customers')"><div class="k">Active customers</div><div class="v">${s.activeSubs ?? s.customers ?? 0}</div><div class="sub">bought in the last 2 months</div></div>
+        <div class="stat click" onclick="go('customers')"><div class="k">Last month's users</div><div class="v">${s.lastMonthUsers ?? 0}</div><div class="sub">new in ${esc(LM)} · ${s.lastMonthBuyers ?? 0} bought</div></div>
+        <div class="stat click" onclick="go('subs')"><div class="k">Expiring soon</div><div class="v" style="color:var(--amber)">${s.expiring ?? 0}</div><div class="sub">2 days or less left</div></div>
+        <div class="stat click" onclick="go('requests')"><div class="k">Requests processing</div><div class="v" style="color:var(--cyan)">${s.newRequests ?? 0}</div><div class="sub">from customers and admin</div></div>
+        <div class="stat"><div class="k">Sales this month</div><div class="v">${money(s.monthSales)}</div><div class="sub">invoices this month</div></div>
+        <div class="stat click" onclick="go('reports')"><div class="k">Profit this month</div><div class="v" style="color:var(--pos)">${money(s.monthProfit || 0)}</div></div>
+        <div class="stat click" onclick="go('reports')"><div class="k">Last month's profit</div><div class="v" style="color:var(--pos)">${money(s.lastMonthProfit || 0)}</div><div class="sub">${esc(LM)}</div></div>
+        <div class="stat click" onclick="go('invoices')"><div class="k">Total due</div><div class="v" style="color:var(--neg)">${money(s.due)}</div><div class="sub">unpaid invoices</div></div>
+        <div class="stat"><div class="k">This year's sales</div><div class="v">${money(s.yearSales || 0)}</div><div class="sub">${esc(D.today.slice(0, 4))}</div></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <h3 style="margin-top:0">📊 This month at a glance</h3>
+        <div class="grid g2">
+          ${donut('Sales: this month vs last month', [
+              { label: 'This month · ' + monthName(D.today.slice(0, 7)), value: s.monthSales || 0, color: '#0891b2' },
+              { label: 'Last month · ' + LM, value: s.lastMonthSales || 0, color: '#6366f1' }],
+            salesChange, 'vs last month')}
+          ${donut('Profit vs expenses vs due (this month)', [
+              { label: 'Profit', value: s.monthProfit || 0, color: '#10b981' },
+              { label: 'Expenses', value: s.monthExpenses || 0, color: '#6366f1' },
+              { label: 'Due (unpaid)', value: s.monthDue || 0, color: '#ef4444' }],
+            moneyPct(s.monthProfit, (s.monthProfit || 0) + (s.monthExpenses || 0) + (s.monthDue || 0)), 'is profit')}
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="row between" style="margin-bottom:10px">
+          <h3 style="margin:0">🔔 Today's reminders <span class="muted" style="font-weight:500">· ${esc(D.today)}</span></h3>
+          <div class="row">
+            <button class="btn sm" id="sendAll" ${R.pending ? '' : 'disabled'}>Send all pending emails (${R.pending})</button>
+            <button class="btn ghost sm" id="sendDigest">Email me this list</button>
+          </div>
+        </div>
+        <p class="muted" style="margin-top:0">Automatic: every day at ~${CFG.dailyHour}:00 a reminder email goes from your Gmail to each customer whose subscription ends in ${CFG.remindDays.join(' / ')} day(s). <b>✉ Email</b> opens the same formal renewal email so you can edit and send it now. <b>WhatsApp</b> sends a short message from your WhatsApp.</p>
+        ${R.due.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Service</th><th>Expiry</th><th>Email</th><th></th></tr></thead><tbody>
+          ${R.due.map(r => `<tr><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
+            <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
+            <td>${esc(r.expiryDate)}<div class="muted">${r.daysLeft === 0 ? 'today' : r.daysLeft + ' day(s) left'}</div></td>
+            <td>${r.sentToday ? '<span class="badge b-Paid">Sent</span>' : r.email ? '<span class="badge b-Partial">Pending</span>' : '<span class="badge b-Unpaid">No email</span>'}</td>
+            <td class="right"><div class="row" style="justify-content:flex-end">
+              ${contactBtns(r, r.waText || renewMsg(r))}
+              ${r.email ? `<button class="btn ghost sm" data-rmail="${esc(r.subId)}">✉ Email</button>` : ''}
+              <button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted">No renewals due today 🎉</p>'}
+      </div>
+
+      <div class="grid g2">
+        <div class="card">
+          <h3>⏰ Expired, not renewed (last ${CFG.expiredDays} days)</h3>
+          ${R.expired.length ? `<table class="tbl"><tbody>${R.expired.map(r => `<tr>
+            <td><b>${esc(r.name)}</b><div class="muted">${esc(r.service)} · ${esc(r.expiryDate)}</div></td>
+            <td class="right"><div class="row" style="justify-content:flex-end">${contactBtns(r, r.waText || renewMsg(r))}
+            ${r.email ? `<button class="btn ghost sm" data-rmail="${esc(r.subId)}">✉ Email</button>` : ''}
+            <button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">None</p>'}
+        </div>
+        <div class="card">
+          <h3>💳 Unpaid invoices · ${money(R.unpaidTotal)}</h3>
+          ${R.unpaid.length ? `<table class="tbl"><tbody>${R.unpaid.map(b => `<tr>
+            <td><b>${esc(b.name)}</b><div class="muted mono">${esc(b.invoiceId)} · due ${money(b.due)}</div></td>
+            <td class="right"><div class="row" style="justify-content:flex-end">
+              ${contactBtns(b, payMsg(b))}
+              <button class="btn ghost sm" data-mail="${esc(b.cid)}" data-subj="${esc(CFG.brand + ': payment reminder for ' + b.invoiceId)}" data-msg="${esc(`Hi ${b.name},\n\nThis is a gentle reminder that invoice ${b.invoiceId} has ${money(b.due)} due.\n\n${CFG.paymentInfo.join('\n')}\n\nThank you,\n${CFG.owner || CFG.brand}`)}">✉ Email</button>
+              <button class="btn ghost sm" data-view="${esc(b.invoiceId)}">Open</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">All paid 👍</p>'}
+        </div>
+      </div>`;
+    $('#sendAll').onclick = e => busy(e.currentTarget, async () => {
+      try { const r = await api('adminSendAllPending'); toast(`${r.sent} email(s) sent${r.errors.length ? ', ' + r.errors.length + ' failed' : ''}`); await load(); }
+      catch (err) { toast(errMsg(err)); }
+    });
+    $('#sendDigest').onclick = e => busy(e.currentTarget, async () => {
+      try { await api('adminSendDigest'); toast('Digest sent to your email'); } catch (err) { toast(errMsg(err)); }
+    });
+    bindCommon('#tab-overview');
+    bindMsgr('#tab-overview');
+  }
+
+  /* shared row-button handlers */
+  function bindCommon(scope){
+    $$(scope + ' [data-remind]').forEach(b => b.onclick = () => busy(b, async () => {
+      try { await api('adminSendReminder', b.dataset.remind); toast('Reminder email sent'); await load(); } catch (e) { toast(errMsg(e)); }
+    }));
+    $$(scope + ' [data-renew]').forEach(b => b.onclick = () => startRenew(b.dataset.renew));
+    $$(scope + ' [data-mail]').forEach(b => b.onclick = () => emailModal(b.dataset.mail, b.dataset.subj, b.dataset.msg));
+    $$(scope + ' [data-rmail]').forEach(b => b.onclick = () => busy(b, async () => {
+      try { const d = await api('adminRenewalDraft', b.dataset.rmail); emailModal(d.cid, d.subject, d.text, d.whatsapp); } catch (e) { toast(errMsg(e)); }
+    }));
+    $$(scope + ' [data-rwa]').forEach(b => b.onclick = () => busy(b, async () => {
+      try { const d = await api('adminRenewalDraft', b.dataset.rwa); window.open(waUrl(d.phone, d.whatsapp), '_blank'); } catch (e) { toast(errMsg(e)); }
+    }));
+    $$(scope + ' [data-view]').forEach(b => b.onclick = () => openInvoice(b.dataset.view));
+  }
+
+  /** Compose an email from your Gmail to a customer */
+  function emailModal(cid, subject, message, waText){
+    const c = custOf(cid);
+    const m = modal(`<h3>Email ${esc(c.name)}</h3>
+      <div class="muted" style="margin:-8px 0 12px">To: <b>${esc(c.email)}</b> · sent from your Gmail</div>
+      <form id="mailForm">
+        <div class="field"><label>Subject</label><input name="subject" required value="${esc(subject || CFG.brand + ' — ' + c.name)}"></div>
+        <div class="field"><label>Message</label><textarea name="message" required style="min-height:340px;font-size:13px;line-height:1.55">${esc(message || `Hi ${c.name},
+
+`)}</textarea></div>
+        <div class="row" style="justify-content:space-between">
+          <div class="row">${waBtn(c.whatsapp, waText || message || `Hi ${c.name}, `, 'Send on WhatsApp instead')}${msgrBtn(c.messenger, waText || message || `Hi ${c.name}, `, 'Send on Messenger instead')}</div>
+          <div class="row"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Send email</button></div>
+        </div>
+        <div id="mailMsg"></div>
+      </form>`);
+    $('#mailForm', m).onsubmit = async e => {
+      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+      try { await busy(e.submitter, () => api('adminSendEmail', cid, f.subject, f.message)); m.remove(); toast('Email sent to ' + c.email); }
+      catch (err) { $('#mailMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
+  /** Create a product request (ticket) on behalf of a customer */
+  const DUR_OPTS = () => (CFG.durations || [1, 2, 3, 6, 12]);
+  const durLabel = m => Number(m) === 12 ? '1 year' : m + ' month' + (Number(m) > 1 ? 's' : '');
+  function requestModal(cid){
+    const prods = D.products.filter(p => p.plans.some(pl => Number(pl.price) > 0));
+    const methods = CFG.methods || [];
+    const m = modal(`<h3>New product request</h3>
+      <div class="muted" style="margin:-8px 0 12px">Make a ticket for a customer (phone call, WhatsApp, walk-in).</div>
+      <form id="rqForm" novalidate>
+        <div class="field"><label>Customer (CID) *</label><input name="cid" list="rqCids" required value="${esc(cid || '')}" placeholder="CID-2601J" autocomplete="off">
+          <datalist id="rqCids">${D.customers.map(c => `<option value="${esc(c.cid)}">${esc(c.name)}</option>`).join('')}</datalist>
+          <div class="muted" id="rqWho" style="font-size:12px;margin-top:4px"></div></div>
+        <div class="grid g2">
+          <div class="field"><label>Product *</label><select name="productId" id="rqProd" required>
+            ${prods.map(p => `<option value="${esc(p.productId)}">${esc(p.name)}</option>`).join('')}
+            <option value="__other">Others (custom)…</option></select></div>
+          <div class="field" id="rqPlanWrap"><label>Plan *</label><select name="plan" id="rqPlan"></select></div>
+        </div>
+        <div class="item hidden" id="rqOther">
+          <div class="grid g2">
+            <div class="field"><label>Product / website name *</label><input name="customName" placeholder="Canva Pro"></div>
+            <div class="field"><label>Website link</label><input name="customUrl" placeholder="https://www.canva.com"></div>
+          </div>
+          <div class="field"><label>Plan name</label><input name="customPlan" placeholder="Team"></div>
+        </div>
+        <div class="field hidden" id="rqDurWrap"><label>Duration</label>
+          <div class="seg seg-wide" id="rqDur">${DUR_OPTS().map((d, i) => `<button type="button" data-d="${d}" class="${i === 0 ? 'on' : ''}">${durLabel(d)}</button>`).join('')}</div></div>
+        <div class="grid g2">
+          <div class="field"><label>Selling price (${esc(CFG.currency)}) *</label><input name="price" id="rqSell" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></div>
+          <div class="field"><label>Costing price (${esc(CFG.currency)}) <span class="muted">· buying price, private</span></label><input name="cost" id="rqCost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></div>
+        </div>
+        <div class="muted" id="rqAuto" style="font-size:12px;margin:-4px 0 12px"></div>
+        <div class="field"><label>Payment method</label>
+          <div class="seg seg-2" id="rqPay">${methods.map((x, i) => `<button type="button" data-pm="${esc(x.name)}" class="${i === 0 ? 'on' : ''}">${esc(x.type === 'Bank' ? 'Eastern Bank (EBL)' : x.label)}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ' <small>no fee</small>'}</button>`).join('')}</div></div>
+        <div id="rqSum" class="item"></div>
+        <div class="field"><label>Note</label><input name="note" placeholder="Wants it from 10 Dec"></div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Create request</button></div>
+        <div id="rqMsg"></div>
+      </form>`);
+    let months = DUR_OPTS()[0], method = methods[0]?.name;
+    const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+    const isOther = () => $('#rqProd', m).value === '__other';
+    const prod = () => prods.find(x => x.productId === $('#rqProd', m).value);
+    const plan = () => { const p = prod(); return p && p.plans.find(pl => pl.name === $('#rqPlan', m).value); };
+    /** Selling + costing price straight from the plan (each plan has its own duration and price). Both stay editable. */
+    const setDur = d => { months = d; $$('#rqDur [data-d]', m).forEach(x => x.classList.toggle('on', +x.dataset.d === d)); };
+    const autoFill = () => {
+      const v = plan();
+      $('#rqDurWrap', m).classList.toggle('hidden', !isOther());
+      if (isOther() || !v) { $('#rqAuto', m).textContent = isOther() ? 'Type the selling price and your costing price for this custom product.' : ''; sum(); return; }
+      setDur(planMonths(v));
+      $('#rqSell', m).value = r2(v.price);
+      $('#rqCost', m).value = r2(Number(v.cost) || 0);
+      $('#rqAuto', m).innerHTML = `From Products: ${esc(v.name)} · ${money(v.price)} selling · ${money(v.cost || 0)} cost. You can change both.`
+        + (Number(v.cost) ? '' : ' <b style="color:var(--amber)">No buying price saved for this plan yet. Add it in Products.</b>');
+      sum();
+    };
+    const fillPlans = () => {
+      const p = prod(), other = isOther();
+      $('#rqOther', m).classList.toggle('hidden', !other);
+      $('#rqPlanWrap', m).classList.toggle('hidden', other);
+      $('#rqPlan', m).innerHTML = p ? p.plans.filter(pl => Number(pl.price) > 0).map(pl => `<option value="${esc(pl.name)}">${esc(pl.name)} — ${money(pl.price)}</option>`).join('') : '';
+      if (other) { $('#rqSell', m).value = ''; $('#rqCost', m).value = ''; }
+      autoFill();
+    };
+    /** Live breakdown: bKash adds its % on the selling price; its real cost part goes to costing, the rest is extra profit. */
+    const quote = () => {
+      const sell = r2($('#rqSell', m).value), cost = r2($('#rqCost', m).value), mm = methodOf(method) || {};
+      const fee = r2(sell * (Number(mm.fee) || 0) / 100 + (Number(mm.flat) || 0));
+      const feeCost = r2(sell * (Number(mm.costPct) || 0) / 100 + (Number(mm.costFlat) || 0));
+      return { sell, cost, mm, fee, feeCost, share: r2(fee - feeCost), base: r2(sell - cost), net: r2(sell - cost + fee - feeCost), pays: r2(sell + fee) };
+    };
+    const sum = () => {
+      const q = quote(), mm = q.mm, hasFee = q.fee > 0;
+      const sharePct = r2((Number(mm.fee) || 0) - (Number(mm.costPct) || 0));
+      $('#rqSum', m).innerHTML = `
+        <div class="sumrow"><span>Base selling price${isOther() ? '' : ` <span class="muted">· ${esc(plan()?.name || '')}</span>`}</span><span>${money(q.sell)}</span></div>
+        <div class="sumrow"><span>Costing price${hasFee ? ` <span class="muted">· ${money(q.cost)} + ${money(q.feeCost)} bKash ${esc(mm.costPct)}%</span>` : ''}</span><span>${money(q.cost + q.feeCost)}</span></div>
+        ${hasFee ? `<div class="sumrow"><span>bKash charge (${esc(mm.fee)}%) <span class="muted">· paid by customer</span></span><span>+ ${money(q.fee)}</span></div>`
+                 : `<div class="sumrow muted"><span>${esc(mm.type === 'Bank' ? 'Eastern Bank (EBL)' : mm.label || '')} charge</span><span>${money(0)} · no extra fee</span></div>`}
+        <div class="sumrow"><span>Total net profit${hasFee ? ` <span class="muted">· ${money(q.base)} base + ${money(q.share)} bKash ${esc(sharePct)}% share</span>` : ''}</span>
+          <b style="color:${q.net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(q.net)}</b></div>
+        <div class="sumrow total"><span>Customer pays</span><span>${money(q.pays)}</span></div>`;
+    };
+    const who = () => { const c = D.customers.find(x => x.cid.toLowerCase() === $('[name=cid]', m).value.trim().toLowerCase()); $('#rqWho', m).innerHTML = c ? '✅ ' + esc(c.name) : ''; };
+    $('[name=cid]', m).oninput = who; who();
+    $('#rqProd', m).onchange = fillPlans; $('#rqPlan', m).onchange = autoFill;
+    $('#rqSell', m).oninput = sum; $('#rqCost', m).oninput = sum;
+    $$('#rqDur [data-d]', m).forEach(b => b.onclick = () => { months = +b.dataset.d; $$('#rqDur [data-d]', m).forEach(x => x.classList.toggle('on', x === b)); autoFill(); });
+    $$('#rqPay [data-pm]', m).forEach(b => b.onclick = () => { method = b.dataset.pm; $$('#rqPay [data-pm]', m).forEach(x => x.classList.toggle('on', x === b)); sum(); });
+    fillPlans();
+    $('#rqForm', m).onsubmit = async e => {
+      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+      const q = quote();
+      if (!f.cid.trim()) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter the customer CID.</div>';
+      if (q.sell <= 0) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter a selling price.</div>';
+      f.months = months; f.method = method; f.price = q.sell; f.cost = $('#rqCost', m).value === '' ? '' : q.cost;
+      if (f.productId === '__other') f.plan = f.customPlan;
+      try { const r = await busy(e.submitter, () => api('adminCreateRequest', f)); m.remove(); toast(r.requestId + ' created'); await load(); go('requests'); }
+      catch (err) { $('#rqMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
+  /* ---------------- CUSTOMERS ---------------- */
+  const COPY_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M16 1H6a2 2 0 0 0-2 2v12h2V3h10V1zm3 4H10a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H10V7h9v14z"/></svg>';
+  const copyBtn = (text, label) => text ? `<button class="copy-btn" data-copy="${esc(text)}" title="Copy ${esc(label)}" aria-label="Copy ${esc(label)}">${COPY_SVG}</button>` : '';
+  function bindCopy(scope){
+    $$(scope + ' [data-copy]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const t = b.dataset.copy;
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied: ' + t), () => {
+        const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Copied: ' + t);
+      });
+    });
+  }
+  let CUST_F = 'active', CUST_MONTH = false;
+  const lastAct = c => [String(c.lastPurchase || ''), String(c.registeredAt || '').slice(0, 10)].sort().pop();
+  function renderCustomers(q){
+    q = (q ?? $('#custQ')?.value ?? '').toLowerCase();
+    const month = D.today.slice(0, 7);
+    const isActive = c => c.active !== undefined ? c.active : true;
+    const list = D.customers.filter(c => (CUST_F === 'all' || (CUST_F === 'active' ? isActive(c) : !isActive(c))) &&
+      (!CUST_MONTH || lastAct(c).slice(0, 7) === month) &&
+      (!q || [c.cid, c.name, c.repName, c.whatsapp, c.messenger, c.email, c.emails].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => lastAct(b).localeCompare(lastAct(a)) || String(b.registeredAt).localeCompare(String(a.registeredAt)));
+    const counts = { active: D.customers.filter(isActive).length, inactive: D.customers.filter(c => !isActive(c)).length, all: D.customers.length };
+    $('#tab-customers').innerHTML = `
+      <div class="card">
+        <div class="row between" style="margin-bottom:12px">
+          <div class="row">
+            <input id="custQ" placeholder="Search CID, name, phone, email…" value="${esc(q)}" style="width:260px">
+            <div class="chips">${[['active','Active'],['inactive','Inactive'],['all','All']].map(([v,l]) => `<button class="chip-btn ${CUST_F === v ? 'on' : ''}" data-cf="${v}">${l} <span>${counts[v]}</span></button>`).join('')}
+              <button class="chip-btn ${CUST_MONTH ? 'on' : ''}" id="custMonth">This month</button></div>
+          </div>
+          <button class="btn" id="addCust">+ Add customer</button>
+        </div>
+        <div class="muted" style="font-size:12px;margin:-4px 0 8px">${list.length} customer(s) · latest order first · Active = bought in the last ${CFG.activeDays || 60} days</div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>CID</th><th>Name</th><th>Contact</th><th class="hide-sm">Email</th><th class="hide-sm">Last order</th><th class="right">Total purchased</th><th class="right">Due</th><th></th></tr></thead><tbody>
+        ${list.map(c => `<tr><td class="mono nowrap"><div class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</div></td>
+          <td><b>${esc(c.name)}</b>
+            ${c.type === 'Company' ? `<div class="muted" style="font-size:11px">🏢 Company · ${esc(c.repName || '')}</div>` : ''}
+            ${!isActive(c) ? '<span class="badge b-Expired">Inactive</span>' : ''}</td>
+          <td>${contactIcons(c)}</td>
+          <td class="hide-sm"><div class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</div>${c.type === 'Company' && c.emails ? `<div class="muted" style="font-size:11px">${String(c.emails).split(',').length} emails</div>` : ''}</td>
+          <td class="hide-sm">${esc(c.lastPurchase || '—')}</td>
+          <td class="right"><b>${money(c.purchased || 0)}</b><div class="muted" style="font-size:11px">${c.itemCount || 0} item(s)</div></td>
+          <td class="right" style="color:${c.due > 0 ? 'var(--neg)' : 'inherit'}">${money(c.due || 0)}</td>
+          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+            <button class="btn ghost sm icon-only" data-cview="${esc(c.cid)}" title="View details" aria-label="View ${esc(c.name)}">${ICON_EYE}</button>
+            <button class="btn sm" data-bill="${esc(c.cid)}">Invoice</button>
+            <button class="btn ghost sm" data-edit="${esc(c.cid)}">Edit</button></div></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No customers here.</td></tr>'}
+        </tbody></table></div>
+      </div>`;
+    $$('#tab-customers [data-cf]').forEach(b => b.onclick = () => { CUST_F = b.dataset.cf; renderCustomers(); });
+    $('#custMonth').onclick = () => { CUST_MONTH = !CUST_MONTH; renderCustomers(); };
+    $('#custQ').oninput = e => { renderCustomers(e.target.value); const i = $('#custQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
+    $('#addCust').onclick = () => customerModal();
+    $$('#tab-customers [data-edit]').forEach(b => b.onclick = () => customerModal(custOf(b.dataset.edit)));
+    $$('#tab-customers [data-cview]').forEach(b => b.onclick = () => customerView(b.dataset.cview));
+    $$('#tab-customers [data-bill]').forEach(b => b.onclick = () => { renderNewInvoice({ cid: b.dataset.bill }); go('newinv'); });
+    bindCopy('#tab-customers');
+  }
+
+  /** Full customer / company profile + complete order history (latest order first) */
+  function customerView(cid){
+    const c = custOf(cid), isCo = c.type === 'Company';
+    const fmtWhen = d => { d = String(d || ''); const t = d.length > 10 ? ', ' + time12(d.slice(11, 16)) : ''; const x = new Date(d.slice(0, 10) + 'T00:00:00');
+      return (isNaN(x) ? d.slice(0, 10) : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) + t; };
+    const orders = D.invoices.filter(b => b.cid === cid)
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.invoiceId).localeCompare(String(a.invoiceId)));
+    const reqs = D.requests.filter(r => r.cid === cid);
+    const f = (k, v) => `<div><label>${k}</label><div>${v || '—'}</div></div>`;
+    const sum = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
+    const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
+    const m = modal(`<div class="row between"><div><h3 style="margin:0">${esc(c.name)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${badge(c.status || 'Active')}</h3>
+        <div class="muted"><span class="mono">${esc(c.cid)}</span>${copyBtn(c.cid, 'CID')} · customer since ${esc(fmtWhen(c.registeredAt))}</div></div>
+        <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">✉ Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn ghost sm" data-close>Close</button></div></div>
+      <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
+        <div class="grid g3" style="margin-top:10px">
+          ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender))}
+          ${f('Type', esc(c.type || 'Individual'))}
+          ${f('WhatsApp', c.whatsapp ? `<span class="cp">+${esc(c.whatsapp)}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>` : '')}
+          ${f('Messenger', msgrUrl(c.messenger) ? `<span class="cp"><a href="${esc(msgrUrl(c.messenger))}" target="_blank" rel="noopener">${esc(msgrHandle(c.messenger))}</a>${copyBtn(msgrUrl(c.messenger), 'Messenger link')}</span>` : '')}
+          ${f('Email', c.email ? `<span class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</span>` : '')}
+          ${f('Plan wanted', esc(c.product))}
+          ${f('Billing address', esc(addr))}
+          ${f('Last order', esc(c.lastPurchase))}
+          ${c.notes ? f('Notes', esc(c.notes)) : ''}
+          ${isCo && c.customUrl ? f('Custom plan URL', `<a href="${esc(c.customUrl)}" target="_blank" rel="noopener">${esc(c.customUrl)}</a>`) : ''}
+          ${isCo && (Number(c.sellBill) || Number(c.costBill)) ? f('Selling bill', money(c.sellBill)) + f('Costing bill', money(c.costBill)) + f('Bill profit', `<b style="color:var(--pos)">${money((Number(c.sellBill) || 0) - (Number(c.costBill) || 0))}</b>`) : ''}
+        </div>
+        ${isCo ? `<label style="margin-top:6px">Accounts (${accountsOf(c).length})</label>
+          <div class="scroll"><table class="tbl"><thead><tr><th>Sub-CID</th><th>Email</th><th>Billing address</th></tr></thead><tbody>
+          ${accountsOf(c).map((a, i) => `<tr><td class="mono nowrap"><div class="cp">${esc(a.subCid || subCidOf(c.cid, c.name, i))}${copyBtn(a.subCid || subCidOf(c.cid, c.name, i), 'Sub-CID')}</div></td>
+            <td><div class="cp">${esc(a.email)}${copyBtn(a.email, 'email')}</div></td><td>${esc([a.address, a.city, a.postalCode].filter(Boolean).join(', ') || '—')}</td></tr>`).join('')}
+          </tbody></table></div>` : ''}
+      </div>
+      <div class="grid g4" style="margin:14px 0">
+        <div class="stat"><div class="k">Orders</div><div class="v">${orders.length}</div><div class="sub">${c.itemCount || 0} item(s) · ${reqs.length} request(s)</div></div>
+        <div class="stat"><div class="k">Total purchased</div><div class="v">${money(c.purchased || 0)}</div></div>
+        <div class="stat"><div class="k">Paid / Due</div><div class="v" style="color:var(--pos)">${money(c.paid || 0)}</div><div class="sub" style="color:${c.due > 0 ? 'var(--neg)' : 'inherit'}">due ${money(c.due || 0)}</div></div>
+        <div class="stat"><div class="k">Your profit</div><div class="v">${money(c.profit || 0)}</div></div>
+      </div>
+      <h3 style="margin-bottom:4px">Order history (${orders.length})</h3>
+      <div class="muted" style="font-size:12px;margin-bottom:10px">Latest order first</div>
+      ${orders.map((o, n) => `<div class="order-card${n === 0 ? ' latest' : ''}">
+        <div class="row between">
+          <div class="row" style="gap:8px"><a href="#" data-view="${esc(o.invoiceId)}" class="mono"><b>${esc(o.invoiceId)}</b></a>${badge(o.status)}${methodBadge(o.method)}${n === 0 ? '<span class="badge b-New">Latest</span>' : ''}</div>
+          <span class="muted">${esc(fmtWhen(o.date))}</span></div>
+        <div class="scroll"><table class="tbl" style="margin-top:8px"><thead><tr><th>Plan</th><th>Period</th><th class="hide-sm">Account / details</th><th class="right">Price</th><th class="right">Cost</th></tr></thead><tbody>
+          ${(o.items || []).map(it => `<tr><td><b>${esc(it.service)}</b>${it.plan ? `<div class="muted">${esc(it.plan)}</div>` : ''}</td>
+            <td class="nowrap">${esc(it.startDate || '')}${it.expiryDate ? ' → ' + esc(it.expiryDate) : ''}</td>
+            <td class="hide-sm">${it.accountEmail ? `<div class="cp">${esc(it.accountEmail)}${copyBtn(it.accountEmail, 'email')}</div>` : ''}${it.details ? `<div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(it.details)}</div>` : ''}${!it.accountEmail && !it.details ? '<span class="muted">—</span>' : ''}</td>
+            <td class="right">${money(it.price)}</td><td class="right muted">${money(it.cost || 0)}</td></tr>`).join('')}
+        </tbody></table></div>
+        <div class="order-sum">
+          ${sum('Subtotal', money(o.subtotal))}${Number(o.discount) ? sum('Discount', '− ' + money(o.discount)) : ''}
+          ${Number(o.fee) ? sum(`${esc((methodOf(o.method) || {}).label || o.method)} charge`, '+ ' + money(o.fee)) : ''}
+          ${sum('<b>Total</b>', `<b>${money(o.total)}</b>`)}${sum('Paid', money(o.paid))}
+          ${sum('Due', `<span style="color:${o.due > 0 ? 'var(--neg)' : 'inherit'}">${money(o.due)}</span>`)}
+          ${sum('Profit', `<span style="color:var(--pos)">${money(o.profit || 0)}</span>`)}
+        </div>
+        ${o.notes ? `<div class="muted" style="font-size:12px;margin-top:6px">Note: ${esc(o.notes)}</div>` : ''}
+      </div>`).join('') || '<p class="muted">No orders yet.</p>'}`);
+    bindCopy('.modal');
+    $$('[data-view]', m).forEach(a => a.onclick = e => { e.preventDefault(); m.remove(); openInvoice(a.dataset.view); });
+    if ($('#cvMail', m)) $('#cvMail', m).onclick = () => { m.remove(); emailModal(cid); };
+    $('#cvEdit', m).onclick = () => { m.remove(); customerModal(c); };
+    $('#cvReq', m).onclick = () => { m.remove(); requestModal(cid); };
+  }
+
+  /** Company plans: 3 categories. Custom gets its own name / URL / price. */
+  const CO_PLANS = [['ChatGPT', ['GPT Plus', 'Go', 'Pro']], ['Claude', ['Pro', 'Max 5x', 'Ultra']]];
+  const coAbbr = name => (String(name || '').toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, 3);
+  const subCidOf = (cid, coName, i) => `${cid}-${coAbbr(coName)}-${String(i + 1).padStart(2, '0')}`;
+  /** Same rule as the server: CID-<YY><NN><month letter>. Only a preview: the server assigns the real CID on save. */
+  function nextCidPreview(){
+    const yy = String(D.today).slice(2, 4), mon = +String(D.today).slice(5, 7);
+    let max = 0;
+    D.customers.forEach(c => { const k = String(c.cid || '').toUpperCase().replace(/^\s*CID/, '').replace(/[^A-Z0-9]/g, ''); const mm = k.match(/^(\d{2})(\d+)[A-Z]$/); if (mm && mm[1] === yy) max = Math.max(max, +mm[2]); });
+    return 'CID-' + yy + String(max + 1).padStart(2, '0') + 'JFMAMJJASOND'[mon - 1];
+  }
+  const accountsOf = c => {
+    try { const a = JSON.parse(c.accountsJson || '[]'); if (Array.isArray(a) && a.length) return a; } catch (e) {}
+    const noNeed = v => v === 'No need' ? '' : (v || '');
+    const em = String(c.emails || c.email || '').split(/[\s,;]+/).filter(Boolean);
+    return (em.length ? em : ['']).map(e => ({ email: e, address: noNeed(c.address), city: noNeed(c.city), postalCode: noNeed(c.postalCode) }));
+  };
+
+  /** Add / edit customer: Individual (product + one email) or Company (plan category, account cards with Sub-CIDs, bills) */
+  function customerModal(c = {}){
+    const isNew = !c.cid;
+    let type = c.type === 'Company' ? 'Company' : 'Individual', gender = c.gender || '';
+    const prodNames = D.products.map(p => p.name);
+    const needAddr = n => (CFG.addressProducts || []).some(k => String(n || '').toLowerCase().includes(String(k).toLowerCase()));
+    const noNeed = v => v === 'No need' ? '' : v;
+    const isCo = c.type === 'Company', prodStr = String(c.product || '');
+    const coCustom = isCo && /^Custom\b/i.test(prodStr);
+    let accounts = isCo ? accountsOf(c) : [{ email: '', address: '', city: '', postalCode: '' }];
+    let billingOn = coCustom && accounts.some(a => a.address);
+    const mainCid = c.cid || nextCidPreview();
+    const m = modal(`<h3>${isNew ? 'Add customer' : 'Edit ' + esc(c.cid)}</h3>
+      <form id="custForm" novalidate>
+        <div class="seg seg-2" id="cType" style="margin-bottom:12px"><button type="button" data-t="Individual">👤 Individual</button><button type="button" data-t="Company">🏢 Company</button></div>
+        <div class="field" id="indPlan"><label>Plan the customer wants ${isNew ? '*' : ''}</label>
+          <select name="product" id="cProd"><option value="">— Select plan —</option>${prodNames.map(n => `<option ${!isCo && prodStr.startsWith(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="Others">Others</option></select></div>
+        <div id="indWrap">
+          <div class="field"><label>Full name *</label><input name="name" value="${esc(isCo ? '' : c.name)}" placeholder="Tahasin Kabir"></div>
+          <div class="field"><label>Gender</label><div class="seg" id="cGender">${['Male','Female','Other'].map(g => `<button type="button" data-g="${g}" class="${gender === g ? 'on' : ''}">${g === 'Male' ? '♂ ' : g === 'Female' ? '♀ ' : ''}${g}</button>`).join('')}</div></div>
+          <div class="grid g2">
+            <div class="field"><label>WhatsApp <span class="muted">(optional)</span></label><input name="whatsapp" value="${esc(isCo ? '' : c.whatsapp)}" placeholder="01766968514" inputmode="tel"></div>
+            <div class="field"><label>Email *</label><input name="email" type="email" value="${esc(isCo ? '' : c.email)}" placeholder="tahasinkabir@gmail.com"></div>
+          </div>
+          <div id="addrWrap" class="hidden item">
+            <div class="muted" style="font-size:12px;margin-bottom:8px">Billing address is needed for ChatGPT / Claude only.</div>
+            <div class="field"><label>Address *</label><input name="address" value="${esc(isCo ? '' : noNeed(c.address))}" placeholder="House 12, Road 3, Agrabad"></div>
+            <div class="grid g2">
+              <div class="field"><label>City *</label><input name="city" value="${esc(isCo ? '' : noNeed(c.city))}" placeholder="Chattogram"></div>
+              <div class="field"><label>Postal code *</label><input name="postalCode" value="${esc(isCo ? '' : noNeed(c.postalCode))}" placeholder="4100" inputmode="numeric" maxlength="4"></div>
+            </div>
+          </div>
+        </div>
+        <div id="coWrap" class="hidden">
+          <div class="field"><label>Plan the customer wants ${isNew ? '*' : ''}</label>
+            <select id="coPlan"><option value="">— Select plan —</option>
+              ${CO_PLANS.map(([cat, plans]) => `<optgroup label="${cat}">${plans.map(pl => { const v = cat + ' — ' + pl; return `<option value="${esc(v)}" ${isCo && prodStr === v ? 'selected' : ''}>${esc(cat + ' ' + pl)}</option>`; }).join('')}</optgroup>`).join('')}
+              <optgroup label="Custom"><option value="__custom" ${coCustom ? 'selected' : ''}>Custom plan…</option></optgroup></select></div>
+          <div class="item hidden" id="coCustom">
+            <div class="grid g3">
+              <div class="field"><label>Plan name *</label><input name="customPlan" value="${esc(coCustom ? prodStr.replace(/^Custom\s*—\s*/, '') : '')}" placeholder="Canva Teams"></div>
+              <div class="field"><label>URL</label><input name="customUrl" value="${esc(c.customUrl || '')}" placeholder="https://www.canva.com"></div>
+              <div class="field"><label>Price (${esc(CFG.currency)})</label><input name="customPrice" type="number" min="0" step="0.01" value="${esc(c.customPrice || '')}" placeholder="0"></div>
+            </div>
+            <label class="switch"><input type="checkbox" id="coBillOn" ${billingOn ? 'checked' : ''}><span class="sw"></span> Add Billing Address?</label>
+          </div>
+          <div class="field"><label>Company name *</label><input name="coName" id="coName" value="${esc(isCo ? c.name : '')}" placeholder="Orbix Store BD"></div>
+          <div class="grid g2">
+            <div class="field"><label>Representative name *</label><input name="repName" value="${esc(c.repName)}" placeholder="Tahasin Kabir"></div>
+            <div class="field"><label>Representative WhatsApp <span class="muted">(optional)</span></label><input name="repPhone" value="${esc(isCo ? c.whatsapp : '')}" placeholder="01766968514" inputmode="tel"></div>
+          </div>
+          <div class="row between" style="margin:4px 0 8px"><label style="margin:0">Accounts <span class="muted">· one per email</span></label>
+            <span class="muted" style="font-size:12px">Main CID <b class="mono">${esc(mainCid)}</b>${isNew ? ' (assigned on save)' : ''}</span></div>
+          <div id="accList"></div>
+          <button type="button" class="btn ghost sm" id="addAcc" style="margin-bottom:12px">+ Add Account</button>
+          <div class="item"><b>Bill</b>
+            <div class="grid g3" style="margin-top:8px">
+              <div class="field"><label>Costing Bill (${esc(CFG.currency)})</label><input name="costBill" id="coCost" type="number" min="0" step="0.01" value="${esc(c.costBill || '')}" placeholder="0"></div>
+              <div class="field"><label>Selling Bill (${esc(CFG.currency)})</label><input name="sellBill" id="coSell" type="number" min="0" step="0.01" value="${esc(c.sellBill || '')}" placeholder="0"></div>
+              <div class="field"><label>Profit</label><div class="profit-box" id="coProfit"></div></div>
+            </div></div>
+        </div>
+        <div class="field"><label>Messenger <span class="muted">(optional · m.me/ link, Facebook link or handle)</span></label>
+          <input name="messenger" value="${esc(c.messenger)}" placeholder="m.me/username or username"></div>
+        <div class="muted" style="font-size:12px;margin:-6px 0 12px">WhatsApp and Messenger buttons appear only for the contacts you save here.</div>
+        ${isNew ? '' : `<div class="grid g2">
+          <div class="field"><label>Status</label><select name="status">${['Active','Inactive','Blocked'].map(s => `<option ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+          <div class="field"><label>Notes</label><input name="notes" value="${esc(c.notes)}"></div></div>`}
+        <div class="muted" style="font-size:12px;margin-bottom:10px">Payment method is chosen on the final bill (invoice).</div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Save</button></div>
+        <div id="custMsg"></div>
+      </form>`);
+    const coPlan = () => $('#coPlan', m).value, coIsCustom = () => coPlan() === '__custom';
+    const coShowAddr = () => coIsCustom() ? billingOn : needAddr(coPlan());
+    const readAccounts = () => $$('#accList [data-ai]', m).forEach(card => {
+      const a = accounts[+card.dataset.ai]; $$('[data-ak]', card).forEach(i => { a[i.dataset.ak] = i.value; });
+    });
+    const drawAccounts = () => {
+      const showAddr = coShowAddr(), co = $('#coName', m).value;
+      $('#accList', m).innerHTML = accounts.map((a, i) => `<div class="acc-card" data-ai="${i}">
+        <div class="row between"><b>Account ${i + 1}</b>${accounts.length > 1 ? `<button type="button" class="btn ghost sm" data-arm="${i}" title="Remove account">✕</button>` : ''}</div>
+        <div class="field"><label>Email Address *</label><input data-ak="email" type="email" value="${esc(a.email)}" placeholder="staff${i + 1}@company.com"></div>
+        ${showAddr ? `<div class="field"><label>Billing Address *</label><input data-ak="address" value="${esc(a.address)}" placeholder="House 12, Road 3, Agrabad"></div>
+        <div class="grid g2"><div class="field"><label>City *</label><input data-ak="city" value="${esc(a.city)}" placeholder="Chattogram"></div>
+          <div class="field"><label>Postal Code *</label><input data-ak="postalCode" value="${esc(a.postalCode)}" placeholder="4100" inputmode="numeric" maxlength="4"></div></div>` : ''}
+        <div class="sub-cid">Sub-CID <span class="mono" data-sub>${esc(subCidOf(mainCid, co, i))}</span></div>
+      </div>`).join('');
+      $$('[data-arm]', m).forEach(b => b.onclick = () => { readAccounts(); accounts.splice(+b.dataset.arm, 1); drawAccounts(); });
+    };
+    const refreshSubs = () => { const co = $('#coName', m).value; $$('#accList [data-sub]', m).forEach((el, i) => el.textContent = subCidOf(mainCid, co, i)); };
+    const profit = () => {
+      const p = Math.round(((Number($('#coSell', m).value) || 0) - (Number($('#coCost', m).value) || 0)) * 100) / 100;
+      $('#coProfit', m).innerHTML = `<b style="color:${p >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(p)}</b>`;
+    };
+    const sync = () => {
+      $$('#cType [data-t]', m).forEach(b => b.classList.toggle('on', b.dataset.t === type));
+      $('#indWrap', m).classList.toggle('hidden', type !== 'Individual');
+      $('#indPlan', m).classList.toggle('hidden', type !== 'Individual');
+      $('#coWrap', m).classList.toggle('hidden', type !== 'Company');
+      $('#addrWrap', m).classList.toggle('hidden', !needAddr($('#cProd', m).value));
+      $('#coCustom', m).classList.toggle('hidden', !coIsCustom());
+    };
+    $$('#cType [data-t]', m).forEach(b => b.onclick = () => { type = b.dataset.t; sync(); });
+    $$('#cGender [data-g]', m).forEach(b => b.onclick = () => { gender = b.dataset.g; $$('#cGender [data-g]', m).forEach(x => x.classList.toggle('on', x === b)); });
+    $('#cProd', m).onchange = sync;
+    $('#coPlan', m).onchange = () => { readAccounts(); sync(); drawAccounts(); };
+    $('#coBillOn', m).onchange = e => { readAccounts(); billingOn = e.target.checked; drawAccounts(); };
+    $('#coName', m).oninput = refreshSubs;
+    $('#addAcc', m).onclick = () => { readAccounts(); accounts.push({ email: '', address: '', city: '', postalCode: '' }); drawAccounts(); $$('#accList [data-ak="email"]', m).pop()?.focus(); };
+    $('#coSell', m).oninput = profit; $('#coCost', m).oninput = profit;
+    sync(); drawAccounts(); profit();
+    $('#custForm', m).onsubmit = async e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      const data = { type, gender, status: f.status, notes: f.notes, messenger: f.messenger };
+      if (type === 'Company') {
+        readAccounts();
+        const custom = coIsCustom();
+        if (!coPlan()) return $('#custMsg', m).innerHTML = '<div class="msg err">Select the plan the company wants.</div>';
+        Object.assign(data, { name: f.coName, repName: f.repName, whatsapp: f.repPhone,
+          product: custom ? 'Custom — ' + String(f.customPlan || '').trim() : coPlan(), custom, billingOn: custom ? billingOn : needAddr(coPlan()),
+          customUrl: custom ? f.customUrl : '', customPrice: custom ? f.customPrice : '',
+          accounts: accounts.map(a => ({ email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' })),
+          costBill: f.costBill, sellBill: f.sellBill });
+      } else Object.assign(data, { product: f.product, name: f.name, whatsapp: f.whatsapp, email: f.email, address: f.address, city: f.city, postalCode: f.postalCode });
+      if (!isNew) data.cid = c.cid;
+      try { const r = await busy(e.submitter, () => api('adminSaveCustomer', data)); m.remove(); toast('Saved ' + r.cid); await load(); }
+      catch (err) { $('#custMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
+  /* ---------------- ORBIX DATE PICKER (dark, rounded, cyan highlight) ---------------- */
+  const DP_ICON = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>';
+  const DP_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const fmtDate = iso => { if (!iso) return ''; const [y, m, d] = String(iso).split('-').map(Number); if (!y) return iso;
+    return `${d} ${DP_MONTHS[m - 1].slice(0, 3)} ${y}`; };
+  let DP = null;
+  function closeDatePicker(){ if (DP) { DP.pop.remove(); DP.anchor.classList.remove('open'); DP = null; } }
+  function openDatePicker(anchor, value, onPick){
+    if (DP && DP.anchor === anchor) return closeDatePicker();
+    closeDatePicker();
+    const t = today(), base = value || t;
+    let vy = +base.slice(0, 4), vm = +base.slice(5, 7) - 1, focus = base;
+    const pop = document.createElement('div');
+    pop.className = 'dp-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Choose date');
+    const iso = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+    const draw = () => {
+      const startDow = new Date(Date.UTC(vy, vm, 1)).getUTCDay(), ym = iso(vy, vm, 1).slice(0, 7);
+      const cells = Array.from({ length: 42 }, (_, i) => iso(vy, vm, 1 - startDow + i));
+      pop.innerHTML = `<div class="dp-head">
+          <button type="button" class="dp-nav" data-nav="-1" aria-label="Previous month">‹</button>
+          <b>${DP_MONTHS[vm]} ${vy}</b>
+          <button type="button" class="dp-nav" data-nav="1" aria-label="Next month">›</button></div>
+        <div class="dp-grid">${['Su','Mo','Tu','We','Th','Fr','Sa'].map(w => `<span class="dp-dow">${w}</span>`).join('')}
+          ${cells.map(d => `<button type="button" class="dp-day${d.slice(0, 7) !== ym ? ' out' : ''}${d === t ? ' today' : ''}${d === value ? ' on' : ''}${d === focus ? ' focus' : ''}" data-d="${d}" aria-label="${fmtDate(d)}">${+d.slice(8)}</button>`).join('')}</div>
+        <div class="dp-foot"><button type="button" data-clear>Clear</button><button type="button" data-today>Today</button></div>`;
+    };
+    const pick = v => { closeDatePicker(); onPick(v); anchor.focus(); };
+    pop.addEventListener('click', e => {
+      e.stopPropagation();
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.nav) { vm += +b.dataset.nav; if (vm < 0) { vm = 11; vy--; } if (vm > 11) { vm = 0; vy++; } draw(); }
+      else if (b.dataset.d) pick(b.dataset.d);
+      else if (b.hasAttribute('data-clear')) pick('');
+      else if (b.hasAttribute('data-today')) pick(t);
+    });
+    pop.addEventListener('keydown', e => {
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+      if (step) { e.preventDefault(); const [y, m, d] = focus.split('-').map(Number); focus = iso(y, m - 1, d + step); vy = +focus.slice(0, 4); vm = +focus.slice(5, 7) - 1; draw(); pop.querySelector('.dp-day.focus')?.focus(); }
+      if (e.key === 'Enter' && e.target.dataset.d) { e.preventDefault(); pick(e.target.dataset.d); }
+    });
+    draw(); document.body.appendChild(pop); anchor.classList.add('open');
+    const r = anchor.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    pop.style.top = (r.bottom + h + 8 > innerHeight && r.top > h + 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+    DP = { pop, anchor };
+    (pop.querySelector('.dp-day.on') || pop.querySelector('.dp-day.focus'))?.focus();
+  }
+  document.addEventListener('click', e => { if (DP && !DP.pop.contains(e.target) && !DP.anchor.contains(e.target)) closeDatePicker(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDatePicker(); });
+  window.addEventListener('resize', closeDatePicker);
+  document.addEventListener('scroll', e => { if (DP && !DP.pop.contains(e.target)) closeDatePicker(); }, true);
+
+  /* ---------------- NEW INVOICE ---------------- */
+  let INV = null;
+  const productByName = n => D.products.find(p => p.name === n);
+  function blankItem(){
+    const p = D.products.find(x => x.plans.some(pl => Number(pl.price) > 0)) || D.products[0];
+    const pl0 = p && p.plans[0];
+    const it = { service: p ? p.name : '', plan: pl0 ? pl0.name : '', dur: String(pl0 ? planMonths(pl0) : 1), months: pl0 ? planMonths(pl0) : 1, days: '', startDate: today(),
+                 expiryDate: '', details: '', accountEmail: '', price: '', cost: '', costUsd: '', usdRate: defRate() };
+    setExpiry(it); autoPrice(it); return it;
+  }
+  /** BDT per US$ — from Settings (USD rate), 122 if not set */
+  const defRate = () => Number(CFG.usdRate) > 0 ? Number(CFG.usdRate) : 122;
+  const r2c = n => Math.round((Number(n) || 0) * 100) / 100;
+  /** Your cost (৳) = Dollar price × BDT rate, whenever a dollar price is given */
+  const costFromUsd = it => { if (Number(it.costUsd) > 0) it.cost = r2c(Number(it.costUsd) * (Number(it.usdRate) || defRate())); };
+  function addMonths(dateStr, m){
+    if (!dateStr || !m) return '';
+    const [y, mo, d] = dateStr.split('-').map(Number);
+    const r = new Date(Date.UTC(y, mo - 1 + Number(m), d));
+    if (r.getUTCDate() !== d) r.setUTCDate(0);
+    return r.toISOString().slice(0, 10);
+  }
+  function addDays(dateStr, n){
+    if (!dateStr || !n) return '';
+    const [y, mo, d] = dateStr.split('-').map(Number);
+    return new Date(Date.UTC(y, mo - 1, d + Number(n))).toISOString().slice(0, 10);
+  }
+  function setExpiry(it){
+    if (it.dur === 'custom') { it.months = 0; it.expiryDate = addDays(it.startDate, it.days); }
+    else { it.months = Number(it.dur) || 1; it.days = ''; it.expiryDate = addMonths(it.startDate, it.months); }
+  }
+  function autoPrice(it){
+    const p = productByName(it.service), v = p && p.plans.find(x => x.name === it.plan);
+    if (!v) return;
+    // Each plan is priced for its own duration — no per-month multiplying.
+    if (Number(v.price)) it.price = Number(v.price);
+    if (Number(v.costUsd)) it.costUsd = Number(v.costUsd);
+    if (Number(v.cost)) it.cost = Number(v.cost);
+    costFromUsd(it);
+  }
+
+  function renderNewInvoice(prefill){
+    if (prefill || !INV) INV = Object.assign({ cid: '', items: [blankItem()], discount: 0, discountPct: 0, method: CFG.methods[0].name, payStatus: 'due', paid: 0, trxId: '', notes: '', renewOf: [], emailInvoice: true }, prefill || {});
+    INV.items.forEach(it => { if (!it.dur) it.dur = it.days ? 'custom' : String(it.months || 1); if (!it.expiryDate) setExpiry(it); if (!it.usdRate) it.usdRate = defRate(); });
+    $('#tab-newinv').innerHTML = `
+      <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)" id="invGrid">
+        <div class="card">
+          <h3>New invoice ${INV.renewOf.length ? '<span class="badge b-Renewed">Renewal</span>' : ''}${INV.requestId ? ' <span class="badge b-New">From ' + esc(INV.requestId) + '</span>' : ''}</h3>
+          <div class="field"><label>Customer (CID) *</label>
+            <input id="iCid" list="cidList" placeholder="CID-2601J" value="${esc(INV.cid)}" autocomplete="off">
+            <datalist id="cidList">${D.customers.map(c => `<option value="${esc(c.cid)}">${esc(c.name)}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''}</option>`).join('')}</datalist>
+            <div id="iCust" class="muted" style="margin-top:6px"></div></div>
+          <div id="items"></div>
+          <div class="row"><button class="btn ghost sm" id="addItem">+ Add item</button><span id="bulkWrap"></span></div>
+        </div>
+        <div class="card">
+          <h3>Final bill</h3>
+          <div class="field"><label>Payment method</label>
+            <div class="seg seg-2" id="iPm">${CFG.methods.map(x => `<button type="button" data-pm="${esc(x.name)}" class="${INV.method === x.name ? 'on' : ''}">${esc(x.type === 'Bank' ? 'Eastern Bank (EBL)' : x.label)}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ''}</button>`).join('')}</div></div>
+          <div id="iWarn">${invWarn(INV.method)}</div>
+          <div class="field"><label>Discount (%)</label><div class="suffix-wrap"><input id="iDisc" type="number" min="0" max="100" step="0.01" value="${esc(INV.discountPct || '')}" placeholder="0"><span class="suffix">%</span></div></div>
+          <label>Payment status</label>
+          <div class="seg" id="iPay">
+            <button type="button" data-ps="due" class="${INV.payStatus === 'due' ? 'on' : ''}">Due</button>
+            <button type="button" data-ps="partial" class="${INV.payStatus === 'partial' ? 'on' : ''}">Partial</button>
+            <button type="button" data-ps="full" class="${INV.payStatus === 'full' ? 'on' : ''}">Full Paid</button>
+          </div>
+          <div class="field ${INV.payStatus === 'partial' ? '' : 'hidden'}" id="iPaidWrap"><label>Amount received now (${esc(CFG.currency)})</label>
+            <input id="iPaid" type="number" min="0" step="0.01" value="${INV.payStatus === 'partial' ? esc(INV.paid) : ''}" placeholder="500"></div>
+          <div class="field ${INV.payStatus === 'due' ? 'hidden' : ''}" id="iTrxWrap"><label>TrxID / reference</label><input id="iTrx" value="${esc(INV.trxId)}" placeholder="bKash TrxID"></div>
+          <div class="field"><label>Notes</label><input id="iNotes" value="${esc(INV.notes)}"></div>
+          <div id="iSum" style="margin:12px 0"></div>
+          <label class="row" style="color:var(--text);font-weight:500"><input type="checkbox" id="iEmail" style="width:auto" ${INV.emailInvoice ? 'checked' : ''}> Email invoice to customer</label>
+          <button class="btn block" id="iSave" style="margin-top:10px">Create invoice</button>
+          <div id="iMsg"></div>
+        </div>
+      </div>`;
+    if (innerWidth < 760) $('#invGrid').style.gridTemplateColumns = '1fr';
+    renderItems(); recalc(); showCust();
+    $('#iCid').oninput = e => { INV.cid = e.target.value; showCust(); };
+    $('#addItem').onclick = () => { INV.items.push(blankItem()); renderItems(); recalc(); };
+    $$('#iPm [data-pm]').forEach(b => b.onclick = () => { INV.method = b.dataset.pm; $$('#iPm [data-pm]').forEach(x => x.classList.toggle('on', x === b)); $('#iWarn').innerHTML = invWarn(INV.method); recalc(); });
+    $('#iDisc').oninput = e => { INV.discountPct = e.target.value; recalc(); };
+    $('#iPaid').oninput = e => { INV.paid = e.target.value; recalc(); };
+    $$('#iPay [data-ps]').forEach(b => b.onclick = () => {
+      INV.payStatus = b.dataset.ps;
+      $$('#iPay [data-ps]').forEach(x => x.classList.toggle('on', x === b));
+      $('#iPaidWrap').classList.toggle('hidden', INV.payStatus !== 'partial');
+      $('#iTrxWrap').classList.toggle('hidden', INV.payStatus === 'due');
+      if (INV.payStatus === 'partial') { INV.paid = $('#iPaid').value; $('#iPaid').focus(); }
+      recalc();
+    });
+    $('#iTrx').oninput = e => INV.trxId = e.target.value;
+    $('#iNotes').oninput = e => INV.notes = e.target.value;
+    $('#iEmail').onchange = e => INV.emailInvoice = e.target.checked;
+    $('#iSave').onclick = e => saveInvoice(e.currentTarget);
+  }
+
+  /** Warning for a charged method, with the split (cost vs. your profit) — admin only */
+  function invWarn(methodName){
+    const m = methodOf(methodName); if (!m || !(Number(m.fee) || Number(m.flat))) return '';
+    const share = r2c((Number(m.fee) || 0) - (Number(m.costPct) || 0));
+    return `<div class="warn">⚠️ <div><b>Extra charge:</b> ${esc(m.label)} adds a ${esc(chargeText(m.fee, m.flat))} charge on the bill. ${esc(m.costPct)}% is the cash-out cost you pay and ${esc(share)}% goes to your profit. Pay with EBL (Eastern Bank) to avoid extra charges.</div></div>`;
+  }
+
+  function findCust(id){
+    const k = cidKey(id);
+    return k && (D.customers.find(x => cidKey(x.cid) === k) || D.customers.find(x => cidKey(x.cid).slice(0, -1) === k));
+  }
+  function showCust(){
+    const id = INV.cid.trim().toUpperCase(), c = findCust(id);
+    $('#iCust').innerHTML = c ? `✅ <b>${esc(c.name)}</b>${c.type === 'Company' ? ' 🏢' : ''}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''} · ${esc(c.email)}${c.due > 0 ? ` · <span style="color:var(--neg)">previous due ${money(c.due)}</span>` : ''}` : (id ? '⚠️ Customer not found' : '');
+    const emails = c && c.type === 'Company' ? String(c.emails || '').split(',').map(x => x.trim()).filter(Boolean) : [];
+    $('#bulkWrap').innerHTML = emails.length > 1 ? `<button class="btn sm" id="bulkBtn">🏢 Bulk: one item per company email (${emails.length})</button>` : '';
+    if ($('#bulkBtn')) $('#bulkBtn').onclick = () => {
+      const base = INV.items[0] || blankItem();
+      INV.items = emails.map(e => Object.assign({}, base, { accountEmail: e }));
+      renderItems(); recalc(); toast(emails.length + ' items — one per email');
+    };
+  }
+
+  function renderItems(){
+    const prodOpts = it => D.products.map(p => `<option ${it.service === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
+      `<option value="__other" ${!productByName(it.service) ? 'selected' : ''}>Others…</option>`;
+    $('#items').innerHTML = INV.items.map((it, i) => {
+      const p = productByName(it.service), other = it.service !== '' && !p;
+      return `
+      <div class="item" data-i="${i}">
+        <div class="row between" style="margin-bottom:8px"><b>Item ${i + 1}</b>${INV.items.length > 1 ? `<button class="btn ghost sm" data-rm="${i}">Remove</button>` : ''}</div>
+        <div class="grid g3">
+          <div class="field"><label>Plan</label><select data-k="svcSel">${prodOpts(it)}</select>
+            ${other || it.service === '' ? `<input data-k="service" value="${esc(it.service)}" placeholder="Product / website name" style="margin-top:6px">` : ''}</div>
+          <div class="field"><label>Plan</label>${p && p.plans.length ? `<select data-k="plan">${p.plans.map(v => `<option ${it.plan === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>`
+            : `<input data-k="plan" value="${esc(it.plan)}" placeholder="Personal / Shared">`}</div>
+          <div class="field"><label>Duration</label><select data-k="dur">${[1,2,3,6,12].map(d => `<option value="${d}" ${String(it.dur) === String(d) ? 'selected' : ''}>${durLabel(d)}</option>`).join('')}<option value="custom" ${it.dur === 'custom' ? 'selected' : ''}>Custom days</option></select>
+            ${it.dur === 'custom' ? `<input data-k="days" type="number" min="1" value="${esc(it.days)}" placeholder="Days, e.g. 45" style="margin-top:6px">` : ''}</div>
+        </div>
+        <div class="grid g3">
+          <div class="field"><label>Start</label><button type="button" class="dp-input" data-dp="startDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.startDate) || 'Pick a date')}</span></button></div>
+          <div class="field"><label>Expiry <span class="muted">· auto</span></label><button type="button" class="dp-input" data-dp="expiryDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.expiryDate) || 'Pick a date')}</span></button></div>
+          <div class="field"><label>Price (${esc(CFG.currency)})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}"></div>
+        </div>
+        <div class="grid g3">
+          <div class="field"><label>Dollar Price ($) <span class="muted">· private</span></label><input type="number" min="0" step="0.01" data-k="costUsd" value="${esc(it.costUsd)}" placeholder="18"></div>
+          <div class="field"><label>BDT Rate per Dollar (${esc(CFG.currency)}/$)</label><input type="number" min="0" step="0.01" data-k="usdRate" value="${esc(it.usdRate)}" placeholder="${esc(defRate())}"></div>
+          <div class="field"><label>Your cost (${esc(CFG.currency)}) <span class="muted">· $ × rate</span></label><input type="number" min="0" step="0.01" data-k="cost" value="${esc(it.cost)}" placeholder="0"></div>
+        </div>
+        <div class="field"><label>Account email <span class="muted">(optional)</span></label><input data-k="accountEmail" value="${esc(it.accountEmail)}" placeholder="staff1@company.com"></div>
+        <div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (profile, screen, login notes…)</span></label>
+          <textarea data-k="details" style="min-height:56px" placeholder="Profile 2, 4K, renew on the 7th">${esc(it.details)}</textarea></div>
+      </div>`; }).join('');
+    $$('#items [data-k]').forEach(inp => inp.oninput = inp.onchange = e => {
+      const i = +e.target.closest('[data-i]').dataset.i, k = e.target.dataset.k, it = INV.items[i], v = e.target.value;
+      const live = e.type === 'input' && e.target.tagName !== 'SELECT';
+      if (k === 'svcSel') {
+        if (e.type !== 'change') return;
+        if (v === '__other') { it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; it.costUsd = ''; }
+        else { it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.costUsd = ''; it.cost = '';
+          if (p && p.plans[0]) { it.dur = String(planMonths(p.plans[0])); setExpiry(it); } autoPrice(it); }
+        return renderItems(), recalc();
+      }
+      if (k === 'dur') { if (e.type !== 'change') return; it.dur = v; setExpiry(it);
+        const p = productByName(it.service), cur = p && p.plans.find(x => x.name === it.plan);
+        const twin = p && v !== 'custom' && p.plans.find(x => planMonths(x) === +v && (!cur || planType(x) === planType(cur)));
+        if (twin && twin.name !== it.plan) { it.plan = twin.name; it.costUsd = ''; it.cost = ''; autoPrice(it); }
+        return renderItems(), recalc(); }
+      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.costUsd = ''; it.cost = '';
+        const p = productByName(it.service), pl = p && p.plans.find(x => x.name === v);
+        if (pl) { it.dur = String(planMonths(pl)); setExpiry(it); }
+        autoPrice(it); return renderItems(), recalc(); }
+      it[k] = v;
+      const row = $(`[data-i="${i}"]`);
+      if (k === 'days') { setExpiry(it); autoPrice(it); $('[data-dp="expiryDate"] span', row).textContent = fmtDate(it.expiryDate);
+        $('[data-k="price"]', row).value = it.price; $('[data-k="cost"]', row).value = it.cost; $('[data-k="costUsd"]', row).value = it.costUsd; }
+      if (k === 'costUsd' || k === 'usdRate') { if (k === 'costUsd' && !v) it.cost = ''; costFromUsd(it); $('[data-k="cost"]', row).value = it.cost; }
+      if (live || e.type === 'change') recalc();
+    });
+    $$('#items [data-rm]').forEach(b => b.onclick = () => { INV.items.splice(+b.dataset.rm, 1); renderItems(); recalc(); });
+    // custom calendar: picking Start recalculates Expiry from the Duration
+    $$('#items [data-dp]').forEach(b => b.onclick = () => {
+      const i = +b.closest('[data-i]').dataset.i, it = INV.items[i], k = b.dataset.dp;
+      openDatePicker(b, it[k], v => {
+        it[k] = v;
+        if (k === 'startDate') setExpiry(it);
+        const row = $(`[data-i="${i}"]`);
+        $('[data-dp="startDate"] span', row).textContent = fmtDate(it.startDate) || 'Pick a date';
+        $('[data-dp="expiryDate"] span', row).textContent = fmtDate(it.expiryDate) || 'Pick a date';
+        recalc();
+      });
+    });
+  }
+
+  function calc(subtotal, discount, methodName){
+    const m = CFG.methods.find(x => x.name === methodName) || { fee: 0, flat: 0 };
+    const r2 = n => Math.round(n * 100) / 100;
+    const base = r2(subtotal - (Number(discount) || 0));
+    const fee = methodCharge(m, base);
+    const feeCost = r2(base * (Number(m.costPct) || 0) / 100 + (Number(m.costFlat) || 0));
+    return { base, fee, feeCost, feePct: m.fee, feeFlat: m.flat, total: r2(base + fee) };
+  }
+  function recalc(){
+    const sub = INV.items.reduce((s, it) => s + (Number(it.price) || 0), 0);
+    const pct = Math.min(100, Math.max(0, Number(INV.discountPct) || 0));
+    INV.discount = r2c(sub * pct / 100);                     // % of the subtotal → amount the server stores
+    const c = calc(sub, INV.discount, INV.method);
+    if (INV.payStatus === 'due') INV.paid = 0;
+    if (INV.payStatus === 'full') INV.paid = c.total;
+    const paid = Number(INV.paid) || 0;
+    const costSum = INV.items.reduce((t, it) => t + (Number(it.cost) || 0), 0);
+    const usdSum = INV.items.reduce((t, it) => t + (Number(it.costUsd) || 0), 0);
+    const profit = c.base - costSum + c.fee - c.feeCost;
+    $('#iSum').innerHTML = `
+      <div class="sumrow"><span>Subtotal (${INV.items.length} item${INV.items.length > 1 ? 's' : ''})</span><span>${money(sub)}</span></div>
+      ${Number(INV.discount) ? `<div class="sumrow"><span>Discount (${esc(pct)}%)</span><span>− ${money(INV.discount)}</span></div>` : ''}
+      <div class="sumrow"><span>${esc((methodOf(INV.method) || {}).label || INV.method)} charge${(c.feePct || c.feeFlat) ? ' (' + chargeText(c.feePct, c.feeFlat) + ')' : ''}</span><span>${money(c.fee)}</span></div>
+      <div class="sumrow total"><span>Customer pays</span><span>${money(c.total)}</span></div>
+      <div class="private">
+        <div class="sumrow"><span>Your cost${usdSum ? ` ($${Math.round(usdSum * 100) / 100})` : ''}</span><span>${money(costSum)}</span></div>
+        ${c.fee ? `<div class="sumrow"><span>bKash cash-out you pay (${chargeText((methodOf(INV.method) || {}).costPct, 0) || '0%'})</span><span>${money(c.feeCost)}</span></div>
+        <div class="sumrow"><span>Charge margin → profit</span><span>${money(c.fee - c.feeCost)}</span></div>` : ''}
+        <div class="sumrow" style="color:${profit >= 0 ? 'var(--pos)' : 'var(--neg)'};font-weight:700"><span>Your profit</span><span>${money(profit)}</span></div>
+      </div>
+      <div class="sumrow"><span>Paid now</span><span>${money(paid)}</span></div>
+      <div class="sumrow" style="font-weight:800;color:${c.total - paid > 0 ? 'var(--neg)' : 'var(--pos)'}"><span>Due</span><span>${money(Math.max(0, c.total - paid))}</span></div>
+      ${INV.payStatus === 'partial' && paid >= c.total && c.total > 0 ? '<div class="msg err">Partial amount must be less than the total — choose Full Paid instead.</div>' : ''}`;
+  }
+
+  async function saveInvoice(btn){
+    $('#iMsg').innerHTML = '';
+    try {
+      if (INV.payStatus === 'partial' && !(Number(INV.paid) > 0)) throw new Error('Enter the partial amount received.');
+      if (Number(INV.discountPct) < 0 || Number(INV.discountPct) > 100) throw new Error('Discount must be between 0% and 100%.');
+      INV.items.forEach((it, i) => { if (!String(it.service).trim()) throw new Error('Item ' + (i + 1) + ': write the plan / product name.'); });
+      recalc();
+      const r = await busy(btn, () => api('adminCreateInvoice', INV));
+      INV = null;
+      await load();
+      go('invoices');
+      toast(`${r.invoiceId} created${r.emailed ? ' & emailed' : ''}${r.emailError ? ' (email failed: ' + r.emailError + ')' : ''}`);
+      openInvoice(r.invoiceId);
+    } catch (err) { $('#iMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+  }
+
+  function startRenew(subId){
+    const s = D.subscriptions.find(x => x.subId === subId); if (!s) return;
+    const start = s.expiryDate && s.expiryDate >= D.today ? s.expiryDate : D.today;
+    let months = 1;
+    if (s.startDate && s.expiryDate) {
+      const [a, b] = [s.startDate, s.expiryDate].map(d => d.split('-').map(Number));
+      months = Math.max(1, (b[0] - a[0]) * 12 + (b[1] - a[1]));
+    }
+    const dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
+    const variant = String(s.plan || '').split(' · ')[0];
+    renderNewInvoice({ cid: s.cid, renewOf: [s.subId],
+      items: [{ service: s.service, plan: variant, dur, months: +dur, startDate: start, expiryDate: addMonths(start, +dur),
+                price: s.price, cost: s.cost || '', costUsd: '', details: '', accountEmail: '' }] });
+    go('newinv');
+  }
+
+  /** WhatsApp text for an invoice */
+  function invoiceWaText(inv, c){
+    const bdt = n => 'BDT ' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const mm = methodOf(inv.method) || {};
+    const lines = [`*Invoice ${inv.invoiceId} – ${CFG.storeName || CFG.brand}*`, '', `*CID:* ${c.cid}`, `*Name:* ${c.name}`, `*Date:* ${String(inv.date).slice(0, 10)}`, '', '*Items:*'];
+    (inv.items || []).forEach((it, i) => lines.push(`${i + 1}. ${it.service}${it.plan ? ' – ' + it.plan : ''}${it.accountEmail ? ' (' + it.accountEmail + ')' : ''}`,
+      `   ${it.startDate}${it.expiryDate ? ' → ' + it.expiryDate : ''} · ${bdt(it.price)}`));
+    lines.push('', `*Subtotal:* ${bdt(inv.subtotal)}`);
+    if (inv.discount) lines.push(`*Discount:* − ${bdt(inv.discount)}`);
+    if (inv.fee) lines.push(`*${mm.label || inv.method} charge (${chargeText(inv.feePct, inv.feeFlat)}):* ${bdt(inv.fee)}`);
+    lines.push(`*Total:* ${bdt(inv.total)}`, `*Paid:* ${bdt(inv.paid)}`, `*Due:* ${bdt(inv.due)}`, '');
+    if (inv.due > 0) {
+      const pm = invPayMethod(inv);
+      lines.push(`*Final payable amount: ${bdt(inv.due)}*`, '');
+      if (pm.type === 'Mobile') lines.push('*Pay with bKash* (Personal — Send Money)', `bKash number: ${pm.number || ''}`);
+      else lines.push('*Pay with Eastern Bank PLC (EBL)*', `Account Name: ${pm.accountName || ''}`, `A/C Number: ${pm.accountNumber || ''}`,
+        `Routing Number: ${pm.routing || ''}`, `Branch: ${pm.branch || ''}`, `SWIFT Code: ${pm.swift || ''}`);
+      lines.push('', `⚠️ *Payment Proof Required:* ${PROOF_NOTICE}`, '');
+    } else lines.push('✅ Paid in full — thank you!', '');
+    if (hasClaude(inv)) lines.push('*Important Claude Usage Guidelines*', ...CLAUDE_RULES.map(r => `• *${r[0]}:* ${r[1]}`), `• *Full Policy:* ${CLAUDE_POLICY_URL}`, '');
+    lines.push(`*${CFG.owner || ''}*`, CFG.storeName || CFG.brand);
+    return lines.join('\n');
+  }
+
+  /* ---------------- INVOICES ---------------- */
+  function renderInvoices(){
+    const q = ($('#invQ')?.value || '').toLowerCase(), st = $('#invSt')?.value || '';
+    const list = D.invoices.filter(b => (!st || b.status === st) && (!q || [b.invoiceId, b.cid, b.name, b.itemsText].join(' ').toLowerCase().includes(q)));
+    const keepFocus = document.activeElement?.id === 'invQ';
+    $('#tab-invoices').innerHTML = `
+      <div class="card">
+        <div class="row" style="margin-bottom:12px">
+          <input id="invQ" placeholder="Search invoice, CID, name, service…" value="${esc(q)}" style="max-width:320px">
+          <select id="invSt" style="max-width:160px"><option value="">All status</option>${['Unpaid','Partial','Paid'].map(s => `<option ${st === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+          <span class="muted">${list.length} invoice(s) · due ${money(list.reduce((s, b) => s + b.due, 0))}</span>
+        </div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="hide-sm">Items</th><th class="hide-sm">Method</th><th>Total</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>
+        ${list.map(b => `<tr><td class="mono">${esc(b.invoiceId)}<div class="muted">${esc(String(b.date).slice(0,10))}</div></td>
+          <td><b>${esc(b.name)}</b><div class="muted mono">${esc(b.cid)}</div></td>
+          <td class="hide-sm" style="max-width:260px">${esc(b.itemsText)}</td><td class="hide-sm">${methodBadge(b.method)}</td>
+          <td>${money(b.total)}<div class="muted" style="font-size:11px">profit ${money(b.profit)}</div></td><td>${money(b.due)}</td><td>${badge(b.status)}</td>
+          <td class="right"><button class="btn ghost sm" data-view="${esc(b.invoiceId)}">Open</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No invoices.</td></tr>'}
+        </tbody></table></div>
+      </div>`;
+    $('#invQ').oninput = renderInvoices; $('#invSt').onchange = renderInvoices;
+    if (keepFocus) { const i = $('#invQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    bindCommon('#tab-invoices');
+  }
+
+  function openInvoice(id){
+    const inv = D.invoices.find(b => b.invoiceId === id); if (!inv) return toast('Invoice not found');
+    const c = custOf(inv.cid);
+    inv.payments = D.payments.filter(p => p.invoiceId === id).reverse();
+    const m = modal(`${invoiceHTML(inv, c)}
+      <div class="noprint">
+        ${inv.due > 0 ? `<div class="item" style="margin-top:14px"><b>Record payment</b>
+          <div class="grid g3" style="margin-top:8px">
+            <div class="field"><label>Amount</label><input id="pAmt" type="number" step="0.01" min="0" value="${inv.due}"></div>
+            <div class="field"><label>Received via</label><select id="pMethod">${methodOptions(inv.method)}</select></div>
+            <div class="field"><label>TrxID / ref</label><input id="pTrx"></div>
+          </div><button class="btn ok sm" id="pSave">Save payment</button></div>` : ''}
+        <div class="item"><b>Adjust invoice</b> <span class="muted">(charge & total recalculate)</span>
+          <div class="grid g3" style="margin-top:8px">
+            <div class="field"><label>Payment method</label><select id="eMethod">${methodOptions(inv.method)}</select></div>
+            <div class="field"><label>Discount</label><input id="eDisc" type="number" step="0.01" min="0" value="${inv.discount}"></div>
+            <div class="field"><label>Notes</label><input id="eNotes" value="${esc(inv.notes)}"></div>
+          </div><button class="btn ghost sm" id="eSave">Update invoice</button></div>
+        <div id="mMsg"></div>
+        <div class="row" style="justify-content:space-between;margin-top:12px">
+          <button class="btn bad sm" id="mDel">Delete</button>
+          <div class="row">
+            ${waBtn(c.whatsapp, invoiceWaText(inv, c), 'WhatsApp invoice')}${msgrBtn(c.messenger, invoiceWaText(inv, c), 'Messenger invoice')}
+            <button class="btn ghost sm" id="mEmail">Email to customer</button>
+            <button class="btn ghost sm" onclick="window.print()">Print / PDF</button>
+            <button class="btn sm" data-close>Close</button>
+          </div>
+        </div>
+      </div>`);
+    const fail = err => $('#mMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`;
+    const done = async t => { toast(t); await load(); m.remove(); openInvoice(id); };
+    if ($('#pSave', m)) $('#pSave', m).onclick = e => busy(e.currentTarget, () =>
+      api('adminRecordPayment', id, $('#pAmt', m).value, $('#pTrx', m).value, $('#pMethod', m).value).then(() => done('Payment saved'), fail));
+    $('#eSave', m).onclick = e => busy(e.currentTarget, () =>
+      api('adminUpdateInvoice', id, { method: $('#eMethod', m).value, discount: $('#eDisc', m).value, notes: $('#eNotes', m).value }).then(() => done('Invoice updated'), fail));
+    $('#mEmail', m).onclick = e => busy(e.currentTarget, () => api('adminEmailInvoice', id).then(() => toast('Invoice emailed'), fail));
+    $('#mDel', m).onclick = e => {
+      if (!confirm(`Delete ${id}? Its payments and subscriptions will be deleted too.`)) return;
+      busy(e.currentTarget, () => api('adminDeleteInvoice', id).then(async () => { m.remove(); toast('Deleted'); await load(); }, fail));
+    };
+  }
+
+  /* ---------------- SUBSCRIPTIONS ---------------- */
+  let SUB_F = 'all';
+  /** Subscription status by days past expiry: Active → Expiring (0–3 days left) → Not Renewed (1–15 days late) → Active & Expired (16–45) → Inactive (45+). */
+  const SUB_FILTERS = [['all','All'],['active','Active'],['expiring','Expiring in 2–3 days'],['notrenewed','Not Renewed'],['actexp','Active & Expired'],['inactive','Inactive']];
+  const SUB_CAT_LABEL = { active: 'Active', expiring: 'Expiring in 2–3 days', notrenewed: 'Not Renewed', actexp: 'Active & Expired', inactive: 'Inactive', renewed: 'Renewed', cancelled: 'Cancelled' };
+  function subCat(s){
+    if (s.status === 'Renewed') return 'renewed';
+    if (s.status === 'Cancelled') return 'cancelled';
+    const dl = s.daysLeft;
+    if (dl === null || dl === undefined || dl > 3) return 'active';
+    if (dl >= 0) return 'expiring';
+    if (dl >= -15) return 'notrenewed';
+    if (dl >= -45) return 'actexp';
+    return 'inactive';
+  }
+  const subBadge = s => { const k = subCat(s); return `<span class="badge sb-${k}">${SUB_CAT_LABEL[k]}</span>`; };
+  const subNum = s => Number(String(s.subId || '').replace(/\D/g, '')) || 0;
+  function subMatch(s, f){ return f === 'all' || subCat(s) === f; }
+  function renderSubs(){
+    const q = ($('#subQ')?.value || '').toLowerCase();
+    const list = D.subscriptions.filter(s => subMatch(s, SUB_F) &&
+      (!q || [s.subId, s.cid, s.name, s.service, s.plan].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => subNum(b) - subNum(a) || String(b.startDate).localeCompare(String(a.startDate)));   // latest added first
+    const keepFocus = document.activeElement?.id === 'subQ';
+    $('#tab-subs').innerHTML = `
+      <div class="card">
+        <div class="row" style="margin-bottom:10px">
+          <input id="subQ" placeholder="Search name, CID, plan…" value="${esc(q)}" style="width:240px">
+          <select id="subF" aria-label="Status" style="width:auto;min-width:210px">${SUB_FILTERS.map(([v, l]) => `<option value="${v}" ${SUB_F === v ? 'selected' : ''}>${l} (${D.subscriptions.filter(s => subMatch(s, v)).length})</option>`).join('')}</select>
+          <span class="muted">${list.length} subscription(s)</span>
+        </div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Plan</th><th>Expiry</th><th>Status</th><th class="hide-sm">Last reminder</th><th></th></tr></thead><tbody>
+        ${list.map(s => { const c = custOf(s.cid); return `<tr>
+          <td><b>${esc(s.name)}</b><div class="muted mono">${esc(s.cid)}</div></td>
+          <td>${esc(s.service)}${s.plan ? `<div class="muted">${esc(s.plan)}</div>` : ''}<div class="muted">${money(s.price)}</div></td>
+          <td>${esc(s.expiryDate)}<div class="muted">${s.daysLeft == null ? '' : s.daysLeft >= 0 ? s.daysLeft + ' day(s) left' : 'expired ' + (-s.daysLeft) + ' day(s) ago'}</div></td>
+          <td>${subBadge(s)}</td>
+          <td class="hide-sm">${esc(s.lastReminder || '—')}${Number(s.remindersSent) ? `<div class="muted">${s.remindersSent} sent</div>` : ''}</td>
+          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+            <button class="btn ghost sm" data-sview="${esc(s.subId)}">View</button>
+            ${s.status === 'Active' ? `${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, renewMsg(Object.assign({}, s, { name: c.name || s.name })))}
+              ${c.email ? `<button class="btn ghost sm" data-rmail="${esc(s.subId)}">Email</button>` : ''}
+              <button class="btn sm" data-renew="${esc(s.subId)}">Renew</button>
+              <button class="btn ghost sm" data-cancel="${esc(s.subId)}">Cancel</button>`
+            : `<button class="btn ghost sm" data-reactivate="${esc(s.subId)}">Reactivate</button>`}
+          </div></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No subscriptions here.</td></tr>'}
+        </tbody></table></div>
+      </div>`;
+    $('#subF').onchange = e => { SUB_F = e.target.value; renderSubs(); };
+    $('#subQ').oninput = renderSubs;
+    if (keepFocus) { const i = $('#subQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    bindCommon('#tab-subs');
+    $$('#tab-subs [data-sview]').forEach(b => b.onclick = () => subView(b.dataset.sview));
+    const setSt = (id, st, btn) => busy(btn, () => api('adminSetSubStatus', id, st).then(load, e => toast(errMsg(e))));
+    $$('#tab-subs [data-cancel]').forEach(b => b.onclick = () => confirm('Cancel this subscription? Reminders will stop.') && setSt(b.dataset.cancel, 'Cancelled', b));
+    $$('#tab-subs [data-reactivate]').forEach(b => b.onclick = () => setSt(b.dataset.reactivate, 'Active', b));
+  }
+
+  /** Full details of one subscription */
+  function subView(subId){
+    const s = D.subscriptions.find(x => x.subId === subId); if (!s) return;
+    const c = custOf(s.cid), inv = D.invoices.find(b => b.invoiceId === s.invoiceId);
+    const it = inv ? (inv.items || []).find(x => x.service === s.service && (!s.expiryDate || x.expiryDate === s.expiryDate)) || {} : {};
+    const row = (k, v) => v || v === 0 ? `<div class="sumrow"><span class="muted">${k}</span><span style="text-align:right">${v}</span></div>` : '';
+    const m = modal(`<div class="row between"><div><h3 style="margin:0">${esc(s.service)} ${subBadge(s)}</h3><div class="muted mono">${esc(s.subId)}</div></div>
+        <button class="btn ghost sm" data-close>Close</button></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="item"><b>Customer</b>
+          ${row('Name', `<span class="cp">${esc(c.name)}${copyBtn(c.name, 'name')}</span>`)}${row('CID', esc(s.cid))}
+          ${row('Contact', contactCell(c))}
+          ${row('Email', `<span class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</span>`)}
+          ${it.accountEmail ? row('Account email', esc(it.accountEmail)) : ''}</div>
+        <div class="item"><b>Subscription</b>
+          ${row('Plan', esc(s.service))}${row('Plan type', esc(s.plan))}
+          ${row('Start', esc(s.startDate))}${row('Expiry', esc(s.expiryDate))}
+          ${row('Days left', s.daysLeft == null ? '—' : s.daysLeft >= 0 ? s.daysLeft : 'expired ' + (-s.daysLeft) + ' day(s) ago')}
+          ${row('Price', money(s.price))}${row('Your cost', money(s.cost || it.cost || 0))}${it.costUsd ? row('Your cost ($)', '$' + it.costUsd) : ''}
+          ${row('Profit', money((s.price || 0) - (s.cost || it.cost || 0)))}</div>
+      </div>
+      ${it.details ? `<div class="item"><b>Plan details</b><div style="white-space:pre-wrap;margin-top:6px">${esc(it.details)}</div></div>` : ''}
+      <div class="item">${row('Invoice', inv ? `<a href="#" id="svInv" class="mono">${esc(inv.invoiceId)}</a> ${badge(inv.status)}` : '—')}
+        ${row('Last reminder', esc(s.lastReminder || '—'))}${row('Reminders sent', esc(s.remindersSent || 0))}</div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px">
+        ${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, renewMsg(Object.assign({}, s, { name: c.name || s.name })))}${c.email ? `<button class="btn ghost sm" data-rmail="${esc(s.subId)}">Email</button>` : ''}
+        <button class="btn sm" data-renew="${esc(s.subId)}">Renew</button></div>`);
+    bindCopy('.modal');
+    $$('[data-renew]', m).forEach(b => b.addEventListener('click', () => m.remove()));
+    bindCommon('.modal');
+    if ($('#svInv', m)) $('#svInv', m).onclick = e => { e.preventDefault(); m.remove(); openInvoice(inv.invoiceId); };
+  }
+
+  /* ---------------- REQUESTS (from customer website and admin) ---------------- */
+  let REQ_F = 'Processing', REQ_P = '', REQ_Q = '';
+  const REQ_STATUSES = [['all', 'All'], ['Processing', 'Processing'], ['Done', 'Done']];
+  const squash = t => String(t || '').toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
+  /** Icon-only chat buttons for a request row: shown only for contacts saved on the customer */
+  const iconBtns = (c, text) => {
+    const wa = c.whatsapp ? `<a class="icon-chat wa" target="_blank" rel="noopener" href="${waUrl(c.whatsapp, text)}" title="WhatsApp +${esc(c.whatsapp)}" aria-label="WhatsApp">${ICON_WA}</a>` : '';
+    const u = msgrUrl(c.messenger);
+    const ms = u ? `<a class="icon-chat ms" target="_blank" rel="noopener" href="${esc(u)}" data-msgr-text="${esc(text)}" title="Messenger ${esc(msgrHandle(c.messenger))}" aria-label="Messenger">${ICON_MS}</a>` : '';
+    return wa + ms;
+  };
+  const reqContact = r => { const c = custOf(r.cid); return { name: c.name === '?' ? r.name : c.name, whatsapp: c.name === '?' ? r.whatsapp : c.whatsapp, messenger: c.messenger }; };
+  const reqText = r => `Hi ${r.name}, thanks for requesting ${r.product} (${r.plan}) — ${money(Number(r.total) || r.price)}. `;
+  /** Draws the toolbar once; typing or changing a dropdown only redraws the rows, so the search box keeps focus. */
+  function renderRequests(){
+    const prods = [...new Set([...D.products.map(p => p.name), ...D.requests.map(r => r.product)].filter(Boolean))].sort();
+    if (REQ_P && !prods.includes(REQ_P)) REQ_P = '';
+    $('#tab-requests').innerHTML = `
+      <div class="card">
+        <div class="row between" style="margin-bottom:10px">
+          <h3 style="margin:0">Product requests <span class="muted" style="font-weight:500;font-size:13px">· from customers and admin</span></h3>
+          <button class="btn" id="newReq">+ New request</button>
+        </div>
+        <div class="filters" style="margin-bottom:12px">
+          <input id="reqQ" type="search" placeholder="Search CID or name…" value="${esc(REQ_Q)}" autocomplete="off">
+          <select id="reqS" aria-label="Status">${REQ_STATUSES.map(([v, l]) => `<option value="${v}" ${REQ_F === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <select id="reqP" aria-label="Product"><option value="">All products</option>${prods.map(p => `<option ${REQ_P === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+          <button class="btn ghost sm hidden" id="reqClear">Clear filters</button>
+          <span class="muted" id="reqCountTxt"></span>
+        </div>
+        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th>Request</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th class="hide-sm">Pays via</th><th>Status</th><th class="right">Actions</th></tr></thead>
+        <tbody id="reqRows"></tbody></table></div>
+      </div>`;
+    $('#reqQ').oninput = e => { REQ_Q = e.target.value; renderReqRows(); };
+    $('#reqS').onchange = e => { REQ_F = e.target.value; renderReqRows(); };
+    $('#reqP').onchange = e => { REQ_P = e.target.value; renderReqRows(); };
+    $('#reqClear').onclick = () => { REQ_Q = ''; REQ_F = 'all'; REQ_P = ''; $('#reqQ').value = ''; $('#reqS').value = 'all'; $('#reqP').value = ''; renderReqRows(); };
+    $('#newReq').onclick = () => requestModal();
+    renderReqRows();
+  }
+  function renderReqRows(){
+    const q = REQ_Q.trim().toLowerCase(), qs = squash(REQ_Q);
+    const list = D.requests.filter(r =>
+      (REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
+      (!q || [r.cid, r.name, r.requestId].join(' ').toLowerCase().includes(q) || (qs && [r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
+    $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
+    $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
+    $('#reqRows').innerHTML = list.map(r => `<tr>
+          <td class="mono"><b>${esc(r.requestId)}</b></td>
+          <td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
+          <td><b>${esc(r.product)}</b><div class="muted">${esc(r.plan)}</div></td>
+          <td class="right"><b>${money(Number(r.total) || r.price)}</b></td>
+          <td class="hide-sm">${methodBadge(r.method)}</td>
+          <td>${badge(r.status)}</td>
+          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+            ${iconBtns(reqContact(r), reqText(r))}
+            <button class="btn ghost sm" data-rview="${esc(r.requestId)}">View</button>
+          </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">No requests match.${D.requests.length ? ' Try <b>Clear filters</b>.' : ''}</td></tr>`;
+    $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
+  }
+  /** '13:05' → '1:05 PM' (12-hour clock) */
+  const time12 = hm => { const [h, mi] = String(hm || '').split(':').map(Number); if (isNaN(h)) return hm; return `${h % 12 || 12}:${String(mi || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  /** Request details: date & time, full price breakdown, status, and the actions */
+  function requestView(id){
+    const r = D.requests.find(x => x.requestId === id); if (!r) return toast('Request not found');
+    const c = reqContact(r), mm = methodOf(r.method) || {};
+    const sell = Number(r.price) || 0, cost = Number(r.cost) || 0;
+    const fee = r.fee !== '' && r.fee != null ? Number(r.fee) || 0 : Math.round(sell * (Number(mm.fee) || 0)) / 100;
+    const feeCost = r.feeCost !== '' && r.feeCost != null ? Number(r.feeCost) || 0 : Math.round(sell * (Number(mm.costPct) || 0)) / 100;
+    const total = Number(r.total) || sell + fee, net = r.profit !== '' && r.profit != null ? Number(r.profit) : sell - cost + fee - feeCost;
+    const row = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
+    const when = String(r.date || '');
+    const m = modal(`<div class="row between"><div><h3 style="margin:0">${esc(r.requestId)} ${badge(r.status)}</h3>
+        <div class="muted">Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
+        <button class="btn ghost sm" data-close>Close</button></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="item"><b>Customer</b>
+          ${row('Name', esc(c.name || r.name))}${row('CID', `<span class="mono">${esc(r.cid)}</span>`)}
+          ${row('Contact', contactCell(Object.assign({}, c, { name: c.name || r.name })))}</div>
+        <div class="item"><b>Request</b>
+          ${row('Product', esc(r.product))}${row('Plan', esc(r.plan))}
+          ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}</div>
+      </div>
+      <div class="item"><b>Price breakdown</b>
+        ${row('Selling price', money(sell))}
+        ${row('Costing price' + (feeCost ? ` <span class="muted">· ${money(cost)} + ${money(feeCost)} ${esc(mm.label || r.method)} ${esc(mm.costPct ?? '')}%</span>` : ''), money(cost + feeCost))}
+        ${fee ? row(`${esc(mm.label || r.method)} fee (${esc(mm.fee ?? '')}%) <span class="muted">· paid by customer</span>`, '+ ' + money(fee)) : row(`Payment fee <span class="muted">· ${esc(mm.type === 'Bank' ? 'Eastern Bank (EBL)' : r.method || '—')}</span>`, money(0))}
+        ${row('Net profit' + (fee ? ` <span class="muted">· ${money(sell - cost)} base + ${money(fee - feeCost)} fee share</span>` : ''), `<b style="color:${net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(net)}</b>`)}
+        ${row('<b>Final customer price</b>', `<b>${money(total)}</b>`, 'total')}</div>
+      <div class="field" style="margin-top:12px"><label>Status</label>
+        <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>
+      <div class="row between" style="margin-top:14px">
+        <button class="btn bad sm" id="rvDel">Remove</button>
+        <div class="row">${contactBtns(c, reqText(r))}
+          ${r.status === 'Processing' ? `<button class="btn sm" id="rvInv">Create invoice</button>` : ''}</div>
+      </div>
+      <div id="rvMsg"></div>`);
+    bindCopy('.modal');
+    $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
+      if (b.dataset.st === r.status) return;
+      busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast(r.requestId + ' → ' + b.dataset.st); await load(); },
+        e => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }));
+    });
+    $('#rvDel', m).onclick = e => {
+      if (!confirm('Remove request ' + r.requestId + '? This cannot be undone.')) return;
+      busy(e.currentTarget, () => api('adminDeleteRequest', r.requestId).then(async () => { m.remove(); toast(r.requestId + ' removed'); await load(); },
+        err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
+    };
+    if ($('#rvInv', m)) $('#rvInv', m).onclick = () => {
+      m.remove();
+      const months = Number(r.months) || 1, dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
+      renderNewInvoice({ cid: r.cid, requestId: r.requestId, method: methodOf(r.method) ? r.method : CFG.methods[0].name,
+        notes: r.note ? 'Request note: ' + r.note : '',
+        items: [{ service: r.product, plan: String(r.plan || ''), dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
+                  price: r.price, cost: r.cost || '', costUsd: '', details: r.note || '', accountEmail: '' }] });
+      go('newinv');
+    };
+  }
+
+  /* ---------------- PRODUCTS (shown on customer website) ---------------- */
+  const PLAN_TYPES = ['Personal', 'Shared'];
+  const PROD_CATS = ['OTT', 'AI'];
+  /** Months a plan covers: its saved duration, else read from the name ("· 3 months", "1 year"), else 1. Each plan has its own fixed price. */
+  function planMonths(pl){
+    const n = Number(pl && pl.months); if (n > 0) return n;
+    const s = String(pl && pl.name || '');
+    if (/\b1\s*year\b|\b12\s*months?\b/i.test(s)) return 12;
+    const mm = s.match(/(\d+)\s*months?/i); return mm ? +mm[1] : 1;
+  }
+  const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
+  const planLabel = pl => planType(pl) + ' · ' + durLabel(planMonths(pl));
+  /** Brand marks for the Products tab (simple-icons, CC0, and LobeHub icons, MIT). [name match, tile colour, mark colour, viewBox, svg] */
+  const BRAND_ICONS = [
+    ["netflix", '#000000', '#E50914', '0 0 24 24', "<path d=\"m5.398 0 8.348 23.602c2.346.059 4.856.398 4.856.398L10.113 0H5.398zm8.489 0v9.172l4.715 13.33V0h-4.715zM5.398 1.5V24c1.873-.225 2.81-.312 4.715-.398V14.83L5.398 1.5z\"/>"],
+    ["youtube", '#FFFFFF', '#FF0000', '0 0 24 24', "<path d=\"M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z\"/>"],
+    ["chat\\s*gpt|openai|\\bgpt\\b|sora", '#0D0D0D', '#FFFFFF', '0 0 24 24', "<path d=\"M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z\"></path>"],
+    ["claude|anthropic", '#F5F0E8', '#D97757', '0 0 24 24', "<path d=\"m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z\"/>"],
+    ["gemini", '#FFFFFF', null, '0 0 24 24', "<path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"#3186FF\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-0-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-1-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-2-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-0-_R_0_\" x1=\"7\" x2=\"11\" y1=\"15.5\" y2=\"12\"><stop stop-color=\"#08B962\"></stop><stop offset=\"1\" stop-color=\"#08B962\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-1-_R_0_\" x1=\"8\" x2=\"11.5\" y1=\"5.5\" y2=\"11\"><stop stop-color=\"#F94543\"></stop><stop offset=\"1\" stop-color=\"#F94543\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-2-_R_0_\" x1=\"3.5\" x2=\"17.5\" y1=\"13.5\" y2=\"12\"><stop stop-color=\"#FABC12\"></stop><stop offset=\".46\" stop-color=\"#FABC12\" stop-opacity=\"0\"></stop></linearGradient></defs>"],
+    ["perplexity", '#0B2B2E', '#20B8CD', '0 0 24 24', "<path d=\"M22.3977 7.0896h-2.3106V.0676l-7.5094 6.3542V.1577h-1.1554v6.1966L4.4904 0v7.0896H1.6023v10.3976h2.8882V24l6.932-6.3591v6.2005h1.1554v-6.0469l6.9318 6.1807v-6.4879h2.8882V7.0896zm-3.4657-4.531v4.531h-5.355l5.355-4.531zm-13.2862.0676 4.8691 4.4634H5.6458V2.6262zM2.7576 16.332V8.245h7.8476l-6.1149 6.1147v1.9723H2.7576zm2.8882 5.0404v-3.8852h.0001v-2.6488l5.7763-5.7764v7.0111l-5.7764 5.2993zm12.7086.0248-5.7766-5.1509V9.0618l5.7766 5.7766v6.5588zm2.8882-5.0652h-1.733v-1.9723L13.3948 8.245h7.8478v8.087z\"/>"],
+    ["copilot", '#FFFFFF', null, '0 0 24 24', "<path d=\"M16.295 5.29l-0.242 0.986h-2.32c-1.721 0-3.22 1.197-3.638 2.902l-2.101 8.593H3.798c-2.44 0-4.229-2.342-3.637-4.761l2.106-8.612c0.557-2.274 2.556-3.87 4.85-3.87h5.54c2.44 0 4.23 2.343 3.638 4.761\" fill=\"url(#lobe-icons-copilot-0-_R_0_)\"></path><path d=\"M16.295 5.29l-0.242 0.986h-2.32c-1.721 0-3.22 1.197-3.638 2.902l-2.101 8.593H3.798c-2.44 0-4.229-2.342-3.637-4.761l2.106-8.612c0.557-2.274 2.556-3.87 4.85-3.87h5.54c2.44 0 4.23 2.343 3.638 4.761\" fill=\"url(#lobe-icons-copilot-1-_R_0_)\"></path><path d=\"M7.752 18.758l0.242-0.986h2.321c1.72 0 3.22-1.197 3.637-2.903l2.102-8.593h4.196c2.439 0 4.228 2.343 3.637 4.762l-2.107 8.611c-0.556 2.274-2.555 3.87-4.85 3.87h-5.54c-2.44 0-4.229-2.342-3.638-4.761\" fill=\"url(#lobe-icons-copilot-2-_R_0_)\"></path><path d=\"M7.752 18.758l0.242-0.986h2.321c1.72 0 3.22-1.197 3.637-2.903l2.102-8.593h4.196c2.439 0 4.228 2.343 3.637 4.762l-2.107 8.611c-0.556 2.274-2.555 3.87-4.85 3.87h-5.54c-2.44 0-4.229-2.342-3.638-4.761\" fill=\"url(#lobe-icons-copilot-3-_R_0_)\"></path><defs><radialGradient cx=\"0\" cy=\"0\" gradientTransform=\"matrix(-9.77133 19.8405 38.9403 15.7727 12.674 0.587)\" gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-copilot-0-_R_0_\" r=\"1\"><stop offset=\".25\" stop-color=\"#109df2\"></stop><stop offset=\".72\" stop-color=\"#aad445\"></stop><stop offset=\".97\" stop-color=\"#ffd400\"></stop></radialGradient><radialGradient cx=\"0\" cy=\"0\" gradientTransform=\"matrix(-9.94414 20.7959 24.6537 12.5336 21.948 4.756)\" gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-copilot-2-_R_0_\" r=\"1\"><stop offset=\".07\" stop-color=\"#8c48ff\"></stop><stop offset=\".5\" stop-color=\"#f2598a\"></stop><stop offset=\".9\" stop-color=\"#ffb152\"></stop></radialGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-copilot-1-_R_0_\" x1=\"8.275\" x2=\"8.177\" y1=\"0.534\" y2=\"17.776\"><stop stop-color=\"#3dcbff\"></stop><stop offset=\".25\" stop-color=\"#0588f7\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-copilot-3-_R_0_\" x1=\"15.839\" x2=\"15.829\" y1=\"5.211\" y2=\"9.907\"><stop offset=\".06\" stop-color=\"#f8adfa\"></stop><stop offset=\".71\" stop-color=\"#a86edd\" stop-opacity=\"0\"></stop></linearGradient></defs>"],
+    ["deepseek", '#FFFFFF', null, '0 0 24 24', "<path d=\"M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z\" fill=\"#4D6BFE\"></path>"],
+    ["grok", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815\"></path>"],
+    ["midjourney", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M22.369 17.676c-1.387 1.259-3.17 2.378-5.332 3.417.044.03.086.057.13.083l.018.01.019.012c.216.123.42.184.641.184.222 0 .426-.061.642-.184l.018-.011.019-.011c.14-.084.266-.178.492-.366l.178-.148c.279-.232.426-.342.625-.456.304-.174.612-.266.949-.266.337 0 .645.092.949.266l.023.014c.188.109.334.219.602.442l.178.148c.221.184.346.278.483.36l.028.017.018.01c.21.12.407.181.62.185h.022a.31.31 0 110 .618c-.337 0-.645-.092-.95-.266a3.137 3.137 0 01-.09-.054l-.022-.014-.022-.013-.02-.014a5.356 5.356 0 01-.49-.377l-.159-.132a3.836 3.836 0 00-.483-.36l-.027-.017-.019-.01a1.256 1.256 0 00-.641-.185c-.222 0-.426.061-.641.184l-.02.011-.018.011c-.14.084-.266.178-.492.366l-.158.132a5.125 5.125 0 01-.51.39l-.022.014-.022.014-.09.054a1.868 1.868 0 01-.95.266c-.337 0-.644-.092-.949-.266a3.137 3.137 0 01-.09-.054l-.022-.014-.022-.013-.026-.017a4.881 4.881 0 01-.425-.325.308.308 0 01-.12-.1l-.098-.081a3.836 3.836 0 00-.483-.36l-.027-.017-.019-.01a1.256 1.256 0 00-.641-.185c-.222 0-.426.061-.642.184l-.018.011-.019.011c-.14.084-.266.178-.492.366l-.158.132a5.125 5.125 0 01-.51.39l-.023.014-.022.014-.09.054A1.868 1.868 0 0112 22c-.337 0-.645-.092-.949-.266a3.137 3.137 0 01-.09-.054l-.022-.014-.022-.013-.021-.014a5.356 5.356 0 01-.49-.377l-.158-.132a3.836 3.836 0 00-.483-.36l-.028-.017-.018-.01a1.256 1.256 0 00-.642-.185c-.221 0-.425.061-.641.184l-.019.011-.018.011c-.141.084-.266.178-.492.366l-.158.132a5.125 5.125 0 01-.511.39l-.022.014-.022.014-.09.054a1.868 1.868 0 01-.986.264c-.746-.09-1.319-.38-1.89-.866l-.035-.03c-.047-.041-.118-.106-.192-.174l-.196-.181-.107-.1-.011-.01a1.531 1.531 0 00-.336-.253.313.313 0 00-.095-.03h-.005c-.119.022-.238.059-.361.11a.308.308 0 01-.077.061l-.008.005a.309.309 0 01-.126.034 5.66 5.66 0 00-.774.518l-.416.324-.055.043a6.542 6.542 0 01-.324.236c-.305.207-.552.315-.8.315a.31.31 0 01-.01-.618h.01c.09 0 .235-.062.438-.198l.04-.027c.077-.054.163-.117.27-.199l.385-.301.06-.047c.268-.206.506-.373.73-.505l-.633-1.21a.309.309 0 01.254-.451l20.287-1.305a.309.309 0 01.228.537zm-1.118.14L2.369 19.03l.423.809c.128-.045.256-.078.388-.1a.31.31 0 01.052-.005c.132 0 .26.032.386.093.153.073.294.179.483.35l.016.015.092.086.144.134.097.089c.065.06.125.114.16.144.485.418.948.658 1.554.736h.011a1.25 1.25 0 00.6-.172l.021-.011.019-.011.018-.011c.141-.084.266-.178.492-.366l.178-.148c.279-.232.426-.342.625-.456.305-.174.612-.266.95-.266.336 0 .644.092.948.266l.023.014c.188.109.335.219.603.442l.177.148c.222.184.346.278.484.36l.027.017.019.01c.215.124.42.185.641.185.222 0 .426-.061.641-.184l.019-.011.018-.011c.141-.084.267-.178.493-.366l.177-.148c.28-.232.427-.342.626-.456.304-.174.612-.266.949-.266.337 0 .644.092.949.266l.025.015c.187.109.334.22.603.443 1.867-.878 3.448-1.811 4.73-2.832l.02-.016zM3.653 2.026C6.073 3.06 8.69 4.941 10.8 7.258c2.46 2.7 4.109 5.828 4.637 9.149a.31.31 0 01-.421.335c-2.348-.945-4.54-1.258-6.59-1.02-1.739.2-3.337.792-4.816 1.703-.294.182-.62-.182-.405-.454 1.856-2.355 2.581-4.99 2.343-7.794-.195-2.292-1.031-4.61-2.284-6.709a.31.31 0 01.388-.442zM10.04 4.45c1.778.543 3.892 2.102 5.782 4.243 1.984 2.248 3.552 4.934 4.347 7.582a.31.31 0 01-.401.38l-.022-.01-.386-.154a10.594 10.594 0 00-.291-.112l-.016-.006c-.68-.247-1.199-.291-1.944-.101a.31.31 0 01-.375-.218C15.378 11.123 13.073 7.276 9.775 5c-.291-.201-.072-.653.266-.55zM4.273 2.996l.008.015c1.028 1.94 1.708 4.031 1.885 6.113.213 2.513-.31 4.906-1.673 7.092l-.02.031.003-.001c1.198-.581 2.47-.969 3.825-1.132l.055-.006c1.981-.23 4.083.029 6.309.837l.066.025-.007-.039c-.593-2.95-2.108-5.737-4.31-8.179l-.07-.078c-1.785-1.96-3.944-3.6-6.014-4.65l-.057-.028zm7.92 3.238l.048.048c2.237 2.295 3.885 5.431 4.974 9.191l.038.132.022-.004c.71-.133 1.284-.063 1.963.18l.027.01.066.024.046.018-.025-.073c-.811-2.307-2.208-4.62-3.936-6.594l-.058-.065c-1.02-1.155-2.103-2.132-3.15-2.856l-.015-.011z\"></path>"],
+    ["cursor", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23\"/>"],
+    ["spotify", '#000000', '#1ED760', '0 0 24 24', "<path d=\"M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z\"/>"],
+    ["crunchyroll", '#FF5E00', '#FFFFFF', '0 0 24 24', "<path d=\"M2.909 13.436C2.914 7.61 7.642 2.893 13.468 2.898c5.576.005 10.137 4.339 10.51 9.819q.021-.351.022-.706C24.007 5.385 18.64.006 12.012 0S.007 5.36 0 11.988 5.36 23.994 11.988 24q.412 0 .815-.027c-5.526-.338-9.9-4.928-9.894-10.538Zm16.284.155a4.1 4.1 0 0 1-4.095-4.103 4.1 4.1 0 0 1 2.712-3.855 8.95 8.95 0 0 0-4.187-1.037 9.007 9.007 0 1 0 8.997 9.016q-.001-.847-.15-1.651a4.1 4.1 0 0 1-3.278 1.63Z\"/>"],
+    ["grammarly", '#027E6F', '#FFFFFF', '0 0 24 24', "<path d=\"M12 24H.032V12c0-3.314 1.341-6.314 3.504-8.486C5.703 1.344 8.694 0 12 0c3.305 0 6.297 1.344 8.463 3.514 2.164 2.172 3.505 5.172 3.505 8.486s-1.338 6.314-3.505 8.486C18.297 22.656 15.305 24 12 24m2.889-13.137-1.271 2.205h4.418c-.505 2.882-3.018 5.078-6.036 5.078-3.38 0-6.132-2.757-6.132-6.146S8.618 5.854 12 5.854c1.821 0 3.458.801 4.584 2.069l1.143-1.988c-1.493-1.418-3.506-2.29-5.725-2.29-4.6 0-8.332 3.74-8.332 8.355s3.73 8.354 8.332 8.354c4.603 0 8.332-3.739 8.332-8.354 0-.387-.029-.765-.079-1.137z\"/>"],
+    ["duolingo", '#58CC02', '#FFFFFF', '0 0 24 24', "<path d=\"M14.484 18.213c1.142 1.033 2.657 1.662 4.316 1.662l.294-.001c1.985-.038 3.749-.976 4.905-2.422v1.98c0 2.522-2.043 4.568-4.567 4.568H4.569C2.045 23.998.002 21.954.002 19.43v-1.92c1.181 1.443 2.976 2.365 4.985 2.365l.35-.001c1.61-.027 3.076-.646 4.191-1.648.555.764 1.456 1.26 2.473 1.26 1.023 0 1.928-.502 2.483-1.273zm-5.349-.996c-.989 1.022-2.375 1.658-3.909 1.658h-.239c-2.229 0-4.146-1.343-4.987-3.262v-7.16c.281-.64.68-1.216 1.169-1.699-.035-.731.132-1.469.511-2.128.256-.44.867-.504 1.21-.124l.766.851c.007-.003.014-.003.021-.005-.098-.78.037-1.587.419-2.308.24-.45.757-.53 1.114-.164 0 0 3.939 3.979 4.035 4.084 1.542 1.348 4.066 1.287 5.686-.18.002-.003.007-.005.009-.007.042-.042 3.855-3.9 3.855-3.9.3361-.3451.8619-.3101 1.113.164.385.724.518 1.535.417 2.32.002.001.003.001.004.002l.007.002c.001 0 .002 0 .003.001l.776-.86c.342-.38.954-.316 1.207.124.387.673.553 1.427.509 2.173.496.501.897 1.099 1.169 1.762v6.941c-.816 1.978-2.761 3.373-5.032 3.373H18.8c-1.547 0-2.945-.648-3.936-1.686a.8386.8386 0 0 0-.009-.067c.313-.017.528-.162.688-.33.152-.16.299-.397.299-.776 0 0-.022-.312-.024-.324.693.767 1.696 1.249 2.811 1.249 2.092 0 3.787-1.696 3.787-3.787v-2.243c0-2.092-1.697-3.787-3.787-3.787-2.093 0-3.787 1.695-3.787 3.787v2.243c0 .266.027.526.079.776-.712-.784-1.744-1.278-2.842-1.278-1.239 0-2.339.523-3.064 1.355.063-.274.097-.56.097-.853v-2.243c0-2.092-1.697-3.787-3.788-3.787-2.09 0-3.787 1.695-3.787 3.787v2.243c0 2.093 1.697 3.787 3.787 3.787 1.151 0 2.182-.513 2.876-1.322-.008.035-.039.395-.039.395 0 .378.147.616.298.775.16.168.374.312.688.331a.7783.7783 0 0 0-.012.097zm.997.073c.729.131 1.733.305 1.792.305h.157c.059 0 1.789-.303 1.789-.303-.327.705-1.041 1.194-1.869 1.194-.829 0-1.543-.49-1.869-1.196zm-.971-1.379c.246-1.313 1.462-2.259 2.918-2.259 1.324 0 2.521.97 2.763 2.259v.105c0 .082-.029.115-.103.106l-2.658.473h-.157l-2.66-.476c-.075.01-.103-.023-.103-.105Zm8.023-6.392c.255-.14.549-.22.861-.22.992 0 1.798.804 1.798 1.798v1.919c0 .991-.804 1.797-1.798 1.797-.991 0-1.797-.803-1.797-1.797v-1.542c.034.003.068.005.103.005.64 0 1.16-.518 1.16-1.156 0-.312-.125-.596-.327-.804zM5.162 9.461c.227-.104.48-.162.746-.162.991 0 1.798.804 1.798 1.798v1.919c0 .991-.804 1.797-1.798 1.797-.991 0-1.797-.803-1.797-1.797v-1.571c.089.022.182.034.278.034.641 0 1.16-.518 1.16-1.156 0-.342-.149-.65-.387-.862ZM.002 6.554V4.568C.002 2.044 2.045 0 4.569 0h14.865c2.522 0 4.565 2.044 4.565 4.568v2.041a5.1847 5.1847 0 0 0-.164-.197 4.8592 4.8592 0 0 0-.646-2.284c-.433-.754-1.315-1.037-2.07-.786a4.785 4.785 0 0 0-.327-.774h-.001c-.287-.54-.758-.835-1.248-.908-.493-.073-1.033.072-1.464.515l-3.82 3.864c-1.226 1.11-3.127 1.199-4.313.205-.103-.109-4.025-4.071-4.025-4.071-.427-.438-.966-.584-1.46-.51-.489.073-.961.367-1.248.907v.002c-.133.25-.241.508-.327.771-.753-.252-1.635.029-2.071.782 0 0-.001.001-.001.002-.4.694-.613 1.459-.645 2.23-.057.065-.113.13-.167.197z\"/>"],
+    ["notion", '#FFFFFF', '#000000', '0 0 24 24', "<path d=\"M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z\"/>"],
+    ["apple\\s*music", '#FA243C', '#FFFFFF', '0 0 24 24', "<path d=\"M23.994 6.124a9.23 9.23 0 00-.24-2.19c-.317-1.31-1.062-2.31-2.18-3.043a5.022 5.022 0 00-1.877-.726 10.496 10.496 0 00-1.564-.15c-.04-.003-.083-.01-.124-.013H5.986c-.152.01-.303.017-.455.026-.747.043-1.49.123-2.193.4-1.336.53-2.3 1.452-2.865 2.78-.192.448-.292.925-.363 1.408-.056.392-.088.785-.1 1.18 0 .032-.007.062-.01.093v12.223c.01.14.017.283.027.424.05.815.154 1.624.497 2.373.65 1.42 1.738 2.353 3.234 2.801.42.127.856.187 1.293.228.555.053 1.11.06 1.667.06h11.03a12.5 12.5 0 001.57-.1c.822-.106 1.596-.35 2.295-.81a5.046 5.046 0 001.88-2.207c.186-.42.293-.87.37-1.324.113-.675.138-1.358.137-2.04-.002-3.8 0-7.595-.003-11.393zm-6.423 3.99v5.712c0 .417-.058.827-.244 1.206-.29.59-.76.962-1.388 1.14-.35.1-.706.157-1.07.173-.95.045-1.773-.6-1.943-1.536a1.88 1.88 0 011.038-2.022c.323-.16.67-.25 1.018-.324.378-.082.758-.153 1.134-.24.274-.063.457-.23.51-.516a.904.904 0 00.02-.193c0-1.815 0-3.63-.002-5.443a.725.725 0 00-.026-.185c-.04-.15-.15-.243-.304-.234-.16.01-.318.035-.475.066-.76.15-1.52.303-2.28.456l-2.325.47-1.374.278c-.016.003-.032.01-.048.013-.277.077-.377.203-.39.49-.002.042 0 .086 0 .13-.002 2.602 0 5.204-.003 7.805 0 .42-.047.836-.215 1.227-.278.64-.77 1.04-1.434 1.233-.35.1-.71.16-1.075.172-.96.036-1.755-.6-1.92-1.544-.14-.812.23-1.685 1.154-2.075.357-.15.73-.232 1.108-.31.287-.06.575-.116.86-.177.383-.083.583-.323.6-.714v-.15c0-2.96 0-5.922.002-8.882 0-.123.013-.25.042-.37.07-.285.273-.448.546-.518.255-.066.515-.112.774-.165.733-.15 1.466-.296 2.2-.444l2.27-.46c.67-.134 1.34-.27 2.01-.403.22-.043.442-.088.663-.106.31-.025.523.17.554.482.008.073.012.148.012.223.002 1.91.002 3.822 0 5.732z\"/>"],
+    ["apple\\s*tv", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M20.57 17.735h-1.815l-3.34-9.203h1.633l2.02 5.987c.075.231.273.9.586 2.012l.297-.997.33-1.006 2.094-6.004H24zm-5.344-.066a5.76 5.76 0 0 1-1.55.207c-1.23 0-1.84-.693-1.84-2.087V9.646h-1.063V8.532h1.121V7.081l1.476-.602v2.062h1.707v1.113H13.38v5.805c0 .446.074.75.214.932.14.182.396.264.75.264.207 0 .495-.041.883-.115zm-7.29-5.343c.017 1.764 1.55 2.358 1.567 2.366-.017.042-.248.842-.808 1.658-.487.71-.99 1.418-1.79 1.435-.783.016-1.03-.462-1.93-.462-.89 0-1.17.445-1.913.478-.758.025-1.344-.775-1.838-1.484-.998-1.451-1.765-4.098-.734-5.88.51-.89 1.426-1.451 2.416-1.46.75-.016 1.468.512 1.93.512.461 0 1.327-.627 2.234-.536.38.016 1.452.157 2.136 1.154-.058.033-1.278.743-1.27 2.219M6.468 7.988c.404-.495.685-1.18.61-1.864-.585.025-1.294.388-1.723.883-.38.437-.71 1.138-.619 1.806.652.05 1.328-.338 1.732-.825Z\"/>"],
+    ["\\bhbo|\\bmax\\b", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M7.042 16.896H4.414v-3.754H2.708v3.754H.01L0 7.22h2.708v3.6h1.706v-3.6h2.628zm12.043.046C21.795 16.94 24 14.689 24 11.978a4.89 4.89 0 0 0-4.915-4.92c-2.707-.002-4.09 1.991-4.432 2.795.003-1.207-1.187-2.632-2.58-2.634H7.59v9.674l4.181.001c1.686 0 2.886-1.46 2.888-2.713.385.788 1.72 2.762 4.427 2.76zm-7.665-3.936c.387 0 .692.382.692.817 0 .435-.305.817-.692.817h-1.33v-1.634zm.005-3.633c.387 0 .692.382.692.817 0 .436-.305.818-.692.818h-1.33V9.373zm1.77 2.607c.305-.039.813-.387.992-.61-.063.276-.068 1.074.006 1.35-.204-.314-.688-.701-.998-.74zm3.43 0a2.462 2.462 0 1 1 4.924 0 2.462 2.462 0 0 1-4.925 0zm2.462 1.936a1.936 1.936 0 1 0 0-3.872 1.936 1.936 0 0 0 0 3.872Z\"/>"],
+    ["nord\\s*vpn", '#4687FF', '#FFFFFF', '0 0 24 24', "<path d=\"M2.2838 21.5414A11.9866 11.9866 0 010 14.4832C0 7.8418 5.3727 2.4586 12 2.4586c6.6279 0 12 5.3832 12 12.0246a11.9853 11.9853 0 01-2.2838 7.0582l-5.7636-9.3783-.5565.9419.5645 2.6186L12 8.9338l-2.45 4.1447.5707 2.6451-2.0764-3.5555-5.7605 9.3733z\"/>"],
+    ["express\\s*vpn", '#DA3940', '#FFFFFF', '0 0 24 24', "<path d=\"M11.705 2.349a4.874 4.874 0 00-4.39 2.797L6.033 7.893h14.606c.41 0 .692.308.692.668 0 .359-.282.666-.692.666H2.592L0 14.772h2.824c-.796 1.72-1.002 2.567-1.002 3.26 0 2.105 1.72 3.62 4.416 3.62h8.239c1.771 0 3.337-1.412 3.337-3.03 0-1.411-1.206-2.515-2.772-2.515H5.596c-.873 0-1.284-.59-.924-1.335h11.859c4.004 0 7.469-3.029 7.469-6.802 0-3.183-2.618-5.621-6.16-5.621z\"/>"],
+    ["adobe|firefly", '#FFFFFF', null, '0 0 24 24', "<path d=\"M14.86 3H23v19zM9.14 3H1v19zM11.992 9.998L17.182 22h-3.394l-1.549-3.813h-3.79z\" fill=\"#EB1000\"></path>"],
+    ["runway", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M17.86 22.992c-2.669.245-4.887-2.876-6.597-4.454C10.398 24.759 1 24.177 1 17.86V6.15c0-.921.244-1.861.733-2.65C2.635 1.977 4.383.98 6.15 1h11.71c6.316 0 6.918 9.398.677 10.243l2.97 2.951c3.252 3.064.808 8.929-3.646 8.797zm-1.428-3.721c1.842 1.898 4.774-1.034 2.876-2.876l-5.132-5.132H11.3v2.876l4.436 4.436.696.696zM4.12 17.842c-.037 2.632 4.117 2.632 4.06 0V6.132c.038-1.316-1.353-2.35-2.612-1.955-.057.019-.113.037-.15.056-.79.301-1.335 1.09-1.317 1.936v11.673h.02zm13.74-9.68c2.632.037 2.632-4.098 0-4.06h-6.973c.526 1.109.395 2.857.413 4.06h6.56z\"></path>"],
+    ["eleven\\s*labs", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M5 0h5v24H5V0zM14 0h5v24h-5V0z\"></path>"],
+    ["capcut", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M24.189 6.442V2.671l-4.535 2.383V4.91c.002-1.505-1.078-2.411-2.638-2.411H2.64C.993 2.5 0 3.407 0 4.91V8.72L6.354 12 0 15.316v3.8C0 20.595 1 21.5 2.64 21.5h14.373c1.56 0 2.639-.907 2.639-2.382v-.197l4.536 2.409v-3.828L13.64 12 24.19 6.443zM9.982 13.873l7.797 4.083H2.157l7.825-4.083zm7.741-7.828l-7.742 4.057-7.825-4.057h15.567z\"></path>"],
+    ["suno", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M16.5 0C20.642 0 24 5.373 24 12h-9c0 6.627-3.358 12-7.5 12C3.358 24 0 18.627 0 12h9c0-6.627 3.358-12 7.5-12z\"></path>"],
+    ["kling", '#FFFFFF', null, '0 0 24 24', "<path d=\"M5.412 13.775A23.193 23.193 0 017.41 9.32c3.17-5.492 7.795-8.757 10.33-7.294C12.038-1.266 4.598.944 1.122 6.964A13.378 13.378 0 00.085 9.22c-.259.739.092 1.534.77 1.926l4.557 2.63z\" fill=\"url(#lobe-icons-kling-0-_R_0_)\"></path><path d=\"M18.588 10.164a23.188 23.188 0 01-1.999 4.455c-3.17 5.492-7.795 8.758-10.33 7.294 5.703 3.293 13.143 1.082 16.619-4.938a13.392 13.392 0 001.037-2.255c.259-.738-.092-1.534-.77-1.925l-4.557-2.63z\" fill=\"url(#lobe-icons-kling-1-_R_0_)\"></path><path d=\"M16.59 14.62c3.17-5.492 3.686-11.13 1.15-12.594C15.207.563 10.582 3.83 7.41 9.32c2.074-3.59 5.809-5.315 8.344-3.852 2.534 1.464 2.908 5.56.835 9.151z\" fill=\"url(#lobe-icons-kling-2-_R_0_)\"></path><path d=\"M7.41 9.32c-3.17 5.492-3.686 11.13-1.15 12.593 2.534 1.464 7.159-1.802 10.33-7.294-2.074 3.591-5.809 5.316-8.344 3.852-2.534-1.463-2.908-5.56-.835-9.15z\" fill=\"url(#lobe-icons-kling-3-_R_0_)\"></path><defs><radialGradient cx=\"0\" cy=\"0\" gradientTransform=\"matrix(7.47772 -12.51022 17.14368 10.24728 5.173 13.637)\" gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-kling-0-_R_0_\" r=\"1\"><stop offset=\".095\" stop-color=\"#FFF959\"></stop><stop offset=\".326\" stop-color=\"#0DF35E\"></stop><stop offset=\".64\" stop-color=\"#0BF2F9\"></stop><stop offset=\"1\" stop-color=\"#04A6F0\"></stop></radialGradient><radialGradient cx=\"0\" cy=\"0\" gradientTransform=\"rotate(120.868 6.491 10.491) scale(14.5747 19.9728)\" gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-kling-1-_R_0_\" r=\"1\"><stop offset=\".095\" stop-color=\"#FFF959\"></stop><stop offset=\".326\" stop-color=\"#0DF35E\"></stop><stop offset=\".64\" stop-color=\"#0BF2F9\"></stop><stop offset=\"1\" stop-color=\"#04A6F0\"></stop></radialGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-kling-2-_R_0_\" x1=\"15.578\" x2=\"18.062\" y1=\"1.798\" y2=\"9.861\"><stop stop-color=\"#003EFF\"></stop><stop offset=\"1\" stop-color=\"#0BFFE7\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-kling-3-_R_0_\" x1=\"8.422\" x2=\"5.938\" y1=\"22.142\" y2=\"14.079\"><stop stop-color=\"#003EFF\"></stop><stop offset=\"1\" stop-color=\"#0BFFE7\"></stop></linearGradient></defs>"],
+    ["ideogram", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M17.768 1.482a6.4 6.4 0 012.988 3.78c.19.068.377.154.555.257.026.015.05.03.073.047.226.137.436.301.627.49a3.377 3.377 0 01-.105 4.875 3.376 3.376 0 01-.216 5.158l-.037.029.021.032c.39.602.585 1.324.534 2.065l-.009.11a3.377 3.377 0 01-4.658 2.777 3.377 3.377 0 01-5.846.971 4.052 4.052 0 01-1.635.397c-.04.005-.082.008-.125.008h-.897l-.068-.003c-1.116-.067-1.093-1.775.068-1.775h.804l.046-.004.047-.001a2.3 2.3 0 00.079-4.6.735.735 0 01-.08.005H2.808a.889.889 0 010-1.778h7.034l.046-.004.048-.001a2.3 2.3 0 00.509-4.544l-.141-.031a2.188 2.188 0 00-.299-.046.759.759 0 01-.07.003H2.808a.889.889 0 110-1.777h7.035l.046-.004.047-.001a2.3 2.3 0 00.087-4.6.972.972 0 01-.087.004h-.897L8.97 3.32c-1.116-.067-1.093-1.775.068-1.775h.8a.9.9 0 01.097-.005c.402 0 .79.058 1.157.166l.031-.02a6.399 6.399 0 016.645-.203zm-3.737 11.484l-.068.036-.083.051a4.08 4.08 0 01-1.404 2.153 4.07 4.07 0 011.537 3.189 4.06 4.06 0 01-.92 2.579 1.599 1.599 0 002.824-1.322l-.03-.124-.013-.079-.005-.056-.001-.042.001-.058.005-.053.013-.078.018-.072.022-.064.035-.079.005-.01a.869.869 0 01.158-.217l.055-.052.041-.032.05-.035.042-.026.055-.03.073-.03.056-.02.04-.011.078-.016.073-.009.045-.002h.048l.041.002.058.006.056.01.062.015.031.01.049.017.054.023.044.021.053.031.035.023c.06.042.114.09.163.147l.038.046.034.048a1.6 1.6 0 102.4-2.07 3.256 3.256 0 01-.473.007l-.057-.005-.026-.005h-.016a3.376 3.376 0 01-2.985-2.568l-.026-.116a1.6 1.6 0 00-2.285-1.133zm-4.416 4.595a.889.889 0 110 1.777H5.939a.889.889 0 010-1.777h3.676zm9.208-10.503a1.6 1.6 0 00-.797 1.3l-.002.085a.889.889 0 01-.83.887l-.059.002a.889.889 0 01-.887-.83l-.002-.059a1.6 1.6 0 00-2.528-1.301 4.089 4.089 0 01-1.255 1.674 4.083 4.083 0 011.451 2.308 3.374 3.374 0 014.125 2.532l.02.093a1.6 1.6 0 001.395 1.26l.124.01.042.002c.06 0 .12-.003.18-.01l.085-.011.062-.015a1.6 1.6 0 00-.245-3.163l-.079-.002a.887.887 0 01-.683-.32l-.034-.044a.884.884 0 01-.154-.702.889.889 0 01.807-.71l.064-.001a1.6 1.6 0 001.134-2.728 1.6 1.6 0 00-.786-.426l-.102-.019a.856.856 0 01-.076-.016 1.592 1.592 0 00-.97.204zm-9.199 4.08a.889.889 0 010 1.778H.89a.889.889 0 010-1.777h8.735zm-.01-6.432a.889.889 0 110 1.777H5.94a.889.889 0 110-1.777h3.676zm3.297-1.954l-.053.021a4.065 4.065 0 011.126 2.36 3.375 3.375 0 013.151 1.027 3.366 3.366 0 011.695-1 4.621 4.621 0 00-5.919-2.408z\"></path>"],
+    ["pika", '#000000', '#FFFFFF', '0 0 24 24', "<path d=\"M.661 19.889h8.666c-.14-1.41-1.145-2.955-3.601-4.007v-.104c2.863.88 3.893 2.386 4.312 4.11H20.73l-1.72-1.476C20.017 15.244 24 13.747 24 13.747c-.141-2.541-1.441-4.909-5.787-6.827L8.326 3c.331 4.179 1.811 6.575 5.523 7.163v.102c-2.579-.064-4.368-1.216-5.275-3.588C.698 8.123-1.201 14.156.66 19.889z\"></path>"],
+    ["kimi", '#FFFFFF', null, '0 0 24 24', "<path d=\"M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z\" fill=\"#1783FF\"></path><path d=\"M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z\" ></path>"],
+    ["qwen", '#FFFFFF', null, '0 0 24 24', "<path d=\"M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z\" fill=\"#082dff\"></path>"],
+    ["mistral", '#FFFFFF', null, '0 0 24 24', "<path d=\"M3.428 3.4h3.429v3.428H3.428V3.4zm13.714 0h3.43v3.428h-3.43V3.4z\" fill=\"gold\"></path><path d=\"M3.428 6.828h6.857v3.429H3.429V6.828zm10.286 0h6.857v3.429h-6.857V6.828z\" fill=\"#FFAF00\"></path><path d=\"M3.428 10.258h17.144v3.428H3.428v-3.428z\" fill=\"#FF8205\"></path><path d=\"M3.428 13.686h3.429v3.428H3.428v-3.428zm6.858 0h3.429v3.428h-3.429v-3.428zm6.856 0h3.43v3.428h-3.43v-3.428z\" fill=\"#FA500F\"></path><path d=\"M0 17.114h10.286v3.429H0v-3.429zm13.714 0H24v3.429H13.714v-3.429z\" fill=\"#E10500\"></path>"],
+    ["poe\\b", '#FFFFFF', null, '0 0 24 24', "<path d=\"M20.708 6.876a1.412 1.412 0 00-1.029-.415h-.006a2.019 2.019 0 01-2.02-2.023A1.415 1.415 0 0016.254 3H4.871A1.412 1.412 0 003.47 4.434a2.026 2.026 0 01-2.025 2.025v.002A1.414 1.414 0 000 7.883v3.642a1.414 1.414 0 001.444 1.42 2.025 2.025 0 012.025 2.02v3.693a.5.5 0 00.89.313l2.051-2.567h9.843a1.412 1.412 0 001.4-1.434v-.002c0-1.12.904-2.025 2.026-2.025a1.412 1.412 0 001.446-1.42V7.88c0-.363-.14-.727-.417-1.005zm-2.42 4.687a2.025 2.025 0 01-2.025 2.005H4.861a2.025 2.025 0 01-2.025-2.005v-3.72A2.026 2.026 0 014.86 5.838h11.4a2.026 2.026 0 012.026 2.005v3.72h.002z\"></path><path d=\"M7.413 7.57A1.422 1.422 0 005.99 8.99v1.422a1.422 1.422 0 102.844 0V8.99c0-.784-.636-1.422-1.422-1.422zm6.297 0a1.422 1.422 0 00-1.422 1.421v1.422a1.422 1.422 0 102.844 0V8.99c0-.784-.636-1.422-1.422-1.422z\"></path><path d=\"M7.292 22.643l1.993-2.492h9.844a1.413 1.413 0 001.4-1.434 2.025 2.025 0 012.017-2.027h.01A1.409 1.409 0 0024 15.27v-3.594c0-.344-.113-.68-.324-.951l-.397-.519v4.127a1.415 1.415 0 01-1.444 1.42h-.007a2.026 2.026 0 00-2.018 2.025 1.415 1.415 0 01-1.402 1.436H8.565l-2.169 2.712a.574.574 0 00.896.715v.002z\" fill=\"url(#lobe-icons-poe-0-_R_0_)\"></path><path d=\"M5.004 19.992l2.12-2.65h9.844a1.414 1.414 0 001.402-1.437c0-1.116.9-2.021 2.014-2.025h.012a1.413 1.413 0 001.443-1.422v-4.13l.52.68c.21.273.324.607.324.95v3.594a1.416 1.416 0 01-1.443 1.42h-.01a2.026 2.026 0 00-2.016 2.026 1.414 1.414 0 01-1.402 1.435H7.97l-1.916 2.4a.671.671 0 01-1.049-.839v-.002z\" fill=\"url(#lobe-icons-poe-1-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-poe-0-_R_0_\" x1=\"34.01\" x2=\"1.086\" y1=\"7.303\" y2=\"27.715\"><stop stop-color=\"#46A6F7\"></stop><stop offset=\"1\" stop-color=\"#8364FF\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-poe-1-_R_0_\" x1=\"4.915\" x2=\"24.34\" y1=\"23.511\" y2=\"9.464\"><stop stop-color=\"#FF44D3\"></stop><stop offset=\"1\" stop-color=\"#CF4BFF\"></stop></linearGradient></defs>"],
+    ["meta\\s*ai", '#FFFFFF', null, '0 0 24 24', "<path d=\"M10.547.232c.776-.086 1.543.244 2.152.712.784.598 1.375 1.434 1.757 2.347.19.444.3.92.345 1.402.01.384.024.781-.108 1.148-.126.406-.362.795-.728 1.017-.352.236-.786.3-1.199.288-.84-.073-1.613-.52-2.212-1.106-.15-.1-.236-.263-.368-.38-.801-.97-1.394-2.203-1.324-3.496.048-.698.38-1.44 1.03-1.75.206-.1.428-.164.655-.182z\" fill=\"url(#lobe-icons-meta-ai-0-_R_0_)\"></path><path d=\"M18.595 3.077c.52-.045 1.032.186 1.4.551.402.434.625 1.006.736 1.584.096.605.09 1.233-.048 1.83a5.97 5.97 0 01-.907 2.19c-.198.25-.382.519-.633.719-.493.45-1.181.725-1.848.598-.42-.08-.819-.306-1.085-.646-.514-.591-.687-1.403-.714-2.17a6.11 6.11 0 011.03-3.285c.237-.314.49-.62.797-.867.375-.27.805-.486 1.272-.504z\" fill=\"url(#lobe-icons-meta-ai-1-_R_0_)\"></path><path d=\"M5.038 4.172c.618-.045 1.238.067 1.832.235.871.28 1.741.78 2.182 1.624.177.383.256.826.152 1.242-.097.442-.375.816-.71 1.105-.724.59-1.664.84-2.577.887a5.356 5.356 0 01-2.881-.675c-.39-.248-.765-.539-1.025-.93a1.9 1.9 0 01-.327-1.283c.067-.507.357-.968.741-1.289.723-.62 1.684-.873 2.613-.916z\" fill=\"url(#lobe-icons-meta-ai-2-_R_0_)\"></path><path d=\"M4.87 10.369c.69-.06 1.465.223 1.811.866.213.349.278.763.29 1.166.006.528-.136 1.046-.34 1.529-.34.793-.893 1.478-1.538 2.036-.64.538-1.42.951-2.26 1.015a2.031 2.031 0 01-1.467-.398c-.353-.281-.578-.707-.662-1.15-.156-.8.077-1.62.445-2.327.196-.377.444-.724.72-1.044.767-.886 1.814-1.608 3.001-1.693z\" fill=\"url(#lobe-icons-meta-ai-3-_R_0_)\"></path><path d=\"M20.391 11.05c.881-.087 1.872.116 2.477.822.473.58.534 1.425.239 2.102-.118.317-.32.59-.527.852-.877.962-2.11 1.553-3.379 1.744-.818.123-1.723.036-2.406-.477-.2-.161-.386-.346-.514-.573-.277-.436-.321-.994-.216-1.492.224-.904.92-1.594 1.676-2.073a5.874 5.874 0 012.65-.905z\" fill=\"url(#lobe-icons-meta-ai-4-_R_0_)\"></path><path d=\"M7.553 15.523c.381-.052.775.004 1.118.184.344.154.613.427.866.702.866 1.097 1.267 2.549 1.146 3.944a4.476 4.476 0 01-.497 1.61c-.273.469-.663.91-1.187 1.08-.35.103-.731.118-1.077-.005a2.53 2.53 0 01-.959-.612c-.798-.859-1.236-2.02-1.343-3.185-.055-.646-.006-1.31.21-1.923.146-.471.384-.92.738-1.265.261-.277.62-.452.985-.53z\" fill=\"url(#lobe-icons-meta-ai-5-_R_0_)\"></path><path d=\"M13.637 16.5a4.237 4.237 0 011.82.219c.795.286 1.542.724 2.148 1.323.535.504.963 1.162 1.099 1.899.055.379.038.785-.122 1.138-.19.465-.599.807-1.051.996-.883.364-1.887.253-2.76-.082a5.568 5.568 0 01-2.343-1.685c-.347-.445-.616-.968-.697-1.534-.042-.382-.036-.788.13-1.142.194-.418.55-.76.978-.925.25-.119.525-.174.798-.207z\" fill=\"url(#lobe-icons-meta-ai-6-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-meta-ai-0-_R_0_\" x1=\"9.789\" x2=\"13\" y1=\"0\" y2=\"7.5\"><stop stop-color=\"#C65EFF\"></stop><stop offset=\".5\" stop-color=\"#EA4FFF\"></stop><stop offset=\"1\" stop-color=\"#9553FF\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-meta-ai-1-_R_0_\" x1=\"19\" x2=\"17\" y1=\"3\" y2=\"10.5\"><stop stop-color=\"#CF72FF\"></stop><stop offset=\".5\" stop-color=\"#E541FF\"></stop><stop offset=\"1\" stop-color=\"#944DFF\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-meta-ai-2-_R_0_\" x1=\"9\" x2=\"2.5\" y1=\"6.5\" y2=\"8\"><stop stop-color=\"#A555FF\"></stop><stop offset=\".5\" stop-color=\"#DE67FF\"></stop><stop offset=\"1\" stop-color=\"#E581FF\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-meta-ai-3-_R_0_\" x1=\"1\" x2=\"6\" y1=\"12\" y2=\"16\"><stop stop-color=\"#6C48FF\"></stop><stop offset=\".309\" stop-color=\"#AA5AFF\"></stop><stop offset=\"1\" stop-color=\"#5145FF\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-meta-ai-4-_R_0_\" x1=\"19\" x2=\"21\" y1=\"11.5\" y2=\"16.5\"><stop stop-color=\"#CA3EFF\"></stop><stop offset=\".5\" stop-color=\"#AB5CFF\"></stop><stop offset=\"1\" stop-color=\"#5042FF\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-meta-ai-5-_R_0_\" x1=\"6\" x2=\"11\" y1=\"20.5\" y2=\"19\"><stop stop-color=\"#5041FF\"></stop><stop offset=\".26\" stop-color=\"#734FFF\"></stop><stop offset=\".75\" stop-color=\"#6A4CFF\"></stop><stop offset=\"1\" stop-color=\"#483FFF\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-meta-ai-6-_R_0_\" x1=\"12\" x2=\"18.5\" y1=\"17.5\" y2=\"21.5\"><stop stop-color=\"#7B51FF\"></stop><stop offset=\".475\" stop-color=\"#6049FF\"></stop><stop offset=\"1\" stop-color=\"#8466FF\"></stop></linearGradient></defs>"]
+  ];
+  const BOX_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>';
+  /** Official brand mark for known products, your own image URL if set, otherwise a generic product icon. */
+  function brandIcon(p){
+    if (p.image) return `<div class="bicon img"><img src="${esc(p.image)}" alt="" referrerpolicy="no-referrer"></div>`;
+    const b = BRAND_ICONS.find(x => new RegExp(x[0], 'i').test(p.name || ''));
+    if (!b) return `<div class="bicon generic" title="${esc(p.name)}">${BOX_ICON}</div>`;
+    return `<div class="bicon" style="background:${b[1]}${b[2] ? ';color:' + b[2] : ''}" title="${esc(p.name)}"><svg viewBox="${b[3]}" ${b[2] ? 'fill="currentColor"' : ''} aria-hidden="true">${b[4]}</svg></div>`;
+  }
+  let PROD_CAT = 'all';
+  const statBox = (s, cls) => { s = s || {}; const pr = Number(s.profit) || 0;
+    return `<div class="pstats ${cls || ''}"><div><span>Sold</span><b>${s.sold || 0}</b></div><div><span>Sales</span><b>${money(s.sales || 0)}</b></div><div><span>Profit</span><b style="color:${pr >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(pr)}</b></div></div>`; };
+  function renderProducts(){
+    const cnt = c => D.products.filter(p => c === 'all' || String(p.category).toUpperCase() === c).length;
+    const list = D.products.filter(p => PROD_CAT === 'all' || String(p.category).toUpperCase() === PROD_CAT);
+    const ref = D.products.find(p => p.cur) || {};
+    $('#tab-products').innerHTML = `
+      <div class="row between" style="margin-bottom:12px;gap:12px">
+        <div class="row" style="gap:10px"><div class="seg prod-cat">${[['all', 'All'], ['AI', 'AI'], ['OTT', 'OTT']].map(([v, l]) => `<button type="button" data-pc="${v}" class="${PROD_CAT === v ? 'on' : ''}">${l} <small>${cnt(v)}</small></button>`).join('')}</div>
+          <span class="muted" style="font-size:13px">Each plan has its own duration and price. Only <b>Live</b> products show on the website.</span></div>
+        <button class="btn" id="addProd">+ Add product</button>
+      </div>
+      <div class="products">${list.map(p => { const i = D.products.indexOf(p); return `
+        <div class="product">
+          <div class="row between">${brandIcon(p)}
+            ${p.active ? '<span class="badge b-Active">Live</span>' : '<span class="badge b-Cancelled">Hidden</span>'}</div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">${p.url ? `<a class="pname" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open ${esc(p.url)}">${esc(p.name)}<span aria-hidden="true">↗</span></a>` : `<b class="pname">${esc(p.name)}</b>`}
+            ${p.category ? `<span class="chip">${esc(p.category)}</span>` : ''}</div>
+          ${p.description ? `<div class="muted" style="font-size:12px;margin-top:-4px">${esc(p.description)}</div>` : ''}
+          <div><div class="pstat-h">This month <span>${esc(monthName(p.cur?.month || ref.cur?.month))}</span></div>${statBox(p.cur)}
+            <div class="pstat-prev"><span>Last month${p.prev?.month ? ' · ' + esc(monthName(p.prev.month)) : ''}</span><span>Sold <b>${p.prev?.sold || 0}</b></span><span>Sales <b>${money(p.prev?.sales || 0)}</b></span><span>Profit <b style="color:${(p.prev?.profit || 0) >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(p.prev?.profit || 0)}</b></span></div></div>
+          <table class="tbl"><tbody>${p.plans.map(pl => `<tr><td>${esc(/\b(month|year)s?\b/i.test(pl.name) ? pl.name : pl.name + ' · ' + durLabel(planMonths(pl)))}</td><td class="right">${Number(pl.price) ? money(pl.price) : '<span class="muted">no price</span>'}
+            <div class="muted" style="font-size:11px">cost ${pl.costUsd ? '$' + pl.costUsd + ' · ' : ''}${money(pl.cost || 0)} · profit ${money((pl.price || 0) - (pl.cost || 0))}</div></td></tr>`).join('')}</tbody></table>
+          <div class="row" style="margin-top:auto"><button class="btn ghost sm" data-pe="${i}">Edit</button><button class="btn bad sm" data-pd="${esc(p.productId)}">Delete</button></div>
+        </div>`; }).join('') || '<div class="muted">No products here yet.</div>'}</div>`;
+    $('#addProd').onclick = () => productModal();
+    $$('#tab-products [data-pc]').forEach(b => b.onclick = () => { PROD_CAT = b.dataset.pc; renderProducts(); });
+    $$('#tab-products [data-pe]').forEach(b => b.onclick = () => productModal(D.products[+b.dataset.pe]));
+    $$('#tab-products [data-pd]').forEach(b => b.onclick = () => confirm('Delete this product from the website?') &&
+      busy(b, () => api('adminDeleteProduct', b.dataset.pd).then(load, e => toast(errMsg(e)))));
+  }
+
+  function productModal(p = { active: false, category: 'OTT', plans: [{ type: 'Personal', months: 1, price: '', cost: '', costUsd: '' }] }){
+    let plans = JSON.parse(JSON.stringify(p.plans || [])).map(pl => Object.assign(pl, { type: planType(pl), months: planMonths(pl) }));
+    const rate = Number(CFG.usdRate) || 0;
+    const cats = PROD_CATS.concat(p.category && !PROD_CATS.includes(String(p.category).toUpperCase()) ? [p.category] : []);
+    const m = modal(`<h3>${p.productId ? 'Edit ' + esc(p.name) : 'Add product'}</h3>
+      <form id="prodForm">
+        <div class="grid g2">
+          <div class="field"><label>Product name *</label><input name="name" required value="${esc(p.name)}" placeholder="Netflix"></div>
+          <div class="field"><label>Category</label><select name="category">${cats.map(c => `<option ${String(p.category || 'OTT').toUpperCase() === String(c).toUpperCase() ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+        </div>
+        <div class="field"><label>Usage</label><input name="description" value="${esc(p.description)}" placeholder="e.g. 1 screen, HD · use on 1 device"></div>
+        <div class="grid g2">
+          <div class="field"><label>Website URL</label><input name="url" value="${esc(p.url)}" placeholder="https://www.netflix.com"></div>
+          <div class="field"><label>Image / logo URL (optional)</label><input name="image" value="${esc(p.image)}" placeholder="Leave empty to use the brand icon"></div>
+        </div>
+        <label>Plans <span class="muted">· each duration is its own plan with its own price · customers see only the selling price</span></label>
+        <div class="plan-head plan-grid"><span>Plan type</span><span>Duration</span><span>Selling ৳</span><span>Cost $</span><span>Cost ৳</span><span>Profit</span><span></span></div>
+        <div id="plans"></div>
+        <button type="button" class="btn ghost sm" id="addPlan">+ Add plan</button>
+        <label class="live-check"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}> Show on website (Live)</label>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Save product</button></div>
+        <div id="prodMsg"></div>
+      </form>`);
+    const profitOf = pl => (Number(pl.price) || 0) - (Number(pl.cost) || 0);
+    const drawPlans = () => {
+      $('#plans', m).innerHTML = plans.map((pl, i) => { const types = PLAN_TYPES.includes(pl.type) ? PLAN_TYPES : PLAN_TYPES.concat(pl.type);
+        const durs = DUR_OPTS().includes(pl.months) ? DUR_OPTS() : DUR_OPTS().concat(pl.months);
+        return `<div class="plan-row plan-grid" data-pi="${i}">
+        <select data-pk="type" aria-label="Plan type">${types.map(t => `<option ${pl.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <select data-pk="months" aria-label="Duration">${durs.map(d => `<option value="${d}" ${pl.months === d ? 'selected' : ''}>${durLabel(d)}</option>`).join('')}</select>
+        <input data-pk="price" type="number" min="0" step="0.01" placeholder="Selling" title="Selling price for this plan (৳)" value="${esc(pl.price)}">
+        <input data-pk="costUsd" type="number" min="0" step="0.01" placeholder="$" title="Cost in US$ (fills ৳ using the USD rate)" value="${esc(pl.costUsd || '')}">
+        <input data-pk="cost" type="number" min="0" step="0.01" placeholder="Cost ৳" title="Costing price for this plan (৳)" value="${esc(pl.cost || '')}">
+        <span class="pp" data-pp>${money(profitOf(pl))}</span>
+        <button type="button" class="btn ghost sm" data-prm="${i}" title="Remove plan">✕</button></div>`; }).join('');
+      $$('[data-pk]', m).forEach(inp => inp.oninput = inp.onchange = e => {
+        const row = e.target.closest('[data-pi]'), pl = plans[+row.dataset.pi], k = e.target.dataset.pk;
+        pl[k] = k === 'months' ? Number(e.target.value) : e.target.value;
+        if (k === 'costUsd') { pl.cost = e.target.value ? Math.round(Number(e.target.value) * rate * 100) / 100 : ''; $('[data-pk="cost"]', row).value = pl.cost; }
+        $('[data-pp]', row).textContent = money(profitOf(pl));
+      });
+      $$('[data-prm]', m).forEach(b => b.onclick = () => { plans.splice(+b.dataset.prm, 1); drawPlans(); });
+    };
+    drawPlans();
+    $('#addPlan', m).onclick = () => { const last = plans[plans.length - 1]; plans.push({ type: last ? last.type : 'Personal', months: 1, price: '', cost: '', costUsd: '' }); drawPlans(); };
+    $('#prodForm', m).onsubmit = async e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      const keys = plans.map(planLabel), dup = keys.find((k, i) => keys.indexOf(k) !== i);
+      if (dup) return $('#prodMsg', m).innerHTML = `<div class="msg err">Two plans are both "${esc(dup)}". Change the type or duration of one.</div>`;
+      const data = Object.assign({}, f, { active: !!f.active, sort: p.sort || 0, productId: p.productId,
+        plans: plans.map(pl => Object.assign({}, pl, { name: planLabel(pl) })) });
+      try { await busy(e.submitter, () => api('adminSaveProduct', data)); m.remove(); toast('Product saved'); await load(); }
+      catch (err) { $('#prodMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
+  /* ---------------- REPORTS: monthly sales & profit / loss ---------------- */
+  let REPORT_MONTH = '', REPORT = null;
+  async function renderReports(){
+    if (!REPORT_MONTH) REPORT_MONTH = D.today.slice(0, 7);
+    const el = $('#tab-reports');
+    const trendMax = Math.max(1, ...D.trend.map(t => Math.max(t.netSales, Math.abs(t.netProfit))));
+    el.innerHTML = `
+      <div class="row between" style="margin-bottom:12px">
+        <div class="row"><label style="margin:0">Month</label><input type="month" id="repMonth" value="${REPORT_MONTH}" style="width:180px"></div>
+        <div class="row">
+          <button class="btn ghost sm" id="repEmail">Email me this report</button>
+          <button class="btn ghost sm" onclick="window.print()">Print</button>
+          ${window.orbix && window.orbix.savePdf ? '<button class="btn ghost sm" id="repPdf">Save PDF</button>' : ''}
+        </div>
+      </div>
+      <div id="repBody"><div class="muted">Loading report…</div></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card"><h3>Last 12 months</h3>
+          <table class="tbl"><thead><tr><th>Month</th><th>Net sales</th><th>Net profit</th></tr></thead><tbody>
+          ${D.trend.slice().reverse().map(t => `<tr><td>${esc(t.label)}</td>
+            <td><div style="display:flex;align-items:center;gap:8px"><div style="height:8px;border-radius:4px;background:#6366f1;width:${Math.round(t.netSales / trendMax * 120)}px"></div>${money(t.netSales)}</div></td>
+            <td><div style="display:flex;align-items:center;gap:8px"><div style="height:8px;border-radius:4px;background:${t.netProfit >= 0 ? '#10b981' : '#ef4444'};width:${Math.round(Math.abs(t.netProfit) / trendMax * 120)}px"></div><span style="color:${t.netProfit >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(t.netProfit)}</span></div></td></tr>`).join('')}
+          </tbody></table></div>
+        <div class="card"><h3>Add expense</h3>
+          <form id="expForm">
+            <div class="grid g2">
+              <div class="field"><label>Date</label><input type="date" name="date" value="${today()}" required></div>
+              <div class="field"><label>Amount (${esc(CFG.currency)})</label><input type="number" name="amount" min="0" step="0.01" required></div>
+            </div>
+            <div class="grid g2">
+              <div class="field"><label>Category</label><select name="category">${(CFG.expenseCategories || ['Other']).map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+              <div class="field"><label>Paid via</label><select name="method"><option value="">—</option>${methodOptions('')}<option>Cash</option></select></div>
+            </div>
+            <div class="field"><label>Description</label><input name="description" placeholder="e.g. Orbix Facebook ads"></div>
+            <button class="btn" type="submit">Add expense</button><div id="expMsg"></div>
+          </form></div>
+      </div>`;
+    $('#repMonth').onchange = e => { REPORT_MONTH = e.target.value; REPORT = null; renderReports(); };
+    $('#repEmail').onclick = e => busy(e.currentTarget, () => api('adminEmailMonthlyReport', REPORT_MONTH).then(() => toast('Report emailed'), err => toast(errMsg(err))));
+    if ($('#repPdf')) $('#repPdf').onclick = e => busy(e.currentTarget, () => window.orbix.savePdf('Orbix-PL-' + REPORT_MONTH).then(p => p && toast('Saved: ' + p), err => toast(errMsg(err))));
+    $('#expForm').onsubmit = async e => {
+      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+      try { await busy(e.submitter, () => api('adminAddExpense', f)); toast('Expense added'); REPORT = null; await load(); go('reports'); }
+      catch (err) { $('#expMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+    try { if (!REPORT || REPORT.month !== REPORT_MONTH) REPORT = await api('adminMonthlyReport', REPORT_MONTH); drawReport(); }
+    catch (err) { $('#repBody').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+  }
+
+  function drawReport(){
+    const r = REPORT, pos = r.netProfit >= 0;
+    const line = (k, v, opt = {}) => `<div class="sumrow" style="${opt.b ? 'font-weight:800;' : ''}${opt.top ? 'border-top:1px solid #e5e7eb;margin-top:6px;padding-top:8px;' : ''}${opt.c ? 'color:' + opt.c : ''}"><span>${k}</span><span>${v}</span></div>`;
+    $('#repBody').innerHTML = `
+      <div class="grid g4" style="margin-bottom:14px">
+        <div class="stat"><div class="k">Net sales</div><div class="v">${money(r.netSales)}</div></div>
+        <div class="stat"><div class="k">Cost + expenses</div><div class="v">${money(r.cost + r.expenses)}</div></div>
+        <div class="stat"><div class="k">Net ${pos ? 'profit' : 'loss'}</div><div class="v" style="color:${pos ? 'var(--pos)' : 'var(--neg)'}">${money(r.netProfit)}</div></div>
+        <div class="stat"><div class="k">Margin</div><div class="v">${r.margin}%</div></div>
+      </div>
+      <div class="invoice">
+        <div class="row between" style="align-items:flex-start">
+          <div><div style="font-size:22px;font-weight:800;letter-spacing:2px">${esc(CFG.brand.toUpperCase())}</div>
+            <div class="row" style="gap:6px">${ownerLine()}</div></div>
+          <div class="right"><div style="font-size:18px;font-weight:800">PROFIT &amp; LOSS</div><div class="muted">${esc(r.label)}</div></div>
+        </div>
+        <div class="grid g2" style="margin-top:18px;gap:28px">
+          <div>
+            ${line('Gross sales', money(r.grossSales))}
+            ${line('Discounts', '− ' + money(r.discounts))}
+            ${line('Net sales', money(r.netSales), { b: 1, top: 1 })}
+            ${line('Cost of subscriptions', '− ' + money(r.cost))}
+            ${line('Payment charge profit', money(r.chargeProfit || 0))}
+            ${line('Gross profit', money(r.grossProfit), { b: 1, top: 1 })}
+            ${line('Operating expenses', '− ' + money(r.expenses))}
+            ${line('NET ' + (pos ? 'PROFIT' : 'LOSS'), money(r.netProfit), { b: 1, top: 1, c: pos ? 'var(--pos)' : 'var(--neg)' })}
+          </div>
+          <div>
+            ${line('Invoices', r.invoices)} ${line('Items sold', r.itemsSold)} ${line('New customers', r.newCustomers)}
+            ${line('Charges paid by customers', money(r.charges))}
+            ${line('Your real charge cost', '− ' + money(r.chargeCost || 0))}
+            ${line('Cash collected this month', money(r.collected), { b: 1 })}
+            ${line("Still due on this month's invoices", money(r.outstanding), { c: r.outstanding > 0 ? 'var(--neg)' : '' })}
+          </div>
+        </div>
+        <h4 style="margin:20px 0 6px">Sales by service</h4>
+        <table class="tbl"><thead><tr><th>Service</th><th class="right">Qty</th><th class="right">Sales</th><th class="right">Cost</th><th class="right">Profit</th></tr></thead><tbody>
+          ${r.byService.map(x => `<tr><td>${esc(x.service)}</td><td class="right">${x.qty}</td><td class="right">${money(x.sales)}</td><td class="right">${money(x.cost)}</td><td class="right" style="color:${x.profit >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(x.profit)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No sales this month.</td></tr>'}
+        </tbody></table>
+        <div class="grid g2" style="margin-top:16px;gap:28px">
+          <div><h4 style="margin:0 0 6px">Payments received by method</h4>
+            ${r.byMethod.map(x => line(`${methodBadge(x.method)} ${esc((methodOf(x.method) || {label: x.method}).label)}`, money(x.amount))).join('') || '<div class="muted">None</div>'}</div>
+          <div><h4 style="margin:0 0 6px">Expenses by category</h4>
+            ${r.expByCat.map(x => line(esc(x.category), money(x.amount))).join('') || '<div class="muted">None</div>'}</div>
+        </div>
+        ${r.expenseList.length ? `<h4 style="margin:16px 0 6px">Expense details</h4><table class="tbl"><tbody>${r.expenseList.map(x => `<tr><td>${esc(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td class="right">${money(x.amount)}</td>
+          <td class="right noprint"><button class="btn ghost sm" data-xd="${esc(x.expenseId)}">✕</button></td></tr>`).join('')}</tbody></table>` : ''}
+      </div>`;
+    $$('#repBody [data-xd]').forEach(b => b.onclick = () => confirm('Delete this expense?') &&
+      busy(b, () => api('adminDeleteExpense', b.dataset.xd).then(async () => { REPORT = null; await load(); go('reports'); }, e => toast(errMsg(e)))));
+  }
+
+  /* ---------------- SETTINGS ---------------- */
+  let TEAM = null;
+  const initials = n => String(n || 'A').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  function setAvatar(name, role, avatar){
+    $('#whoami').textContent = $('#whoami2').textContent = name || ADMIN || 'admin';
+    $('#avInit').innerHTML = $('#avInit2').innerHTML = avatarHTML({ name: name || ADMIN, avatar });
+    $('#avRole').textContent = 'Admin ▾';
+  }
+  async function loadTeam(){
+    try { TEAM = await api('adminGetTeam'); setAvatar(TEAM.me?.name, TEAM.me?.role, TEAM.me?.avatar); store.set('orbix_n', TEAM.me?.name || ''); store.set('orbix_r', TEAM.me?.role || ''); store.set('orbix_av', TEAM.me?.avatar || ''); }
+    catch (e) { TEAM = null; }
+  }
+
+  async function renderSettings(){
+    const el = $('#tab-settings');
+    if (!TEAM) { el.innerHTML = '<div class="muted">Loading settings…</div>'; await loadTeam(); }
+    const me = TEAM?.me || { id: ADMIN, name: ADMIN, role: 'Admin' }, isMain = me.role === 'Main';
+    const ct = TEAM?.contact || { defaults: {} }, st = TEAM?.settings || {};
+    const dis = isMain ? '' : 'disabled';
+    const f = (name, label, val, ph, extra = '') => `<div class="field"><label>${label}</label><input name="${name}" ${dis} value="${esc(val ?? '')}" placeholder="${esc(ph || '')}" ${extra}></div>`;
+    el.innerHTML = `
+      <div class="settings-nav chips" style="margin-bottom:14px">
+        <a class="chip-btn" href="#setProfile">Profile</a><a class="chip-btn" href="#setMsg">Messages</a><a class="chip-btn" href="#setBiz">Business &amp; payments</a>
+        <a class="chip-btn" href="#teamCard">Admin team</a><a class="chip-btn" href="#setPolicy">Policy</a></div>
+      <div class="grid g2">
+        <div class="card" id="setProfile"><h3>My profile <span class="badge ${isMain ? 'b-New' : 'b-Renewed'}">${isMain ? 'Main admin' : 'Admin'}</span></h3>
+          <form id="meForm">
+            <div class="row" style="gap:14px;margin-bottom:6px;flex-wrap:nowrap">
+              <span id="meAv">${avatarHTML(me, 72)}</span>
+              <div><div class="row"><label class="btn ghost sm" style="margin:0;cursor:pointer">📷 Upload photo<input type="file" id="avFile" accept="image/*" hidden></label>
+                <button type="button" class="btn ghost sm" id="avClear">Remove</button></div>
+                <div class="muted" style="font-size:12px;margin-top:4px">Or pick an avatar below, then Save profile.</div></div>
+            </div>
+            <div class="av-pick">${Array.from({ length: AVATAR_COUNT }, (_, i) => `<button type="button" data-avi="${i}" title="Avatar ${i + 1}"><img src="${makeAvatar(i)}" alt=""></button>`).join('')}</div>
+            <div class="field"><label>Name</label><input name="name" required value="${esc(me.name)}" placeholder="Tahasin Kabir"></div>
+            <div class="grid g2">
+              <div class="field"><label>Phone / WhatsApp</label><input name="phone" value="${esc(me.phone)}" placeholder="01766968514"></div>
+              <div class="field"><label>Email</label><input name="email" type="email" value="${esc(me.email)}" placeholder="tahasinkabir@gmail.com"></div>
+            </div>
+            <div class="muted" style="font-size:12px;margin:-4px 0 10px">Admin ID: <span class="mono">${esc(me.id)}</span></div>
+            <button class="btn" type="submit">Save profile</button><div id="meMsg"></div>
+          </form></div>
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="card"><h3>Change my password</h3>
+            <form id="pwForm">
+              <div class="field"><label>Current password</label><input name="old" type="password" required></div>
+              <div class="field"><label>New password (min 8)</label><input name="nw" type="password" minlength="8" required></div>
+              <button class="btn" type="submit">Update password</button><div id="pwMsg"></div>
+            </form></div>
+          <div class="card" id="setMsg"><div class="row between"><h3 style="margin:0">Messages to customers</h3>${isMain ? '<button class="btn sm" id="msgEdit">Change sender</button>' : ''}</div>
+            <div style="margin-top:10px">
+              <div class="sumrow"><span class="muted">Emails sent from</span><b>${esc(ct.sendFrom || ct.defaults?.notifyEmails || '—')}</b></div>
+              <div class="sumrow"><span class="muted">WhatsApp number customers see</span><b>+${esc(ct.whatsapp || ct.defaults?.whatsapp || '')}</b></div>
+              <div class="sumrow"><span class="muted">Customer replies go to</span><b>${esc(ct.replyEmail || ct.notifyEmails || ct.defaults?.notifyEmails || '—')}</b></div>
+              <div class="sumrow"><span class="muted">Notifications (digest, requests, P&amp;L)</span><b>${esc(ct.notifyEmails || ct.defaults?.notifyEmails || '—')}</b></div>
+            </div></div>
+          <!--SERVER_CARD-->
+        </div>
+
+        <div class="card" style="grid-column:1/-1" id="setBiz"><h3>Business &amp; payments ${isMain ? '' : '<span class="muted" style="font-size:13px;font-weight:500">· only the Main admin can change these</span>'}</h3>
+          <form id="bizForm">
+            <div class="grid g3">
+              ${f('storeName', 'Store name', st.storeName, 'Orbix Store BD')}
+              ${f('ownerName', 'Owner name (on bills and emails)', st.ownerName, 'Tahasin Kabir')}
+              ${f('ownerFacebook', 'Facebook profile link', st.ownerFacebook, 'https://www.facebook.com/…')}
+            </div>
+            <div class="grid g3">
+              ${f('tagline', 'Tagline', st.tagline, 'Premium OTT & AI Subscriptions')}
+              ${f('usdRate', 'USD rate (৳ per $1)', st.usdRate, '122', 'type="number" min="1" step="0.01"')}
+              <div></div>
+            </div>
+            <div class="grid g2">
+              <div class="item"><div class="row" style="margin-bottom:8px">${methodBadge('bKash')}<b>bKash</b></div>
+                ${f('bkashNumber', 'bKash number', st.bkashNumber, '01766968514')}
+                <div class="grid g2">
+                  ${f('bkashFee', 'Customer pays extra (%)', st.bkashFee, '1.85', 'type="number" readonly title="Fixed at 1.85%"')}
+                  ${f('bkashCost', 'Your real cash-out cost (%)', st.bkashCost, '0.85', 'type="number" readonly title="Fixed at 0.85%"')}
+                </div>
+                <div class="muted" style="font-size:12px">The difference (${(Number(st.bkashFee) || 0) - (Number(st.bkashCost) || 0)}%) is added to your profit.</div></div>
+              <div class="item"><div class="row" style="margin-bottom:8px">${methodBadge('Bank')}<b>Bank transfer / Bangla QR</b> <span class="muted">· no extra charge</span></div>
+                <div class="grid g2">${f('bankName', 'Bank name', st.bankName, 'Eastern Bank PLC')}${f('accountName', 'Account name', st.accountName, 'Tahasin Kabir Rubai')}</div>
+                <div class="grid g2">${f('accountNumber', 'Account number', st.accountNumber, '1341240001107')}${f('routing', 'Routing number', st.routing, '095260671')}</div>
+                <div class="grid g2">${f('branch', 'Branch', st.branch, 'Begum Rokeya Sarani, Dhaka North City Corporation')}${f('swift', 'Swift code', st.swift, 'EBLDBDDH')}</div></div>
+            </div>
+            ${isMain ? '<button class="btn" type="submit">Save business &amp; payments</button>' : ''}<div id="bizMsg"></div>
+          </form></div>
+
+        <div class="card" style="grid-column:1/-1" id="teamCard">
+          <div class="row between" style="margin-bottom:10px"><h3 style="margin:0">Admin team</h3>${isMain ? '<button class="btn sm" id="addAdmin">+ Add admin</button>' : ''}</div>
+          <div class="scroll"><table class="tbl"><thead><tr><th>Admin</th><th>Role</th><th>Phone / WhatsApp</th><th>Email</th><th class="hide-sm">Since</th><th></th></tr></thead><tbody>
+          ${(TEAM?.admins || []).map(a => `<tr>
+            <td><div class="row" style="flex-wrap:nowrap">${avatarHTML(a, 32)}<div><b>${esc(a.name)}</b>${a.id === me.id ? ' <span class="muted">(you)</span>' : ''}<div class="muted mono" style="font-size:11px">${esc(a.id)}</div></div></div></td>
+            <td>${a.role === 'Main' ? '<span class="badge b-New">Main admin</span>' : '<span class="badge b-Renewed">Admin</span>'}</td>
+            <td>${a.phone ? waBtn(a.phone, 'Hi ' + a.name + ', ', '+' + esc(a.phone)) : '<span class="muted">—</span>'}</td>
+            <td>${esc(a.email || '—')}</td><td class="hide-sm">${esc(a.createdAt)}</td>
+            <td class="right">${isMain ? `<div class="row" style="justify-content:flex-end"><button class="btn ghost sm" data-aed="${esc(a.id)}">Edit</button>${a.id !== me.id ? `<button class="btn ghost sm" data-arm="${esc(a.id)}" style="color:var(--neg)">Remove</button>` : ''}</div>` : ''}</td></tr>`).join('')}
+          </tbody></table></div>
+        </div>
+
+        <div class="card" style="grid-column:1/-1" id="setPolicy"><h3>Policy &amp; Rules <span class="muted" style="font-weight:500;font-size:13px">· customers must accept this before registering</span></h3>
+          <form id="polForm"><textarea id="polText" style="min-height:200px" placeholder="Write your Policy & Rules — one rule per line">${esc(CFG.policy || '')}</textarea>
+          <div class="row" style="margin-top:10px"><button class="btn" type="submit">Save Policy &amp; Rules</button><span class="muted" style="font-size:12px">Shows on the customer registration form right away.</span></div>
+          <div id="polMsg"></div></form></div>
+      </div>`;
+    const msg = (id, ok, t) => $(id).innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${esc(t)}</div>`;
+    let newAv = me.avatar || '';
+    const showAv = () => { $('#meAv').innerHTML = avatarHTML(Object.assign({}, me, { avatar: newAv }), 72);
+      $$('#meForm [data-avi]').forEach(b => b.classList.toggle('on', newAv === makeAvatar(+b.dataset.avi))); };
+    showAv();
+    $$('#meForm [data-avi]').forEach(b => b.onclick = () => { newAv = makeAvatar(+b.dataset.avi); showAv(); });
+    $('#avClear').onclick = () => { newAv = ''; showAv(); };
+    $('#avFile').onchange = e => {
+      const file = e.target.files[0]; if (!file) return;
+      if (!/^image\//.test(file.type)) return toast('Choose an image file');
+      const rd = new FileReader();
+      rd.onload = () => { const img = new Image(); img.onload = () => {
+        const S = 160, c = document.createElement('canvas'); c.width = c.height = S;
+        const k = Math.min(img.width, img.height), sx = (img.width - k) / 2, sy = (img.height - k) / 2;
+        c.getContext('2d').drawImage(img, sx, sy, k, k, 0, 0, S, S);
+        newAv = c.toDataURL('image/jpeg', 0.85); showAv(); }; img.src = rd.result; };
+      rd.readAsDataURL(file);
+    };
+    $('#meForm').onsubmit = async e => { e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target)); fd.avatar = newAv;
+      try { await busy(e.submitter, () => api('adminSaveProfile', fd)); await loadTeam(); renderSettings(); toast('Profile saved'); }
+      catch (err) { msg('#meMsg', 0, errMsg(err)); } };
+    if ($('#msgEdit')) $('#msgEdit').onclick = () => messagingModal(ct);
+    $('#bizForm').onsubmit = async e => { e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
+      try {
+        const s2 = await busy(e.submitter, () => api('adminSaveSettings', fd)); TEAM.settings = s2;
+        try { const nc = await run('getConfig'); Object.assign(CFG, nc); } catch (_) {}
+        msg('#bizMsg', 1, 'Saved. Bills, emails, WhatsApp messages and the website use these now.');
+      } catch (err) { msg('#bizMsg', 0, errMsg(err)); } };
+    if ($('#addAdmin')) $('#addAdmin').onclick = () => adminModal();
+    $$('#teamCard [data-aed]').forEach(b => b.onclick = () => adminModal(TEAM.admins.find(a => a.id === b.dataset.aed)));
+    $$('#teamCard [data-arm]').forEach(b => b.onclick = () => confirm('Remove admin ' + b.dataset.arm + '? They will not be able to log in.') &&
+      busy(b, () => api('adminRemoveAdmin', b.dataset.arm).then(async () => { await loadTeam(); renderSettings(); toast('Admin removed'); }, e => toast(errMsg(e)))));
+    $('#polForm').onsubmit = async e => { e.preventDefault(); const t = $('#polText').value;
+      try { await busy(e.submitter, () => api('adminSavePolicy', t)); CFG.policy = t.trim(); msg('#polMsg', 1, 'Saved. Customers will see the new Policy & Rules.'); }
+      catch (err) { msg('#polMsg', 0, errMsg(err)); } };
+    $('#pwForm').onsubmit = async e => { e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
+      try { await busy(e.submitter, () => api('adminChangePassword', fd.old, fd.nw)); e.target.reset(); msg('#pwMsg', 1, 'Password updated.'); }
+      catch (err) { msg('#pwMsg', 0, errMsg(err)); } };
+  }
+
+  /** Main admin: choose which email / WhatsApp customers get messages from */
+  function messagingModal(ct){
+    const senders = ct.senders && ct.senders.length ? ct.senders : [ct.sendFrom || ct.defaults?.notifyEmails || ''];
+    const m = modal(`<h3>Messages to customers</h3>
+      <div class="muted" style="margin:-8px 0 12px">Choose where customer emails come from and which WhatsApp number they see.</div>
+      <form id="ctForm">
+        <div class="field"><label>Send customer emails from</label>
+          <select name="sendFrom">${senders.map(s => `<option ${s === ct.sendFrom ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+          <div class="muted" style="font-size:11px;margin-top:4px">To add another address, set it up in Gmail → Settings → Accounts → "Send mail as", then reopen this box.</div></div>
+        <div class="field"><label>WhatsApp number customers see and message</label><input name="whatsapp" value="${esc(ct.whatsapp)}" placeholder="${esc(ct.defaults?.whatsapp || '01766968514')}">
+          <div class="muted" style="font-size:11px;margin-top:4px">WhatsApp messages open in the WhatsApp logged in on this device. This is the number shown on the website, bills and emails.</div></div>
+        <div class="field"><label>Customer replies go to</label><input name="replyEmail" value="${esc(ct.replyEmail)}" placeholder="Same as notification email"></div>
+        <div class="field"><label>Notification emails (digest, new requests, P&amp;L)</label><input name="notifyEmails" value="${esc(ct.notifyEmails)}" placeholder="${esc(ct.defaults?.notifyEmails || 'tahasinkabir@gmail.com')}">
+          <div class="muted" style="font-size:11px;margin-top:4px">Separate several with commas.</div></div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Save</button></div>
+        <div id="ctMsg"></div>
+      </form>`);
+    $('#ctForm', m).onsubmit = async e => { e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
+      if (!fd.notifyEmails) fd.notifyEmails = ct.defaults?.notifyEmails || '';
+      if (!fd.whatsapp) fd.whatsapp = ct.defaults?.whatsapp || '';
+      try { const c = await busy(e.submitter, () => api('adminSaveContact', fd)); TEAM.contact = c; CFG.whatsapp = c.whatsapp || CFG.whatsapp; m.remove(); renderSettings(); toast('Saved'); }
+      catch (err) { $('#ctMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; } };
+  }
+
+  /** Main admin: add or edit an admin */
+  function adminModal(a){
+    const isNew = !a;
+    a = a || { role: 'Admin' };
+    const m = modal(`<h3>${isNew ? 'Add admin' : 'Edit ' + esc(a.name)}</h3>
+      <form id="amForm">
+        <div class="grid g2">
+          <div class="field"><label>Name *</label><input name="name" required value="${esc(a.name)}" placeholder="Tahasin Kabir"></div>
+          <div class="field"><label>Admin ID (for login) *</label><input name="id" required value="${esc(a.id)}" ${isNew ? '' : 'readonly'} placeholder="tahasin"></div>
+        </div>
+        <div class="grid g2">
+          <div class="field"><label>Phone / WhatsApp</label><input name="phone" value="${esc(a.phone)}" placeholder="01766968514"></div>
+          <div class="field"><label>Email</label><input name="email" type="email" value="${esc(a.email)}" placeholder="tahasinkabir@gmail.com"></div>
+        </div>
+        <div class="grid g2">
+          <div class="field"><label>Role</label><select name="role"><option value="Admin" ${a.role !== 'Main' ? 'selected' : ''}>Admin</option><option value="Main" ${a.role === 'Main' ? 'selected' : ''}>Main admin</option></select></div>
+          <div class="field"><label>${isNew ? 'Password (min 8) *' : 'New password (leave empty to keep)'}</label><input name="password" type="password" ${isNew ? 'required minlength="8"' : ''}></div>
+        </div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">${isNew ? 'Add admin' : 'Save'}</button></div>
+        <div id="amMsg"></div>
+      </form>`);
+    $('#amForm', m).onsubmit = async e => {
+      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); f.isNew = isNew;
+      try { await busy(e.submitter, () => api('adminSaveAdmin', f)); m.remove(); await loadTeam(); renderSettings(); toast(isNew ? 'Admin added' : 'Admin updated'); }
+      catch (err) { $('#amMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
+  /* ---------------- boot ---------------- */
+  (async () => {
+    TOKEN = store.get('orbix_t') || ''; ADMIN = store.get('orbix_a') || '';
+    if (TOKEN) { showApp(true); await load(); if (!D) showApp(false); }
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "name": "orbix-web",
+  "version": "3.1.0",
+  "description": "Orbix Admin Panel website (Node + Neon Postgres)",
+  "main": "app.js",
+  "scripts": {
+    "start": "node server.js",
+    "db:schema": "node scripts/print-schema.js > db/schema.sql",
+    "import": "node scripts/import-sheet.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "nodemailer": "^10.6.6",
+    "pg": "^8.23.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

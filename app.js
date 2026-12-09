@@ -1,0 +1,122 @@
+'use strict';
+process.env.TZ = process.env.APP_TIMEZONE || 'Asia/Dhaka';   // Code.gs uses local dates (new Date(y, m, d))
+const express = require('express');
+const crypto = require('crypto');
+const { call, ALLOWED, file, CONFIG } = require('./lib/runtime');
+const { ensureSchema, withStore, getPool } = require('./lib/db');
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', true);
+
+/** Request body as Buffer/string/object. Works on plain Node and on Vercel (which may have parsed it already). */
+async function readBody(req, limit) {
+  if (req.body !== undefined) return req.body;
+  const chunks = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n > limit) throw new Error('Upload is too large.'); chunks.push(c); }
+  return Buffer.concat(chunks);
+}
+
+const baseUrl = req => process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
+
+/* ------------------------------ pages ------------------------------ */
+function render(page, config) {
+  const json = JSON.stringify(config).replace(/</g, '\\u003c');
+  return file(page + '.html')
+    .replace(/<\?!=\s*include\('(\w+)'\)\s*\?>/g, (_, n) => file(n + '.html'))
+    .replace(/<\?!=\s*JSON\.stringify\(config\)\s*\?>/g, json)
+    .replace('<head>', `<head>\n  <title>${CONFIG.BRAND}${page === 'Admin' ? ' — Admin' : ''}</title>\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="mobile-web-app-capable" content="yes">`);
+}
+async function page(req, res, name) {
+  try {
+    await ensureSchema();
+    const { result } = await withStore(s => call(s, 'getConfig', []), baseUrl(req));
+    res.set('Cache-Control', 'no-store').type('html').send(render(name, result));
+  } catch (e) { console.error(e); res.status(500).type('text').send('Orbix could not start: ' + e.message); }
+}
+app.get('/', (req, res) => page(req, res, req.query.page === 'admin' ? 'Admin' : 'Index'));
+app.get('/admin', (req, res) => page(req, res, 'Admin'));
+
+/* ------------------------------- API -------------------------------
+ * Same format as the Apps Script doPost, so the desktop app works too:
+ * POST /api  {"fn":"adminLogin","args":["admin","password"]}  →  {"ok":true,"result":...}
+ */
+app.use('/api', (req, res, next) => {
+  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' });
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+app.post(['/api', '/exec'], async (req, res) => {
+  let out;
+  try {
+    let body = await readBody(req, 5e6);
+    if (Buffer.isBuffer(body)) body = body.toString('utf8');
+    if (typeof body === 'string') body = JSON.parse(body || '{}');
+    body = body || {};
+    const fn = String(body.fn || '');
+    if (!ALLOWED.has(fn)) throw new Error('Unknown action "' + fn + '".');
+    await ensureSchema();
+    const { result } = await withStore(s => call(s, fn, body.args), baseUrl(req));
+    out = { ok: true, result };
+  } catch (e) {
+    if (!(e && e.message === 'SESSION_EXPIRED')) console.error('[' + (req.body && req.body.fn || 'api') + '] ' + (e && e.message));
+    out = { ok: false, error: e && e.message ? e.message : String(e) };
+  }
+  res.set('Cache-Control', 'no-store').json(out);
+});
+
+/* --------------------------- daily job ---------------------------
+ * Runs reminders, inactive customers and the monthly P&L email (Code.gs dailyJob).
+ * Vercel Cron calls it with "Authorization: Bearer <CRON_SECRET>".
+ */
+app.all('/api/cron/daily', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  const given = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '') || String(req.query.key || '');
+  if (!secret || !safeEq(given, secret)) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  try {
+    await ensureSchema();
+    const { store } = await withStore(s => call(s, 'dailyJob', []), baseUrl(req));
+    res.json({ ok: true, emailsSent: store.sent });
+  } catch (e) { console.error(e); res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* ------------------- one-time import from Google Sheets ------------------- */
+function safeEq(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+app.get('/setup', (req, res) => {
+  const on = !!process.env.SETUP_KEY;
+  res.type('html').send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orbix — Import from Google Sheets</title>
+<style>body{font:15px system-ui,sans-serif;background:#0b0f19;color:#e5e7eb;max-width:640px;margin:40px auto;padding:0 16px}
+.card{background:#111827;border:1px solid #1f2937;border-radius:14px;padding:22px}input,button{font:inherit}input[type=password],input[type=file]{width:100%;margin:6px 0 14px;padding:10px;border-radius:8px;border:1px solid #374151;background:#0b0f19;color:#e5e7eb;box-sizing:border-box}
+button{background:#6366f1;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600;cursor:pointer}.muted{color:#9ca3af;font-size:13px}pre{white-space:pre-wrap;background:#0b0f19;padding:12px;border-radius:8px}label{font-weight:600}</style></head>
+<body><h2>Import from Google Sheets</h2><div class="card">${on ? `
+<p class="muted">In your Orbix Google Sheet: File → Download → Microsoft Excel (.xlsx). Upload it here. <b>This replaces everything in the website's database</b> with the sheet's data.</p>
+<form id="f"><label>Setup key</label><input type="password" name="key" required><label>Sheet file (.xlsx)</label><input type="file" name="file" accept=".xlsx" required>
+<label><input type="checkbox" name="ok" required> Replace all data in the database</label><br><br><button>Import</button></form><pre id="out" class="muted"></pre>
+<script>document.getElementById('f').onsubmit=async e=>{e.preventDefault();const f=e.target,o=document.getElementById('out');o.textContent='Importing…';
+try{const r=await fetch('/setup/import',{method:'POST',headers:{'X-Setup-Key':f.key.value,'Content-Type':'application/octet-stream'},body:f.file.files[0]});const d=await r.json();
+o.textContent=d.ok?'Done.\\n\\n'+d.report.join('\\n')+'\\n\\nOpen /admin and log in with your usual admin ID and password.':'Error: '+d.error;}catch(err){o.textContent='Error: '+err.message;}};</script>`
+    : `<p>Import is switched off. To use it, add an environment variable <b>SETUP_KEY</b> (any long password) to the website, redeploy, then open this page again. Remove it after importing.</p>`}
+</div></body></html>`);
+});
+app.post('/setup/import', async (req, res) => {
+  try {
+    if (!process.env.SETUP_KEY || !safeEq(req.get('x-setup-key') || '', process.env.SETUP_KEY)) throw new Error('Wrong setup key.');
+    const file = await readBody(req, 20e6);
+    if (!Buffer.isBuffer(file) || !file.length) throw new Error('No file received.');
+    await ensureSchema();
+    const c = await getPool().connect();
+    let report;
+    try { report = await require('./lib/importer').importWorkbook(c, file); } finally { c.release(); }
+    res.json({ ok: true, report });
+  } catch (e) { console.error(e); res.status(400).json({ ok: false, error: e.message }); }
+});
+
+app.get('/favicon.ico', (req, res) => res.status(204).end());
+app.get('/healthz', async (req, res) => {
+  try { await getPool().query('SELECT 1'); res.json({ ok: true }); } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+module.exports = app;

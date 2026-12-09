@@ -1,0 +1,2090 @@
+/************************************************************************
+ *  ORBIX — OTT & AI Subscription Manager  (Google Apps Script backend)
+ *  Database = the Google Sheet this script is attached to
+ *  (or the sheet whose ID you put in CONFIG.SHEET_ID).
+ *
+ *  SETUP (one time):
+ *   1. Open your Google Sheet → Extensions → Apps Script.
+ *   2. Paste this as Code.gs. Add HTML files named: Index, Admin, Styles.
+ *   3. Edit CONFIG below (WhatsApp, admin email, payment info, fees).
+ *   4. Select  setup  in the toolbar → Run → approve permissions.
+ *      (creates all sheets, the admin login and the daily reminder job)
+ *   5. Deploy → New deployment → type "Web app"
+ *        Execute as: Me    |    Who has access: Anyone
+ *   6. Customer portal = web-app URL
+ *      Admin panel     = web-app URL + ?page=admin
+ ************************************************************************/
+
+const CONFIG = {
+  BRAND: 'Orbix',
+  STORE_NAME: 'Orbix Store BD',         // used in renewal emails / WhatsApp messages
+  TAGLINE: 'Premium OTT & AI Subscriptions',
+  SHEET_ID: '',                         // blank = the sheet this script is attached to
+  OWNER_NAME: 'Tahasin Kabir',
+  // Invoice header contact icons (WhatsApp uses WHATSAPP above). Put your email in `email` (e.g. 'you@gmail.com').
+  CONTACT_LINKS: {
+    linkedin: 'https://www.linkedin.com/in/tahasin-kabir/',
+    facebook: 'https://www.facebook.com/tahasinkabir86',
+    messenger: 'https://m.me/tahasinkabir86',
+    email: '',
+  },
+  OWNER_FACEBOOK: 'https://www.facebook.com/YOUR.PROFILE', // ← paste your official Facebook profile link
+  WHATSAPP_BUSINESS: '8801766968514',   // WhatsApp 01766968514 (country code, no + or spaces)
+  ADMIN_EMAIL: '',                      // daily digest goes here (blank = your Google account)
+  CURRENCY: '৳',
+  CID_PREFIX: 'CID-',                   // CID-2601J = year 26 · customer no. 01 · J (month joined)
+  INV_PREFIX: 'INV-',
+
+  DEFAULT_ADMIN_ID: 'admin',            // used only the first time setup() runs
+  DEFAULT_ADMIN_PASSWORD: 'Orbix@2026', // change after first login (Admin → Settings)
+  SESSION_SECONDS: 21600,               // 6 h login session
+
+  // ---- Reminders ----
+  REMIND_DAYS_BEFORE: [2, 1, 0],        // email customer 2 days before, 1 day before, and on expiry day
+  EXPIRING_DAYS: 2,                     // 'Expiring' = 2 days or less left
+  ACTIVE_BILLING_DAYS: 60,              // active customer = bought within the last 60 days (2 months)
+  CUSTOMER_INACTIVE_DAYS: 60,           // no purchase for 60 days → customer becomes Inactive
+  EXPIRED_WATCH_DAYS: 7,                // show expired-not-renewed subs in your digest for 7 days
+  DAILY_HOUR: 9,                        // daily job runs ~9 AM (sheet time zone)
+
+  // ---- Billing / payment methods ----
+  // fee / flat = what the CUSTOMER pays extra (% and fixed ৳), added on top of (subtotal − discount).
+  // costPct / costFlat = what YOU actually pay for that method. Charge − your cost = extra profit.
+  // e.g. bKash: customer pays 1.85%, your real cash-out cost is 0.85% → 1% goes to profit.
+  // note = what the charge is (shown in the warning). account = shown to customers.
+  // logo = optional image URL or data URI of the official logo (leave '' to show a colour badge).
+  // Only two payment methods. Everything here can also be changed in Admin → Settings → Payments.
+  PAYMENT_METHODS: [
+    { name: 'Bank', label: 'Bank (Eastern Bank PLC)', short: 'EBL', type: 'Bank', fee: 0, flat: 0, costPct: 0, costFlat: 0,
+      color: '#00539b', logo: '', banglaQr: true,
+      bankName: 'Eastern Bank PLC', accountName: 'Tahasin Kabir Rubai', accountNumber: '1341240001107', routing: '095260671',
+      branch: 'Begum Rokeya Sarani, Dhaka North City Corporation', branchShort: 'Begum Rokeya Sarani', swift: 'EBLDBDDH',
+      account: 'A/C Name: Tahasin Kabir Rubai · A/C No: 1341240001107 · Routing: 095260671 · Branch: Begum Rokeya Sarani · Swift: EBLDBDDH' },
+    { name: 'bKash', label: 'bKash', short: 'bKash', type: 'Mobile', fee: 1.85, flat: 0, costPct: 0.85, costFlat: 0,
+      note: 'cash-out charge', color: '#e2136e', logo: '', number: '01766968514',
+      account: '01766968514 (Personal) · Send Money' },
+  ],
+  PAYMENT_NOTE: 'After paying, send your TrxID with your CID on WhatsApp.',
+  // Shown whenever a method with an extra charge (bKash) is selected. {fee} is replaced with the %.
+  FEE_WARNING: '{method} adds a {charge} {note}. Pay with EBL (Eastern Bank) to avoid extra charges.',
+  USD_RATE: 122,                        // BDT per 1 USD — used to turn your $ cost into ৳ (edit in Settings)
+  SHOW_AMOUNTS_TO_CUSTOMER: false,
+  // Starting text for Policy & Rules. Edit it any time in Admin → Settings (no code needed).
+  DEFAULT_POLICY: [
+    'Sample — replace with your own Policy & Rules (Admin → Settings).',
+    '1. Subscriptions start after full payment is confirmed.',
+    '2. Shared accounts must not be shared further or have their password / profile changed.',
+    '3. Payments are non-refundable once account details have been delivered.',
+    '4. Renew before the expiry date to avoid interruption.',
+    '5. Bank / bKash extra charges are paid by the customer.',
+  ].join('\n'),
+  // Billing address is asked ONLY when the chosen product name contains one of these words.
+  ADDRESS_PRODUCTS: ['GPT', 'Claude'],
+  ADDRESS_NOT_NEEDED: 'No need',        // written in the sheet when no address is required
+  ADDRESS_WARNING: 'Your billing address is used only for ChatGPT / Claude subscriptions (they require it for payment verification). It is not shared or used for anything else.',      // customer page shows profile + purchase months only (no prices / totals)
+  EXPENSE_CATEGORIES: ['Account purchase', 'Ads & marketing', 'Internet & tools', 'Salary', 'Rent', 'Refund', 'Other'],
+  MONTHLY_REPORT_EMAIL: true,           // email last month's P&L to you on the 1st of every month
+  // Product catalog (added once by setup, hidden until you set prices). price / cost are per month.
+  CATALOG: [
+    ['Netflix', 'OTT', 'https://www.netflix.com', ['Personal', 'Shared']],
+    ['Amazon Prime Video', 'OTT', 'https://www.primevideo.com', ['Personal']],
+    ['YouTube Premium', 'OTT', 'https://www.youtube.com/premium', ['Individual', 'Family member']],
+    ['Spotify Premium', 'Music', 'https://www.spotify.com/premium', ['Individual', 'Family member']],
+    ['ChatGPT', 'AI', 'https://chatgpt.com', ['Personal', 'One-time', 'Shared', 'Renewable']],
+    ['Claude', 'AI', 'https://claude.ai', ['Pro', 'Max', 'Ultra']],
+    ['Google AI Plus / Gemini Pro', 'AI', 'https://gemini.google.com', ['AI Plus', 'Gemini Pro']],
+    ['HeyGen', 'AI', 'https://www.heygen.com', ['Creator']],
+    ['Runway', 'AI', 'https://runwayml.com', ['Standard']],
+    ['ElevenLabs', 'AI', 'https://elevenlabs.io', ['Starter', 'Creator']],
+  ],
+  DURATIONS: [1, 2, 3, 6, 12],          // months offered for every plan (custom days also allowed on invoices)
+  SERVICES: [
+    'Netflix', 'Amazon Prime Video', 'Disney+ Hotstar', 'YouTube Premium', 'Spotify',
+    'Hoichoi', 'Chorki', 'Bongo', 'ChatGPT Plus', 'Claude Pro', 'Gemini Advanced',
+    'Perplexity Pro', 'Midjourney', 'Canva Pro', 'Other',
+  ],
+};
+
+/** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
+const SERVER_VERSION = '3.1';
+
+const SHEETS = {
+  CUSTOMERS: {
+    name: 'User Details',          // newest user is always on top (row 2) — LIFO
+    newestFirst: true,
+    headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
+              'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
+              'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit'],
+    keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
+              'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
+              'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit'],
+    textCols: [1, 3, 8],
+  },
+  BILLS: {
+    name: 'Invoices',
+    headers: ['Invoice ID', 'Date', 'CID', 'Customer Name', 'Items', 'Subtotal', 'Discount', 'Payment Method',
+              'Charge %', 'Charge', 'Total', 'Paid', 'Due', 'Status', 'Notes', 'Created By', 'Items JSON', 'Cost', 'Profit', 'Charge ৳ (flat)', 'Charge Cost'],
+    keys:    ['invoiceId', 'date', 'cid', 'name', 'itemsText', 'subtotal', 'discount', 'method',
+              'feePct', 'fee', 'total', 'paid', 'due', 'status', 'notes', 'createdBy', 'itemsJson', 'cost', 'profit', 'feeFlat', 'feeCost'],
+    textCols: [1, 3],
+  },
+  PAYMENTS: {
+    name: 'Payments',
+    headers: ['Payment ID', 'Date', 'Invoice ID', 'CID', 'Amount', 'Method', 'TrxID / Ref', 'Received By'],
+    keys:    ['paymentId', 'date', 'invoiceId', 'cid', 'amount', 'method', 'trxId', 'receivedBy'],
+    textCols: [1, 3, 4, 7],
+  },
+  SUBS: {
+    name: 'Subscriptions',
+    headers: ['Sub ID', 'CID', 'Customer Name', 'Service', 'Plan', 'Start Date', 'Expiry Date', 'Price',
+              'Invoice ID', 'Status', 'Last Reminder', 'Reminders Sent', 'Cost'],
+    keys:    ['subId', 'cid', 'name', 'service', 'plan', 'startDate', 'expiryDate', 'price',
+              'invoiceId', 'status', 'lastReminder', 'remindersSent', 'cost'],
+    textCols: [1, 2, 9],
+  },
+  PRODUCTS: {
+    name: 'Products',
+    headers: ['Product ID', 'Name', 'Category', 'Description', 'Image URL', 'Website URL', 'Plans JSON', 'Active', 'Sort'],
+    keys:    ['productId', 'name', 'category', 'description', 'image', 'url', 'plansJson', 'active', 'sort'],
+    textCols: [1, 7],
+  },
+  REQUESTS: {
+    name: 'Requests',
+    headers: ['Request ID', 'Date', 'CID', 'Customer Name', 'WhatsApp', 'Product ID', 'Product', 'Plan', 'Months',
+              'Price', 'Cost', 'Payment Method', 'Customer Note', 'Status', 'Invoice ID', 'Handled By',
+              'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit'],
+    keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
+              'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
+              'fee', 'feeCost', 'total', 'profit'],
+    textCols: [1, 3, 5, 6, 15],
+  },
+  EXPENSES: {
+    name: 'Expenses',
+    headers: ['Expense ID', 'Date', 'Category', 'Description', 'Amount', 'Paid Via', 'Added By'],
+    keys:    ['expenseId', 'date', 'category', 'description', 'amount', 'method', 'addedBy'],
+    textCols: [1],
+  },
+  ADMINS: {
+    name: 'Admins',
+    headers: ['Admin ID', 'Password Hash', 'Salt', 'Created At', 'Name', 'Phone / WhatsApp', 'Email', 'Role', 'Avatar'],
+    keys:    ['id', 'hash', 'salt', 'createdAt', 'name', 'phone', 'email', 'role', 'avatar'],
+    textCols: [1, 2, 3, 6],
+  },
+  LOG: {
+    name: 'Log',
+    headers: ['Time', 'Actor', 'Action', 'Details'],
+    keys:    ['time', 'actor', 'action', 'details'],
+    textCols: [],
+  },
+};
+
+const DATETIME_KEYS = ['registeredAt', 'createdAt', 'time', 'date'];
+
+/* ============================== WEB APP ============================== */
+
+function doGet(e) {
+  const page = (e && e.parameter && e.parameter.page) === 'admin' ? 'Admin' : 'Index';
+  const t = HtmlService.createTemplateFromFile(page);
+  t.config = publicConfig_();
+  return t.evaluate()
+    .setTitle(CONFIG.BRAND + (page === 'Admin' ? ' — Admin' : ''))
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .addMetaTag('mobile-web-app-capable', 'yes')
+    .addMetaTag('apple-mobile-web-app-capable', 'yes')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/**
+ * Online JSON API — used by the Orbix Admin desktop app (works from any PC, anywhere).
+ * Body: {"fn":"adminLogin","args":["admin","password"]}  →  {"ok":true,"result":...}
+ * Only admin functions are exposed; every one except login needs a valid session token.
+ */
+function doPost(e) {
+  const API = {
+    adminLogin: adminLogin, adminLogout: adminLogout, adminDashboard: adminDashboard,
+    adminSaveCustomer: adminSaveCustomer, adminCreateInvoice: adminCreateInvoice,
+    adminRecordPayment: adminRecordPayment, adminUpdateInvoice: adminUpdateInvoice,
+    adminDeleteInvoice: adminDeleteInvoice, adminEmailInvoice: adminEmailInvoice,
+    adminSetSubStatus: adminSetSubStatus, adminSendReminder: adminSendReminder,
+    adminSendAllPending: adminSendAllPending, adminSendDigest: adminSendDigest,
+    adminChangePassword: adminChangePassword, adminGetTeam: adminGetTeam, adminSaveProfile: adminSaveProfile,
+    adminSaveAdmin: adminSaveAdmin, adminRemoveAdmin: adminRemoveAdmin, adminSaveContact: adminSaveContact,
+    adminAddExpense: adminAddExpense, adminDeleteExpense: adminDeleteExpense,
+    adminSaveProduct: adminSaveProduct, adminDeleteProduct: adminDeleteProduct,
+    adminUpdateRequest: adminUpdateRequest, adminDeleteRequest: adminDeleteRequest, adminSavePolicy: adminSavePolicy,
+    adminSendEmail: adminSendEmail, adminCreateRequest: adminCreateRequest, adminRenewalDraft: adminRenewalDraft, adminGetQr: adminGetQr, adminSaveSettings: adminSaveSettings,
+    adminMonthlyReport: adminMonthlyReport, adminEmailMonthlyReport: adminEmailMonthlyReport,
+  };
+  let out;
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (req.fn === 'config' || req.fn === 'getConfig') out = { ok: true, result: publicConfig_() };
+    else if (Object.prototype.hasOwnProperty.call(API, req.fn)) {
+      out = { ok: true, result: API[req.fn].apply(null, Array.isArray(req.args) ? req.args : []) };
+    } else throw new Error('Unknown action "' + String(req.fn || '') + '". The server code is older than this app: in Apps Script open Deploy → Manage deployments → Edit → Version: New version → Deploy.');
+  } catch (err) {
+    out = { ok: false, error: err && err.message ? err.message : String(err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Fresh public settings (used after the Main admin saves Settings). */
+/**
+ * Price split for a request. bKash: the customer pays 1.85% on top of the selling price;
+ * 0.85% is your real cash-out cost (added to cost) and 1% is extra profit. EBL: no charge.
+ */
+function requestQuote_(price, cost, methodName) {
+  price = round2_(num_(price)); cost = round2_(num_(cost));
+  const m = cfg_().PAYMENT_METHODS.filter(function (x) { return x.name === methodName; })[0] || {};
+  const fee = round2_(price * num_(m.fee) / 100 + num_(m.flat));
+  const feeCost = round2_(price * num_(m.costPct) / 100 + num_(m.costFlat));
+  return { price: price, cost: cost, fee: fee, feeCost: feeCost, total: round2_(price + fee),
+           profit: round2_(price - cost + fee - feeCost) };
+}
+
+function getConfig() { return publicConfig_(); }
+
+function include(file) { return HtmlService.createHtmlOutputFromFile(file).getContent(); }
+
+function publicConfig_() {
+  let url = '';
+  try { url = ScriptApp.getService().getUrl(); } catch (err) {}
+  return {
+    brand: CONFIG.BRAND, tagline: cfg_().TAGLINE, owner: cfg_().OWNER_NAME, storeName: cfg_().STORE_NAME, usdRate: cfg_().USD_RATE,
+    durations: CONFIG.DURATIONS, activeDays: CONFIG.ACTIVE_BILLING_DAYS, whatsapp: whatsapp_(),
+    currency: CONFIG.CURRENCY, services: CONFIG.SERVICES, methods: cfg_().PAYMENT_METHODS,
+    paymentInfo: paymentInfoLines_(), paymentNote: CONFIG.PAYMENT_NOTE, feeWarning: CONFIG.FEE_WARNING,
+    showAmounts: CONFIG.SHOW_AMOUNTS_TO_CUSTOMER, addressProducts: CONFIG.ADDRESS_PRODUCTS,
+    addressWarning: CONFIG.ADDRESS_WARNING, policy: getPolicy_(), ownerFacebook: cfg_().OWNER_FACEBOOK, contacts: CONFIG.CONTACT_LINKS,
+    expenseCategories: CONFIG.EXPENSE_CATEGORIES, remindDays: CONFIG.REMIND_DAYS_BEFORE, dailyHour: CONFIG.DAILY_HOUR,
+    expiredDays: CONFIG.EXPIRED_WATCH_DAYS, url: url, serverVersion: SERVER_VERSION,
+  };
+}
+
+/* =============================== SETUP =============================== */
+
+function setup() {
+  const ss = getSS_();
+  Object.keys(SHEETS).forEach(function (k) { ensureSheet_(ss, SHEETS[k]); });
+  seedCatalog_();
+  if (!readRows_(SHEETS.ADMINS).length) createAdmin_(CONFIG.DEFAULT_ADMIN_ID, CONFIG.DEFAULT_ADMIN_PASSWORD);
+  ss.getSheetByName(SHEETS.ADMINS.name).hideSheet();
+  const def = ss.getSheetByName('Sheet1');
+  if (def && def.getLastRow() === 0) ss.deleteSheet(def);
+  installTriggers();
+  Logger.log('Orbix ready. Admin ID: ' + CONFIG.DEFAULT_ADMIN_ID + '  — daily job at ' + CONFIG.DAILY_HOUR + ':00');
+}
+
+/** (Re)creates the daily reminder trigger. */
+function installTriggers() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'dailyJob') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('dailyJob').timeBased().everyDays(1).atHour(CONFIG.DAILY_HOUR).create();
+}
+
+function ensureSheet_(ss, def) {
+  let sh = ss.getSheetByName(def.name);
+  if (!sh) sh = ss.insertSheet(def.name);
+  sh.getRange(1, 1, 1, def.headers.length).setValues([def.headers])
+    .setFontWeight('bold').setBackground('#111827').setFontColor('#ffffff');
+  sh.setFrozenRows(1);
+  def.textCols.forEach(function (c) { sh.getRange(1, c, sh.getMaxRows(), 1).setNumberFormat('@'); });
+  return sh;
+}
+
+/* ============================ PUBLIC API ============================ */
+
+/** New customer registration (with the product they want) → returns new CID */
+function registerCustomer(form) {
+  form = form || {};
+  const prod = form.productId ? findBy_(SHEETS.PRODUCTS, 'productId', String(form.productId)) : null;
+  const p = prod ? productView_(prod) : null;
+  if (!p || !p.active) throw new Error('Select an available product.');
+  const plan = pickPlan_(p, form.plan, form.months);
+  if (!plan) throw new Error('Select a plan.');
+  const needsAddress = needsAddress_(p.name);
+  const data = validateCustomer_(form, { requireAddress: needsAddress });
+  if (!needsAddress) data.address = data.city = data.postalCode = CONFIG.ADDRESS_NOT_NEEDED;
+  if (!data.paymentMethod) throw new Error('Select your preferred payment method.');
+  if (!form.agreePolicy) throw new Error('Please read and accept the Policy & Rules.');
+  const res = withLock_(function () {
+    const rows = readRows_(SHEETS.CUSTOMERS);
+    if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
+    const cid = nextCid_(rows);
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, product: p.name + ' — ' + plan.name, registeredAt: new Date(),
+      status: 'Active', notes: 'Accepted Policy & Rules on ' + todayStr_() }, data));
+    log_('customer', 'REGISTER', cid + ' ' + data.name);
+    return { existing: false, cid: cid, name: data.name };
+  });
+  if (res.existing) return res;
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', res.cid);
+  const req = createRequest_(c, p, plan, data.paymentMethod, 'New registration');
+  res.requestId = req.requestId; res.product = p.name; res.plan = plan.name;
+  try { sendWelcome_(res.cid, data); } catch (e) {}
+  return res;
+}
+
+function needsAddress_(productName) {
+  const n = String(productName || '').toLowerCase();
+  return CONFIG.ADDRESS_PRODUCTS.some(function (k) { return n.indexOf(String(k).toLowerCase()) >= 0; });
+}
+
+/**
+ * Existing customer: CID → whole profile + purchase history by month.
+ * Money amounts are NOT sent unless CONFIG.SHOW_AMOUNTS_TO_CUSTOMER is true.
+ */
+function lookupCustomer(cidInput) {
+  const cid = normCid_(cidInput);
+  if (!cid) throw new Error('Please enter your CID.');
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
+  if (!c) throw new Error('No customer found with ' + cid + '. Check your CID or contact us on WhatsApp.');
+  const show = CONFIG.SHOW_AMOUNTS_TO_CUSTOMER;
+  const today = todayStr_();
+  const invoices = readRows_(SHEETS.BILLS).filter(function (b) { return b.cid === cid; }).map(adminInvoice_);
+  const purchases = [];
+  invoices.forEach(function (inv) {
+    inv.items.forEach(function (it) {
+      const p = { invoiceId: inv.invoiceId, date: String(inv.date).slice(0, 10), service: it.service, plan: it.plan,
+        months: num_(it.months), startDate: it.startDate, expiryDate: it.expiryDate, paymentStatus: inv.status };
+      if (show) p.price = num_(it.price);
+      purchases.push(p);
+    });
+  });
+  purchases.sort(function (a, b) { return String(b.startDate || b.date).localeCompare(String(a.startDate || a.date)); });
+  const subs = readRows_(SHEETS.SUBS).filter(function (x) { return x.cid === cid && x.status !== 'Cancelled'; })
+    .map(function (x) { const v = subView_(x, today);
+      return { service: v.service, plan: v.plan, startDate: v.startDate, expiryDate: v.expiryDate, daysLeft: v.daysLeft, state: v.state }; })
+    .sort(byDesc_('expiryDate'));
+  const out = {
+    customer: { cid: c.cid, name: c.name, whatsapp: c.whatsapp, email: c.email, address: c.address, city: c.city,
+      postalCode: c.postalCode, paymentMethod: c.paymentMethod, product: c.product, registeredAt: String(c.registeredAt).slice(0, 10), status: c.status },
+    purchases: purchases,
+    subscriptions: subs,
+    requests: readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }).map(function (r) {
+      return { requestId: r.requestId, date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status) }; })
+      .sort(byDesc_('requestId')),
+    summary: {
+      purchases: purchases.length,
+      active: subs.filter(function (x) { return x.state === 'Active' || x.state === 'Expiring'; }).length,
+      expiring: subs.filter(function (x) { return x.state === 'Expiring'; }).length,
+    },
+    showAmounts: show,
+  };
+  if (show) {
+    out.summary.totalBilled = sum_(invoices, 'total'); out.summary.totalPaid = sum_(invoices, 'paid'); out.summary.totalDue = sum_(invoices, 'due');
+  }
+  return out;
+}
+
+/* ============================= ADMIN API ============================= */
+
+function adminLogin(id, password) {
+  id = String(id || '').trim();
+  const cache = CacheService.getScriptCache();
+  const failKey = 'FAIL_' + id.toLowerCase();
+  const fails = Number(cache.get(failKey) || 0);
+  if (fails >= 5) throw new Error('Too many failed attempts. Try again in 15 minutes.');
+  const admin = findBy_(SHEETS.ADMINS, 'id', id);
+  if (!admin || hash_(String(password || ''), admin.salt) !== admin.hash) {
+    cache.put(failKey, String(fails + 1), 900);
+    Utilities.sleep(800);
+    throw new Error('Invalid ID or password.');
+  }
+  cache.remove(failKey);
+  const token = Utilities.getUuid();
+  cache.put('S_' + token, id, CONFIG.SESSION_SECONDS);
+  log_(id, 'LOGIN', '');
+  ensureMainAdmin_();
+  const me = findBy_(SHEETS.ADMINS, 'id', id);
+  return { token: token, id: id, name: me.name || id, role: me.role || 'Admin', avatar: me.avatar || '' };
+}
+
+function adminLogout(token) {
+  if (token) CacheService.getScriptCache().remove('S_' + token);
+  return true;
+}
+
+/** Everything the admin panel needs in one call */
+function adminDashboard(token) {
+  requireAdmin_(token);
+  const today = todayStr_();
+  const customers = readRows_(SHEETS.CUSTOMERS);
+  const invoices = readRows_(SHEETS.BILLS).map(adminInvoice_).sort(byDesc_('invoiceId'));
+  const payments = readRows_(SHEETS.PAYMENTS).map(function (p) { p.amount = num_(p.amount); return p; });
+  const subs = readRows_(SHEETS.SUBS).map(function (s) { return subView_(s, today); });
+
+  const agg = {};
+  invoices.forEach(function (b) {
+    const a = agg[b.cid] = agg[b.cid] || { due: 0, purchased: 0, paid: 0, profit: 0, invoices: 0, items: 0 };
+    a.due += b.due; a.purchased += b.total; a.paid += b.paid; a.profit += b.profit; a.invoices++; a.items += b.items.length;
+  });
+  invoices.forEach(function (b) {
+    const a = agg[b.cid]; const d = String(b.date).slice(0, 10);
+    if (!a.last || d > a.last) a.last = d;
+  });
+  customers.forEach(function (c) {
+    const a = agg[c.cid] || {};
+    c.due = round2_(a.due || 0); c.purchased = round2_(a.purchased || 0); c.paid = round2_(a.paid || 0);
+    c.profit = round2_(a.profit || 0); c.invoiceCount = a.invoices || 0; c.itemCount = a.items || 0;
+    c.lastPurchase = a.last || '';
+    c.active = isActiveCustomer_(c, today);
+  });
+  const billingFrom = addDaysStr_(today, -CONFIG.ACTIVE_BILLING_DAYS);
+  const activeCids = {};
+  invoices.forEach(function (b) { if (String(b.date).slice(0, 10) >= billingFrom) activeCids[b.cid] = 1; });
+
+  const month = today.slice(0, 7), year = today.slice(0, 4), lastMonth = prevMonth_(month);
+  const monthInv = invoices.filter(function (b) { return String(b.date).slice(0, 7) === month; });
+  const lastMonthInv = invoices.filter(function (b) { return String(b.date).slice(0, 7) === lastMonth; });
+  const lastMonthBuyers = {};
+  lastMonthInv.forEach(function (b) { lastMonthBuyers[b.cid] = 1; });
+  const expenses = readRows_(SHEETS.EXPENSES).map(function (x) { x.amount = num_(x.amount); return x; });
+  return {
+    today: today,
+    customers: customers,
+    invoices: invoices,
+    payments: payments.sort(byDesc_('paymentId')),
+    subscriptions: subs.sort(function (a, b) { return String(a.expiryDate).localeCompare(String(b.expiryDate)); }),
+    reminders: buildReminders_(today),
+    products: productStats_(readRows_(SHEETS.PRODUCTS).map(productView_).sort(function (a, b) { return a.sort - b.sort; }), invoices),
+    requests: readRows_(SHEETS.REQUESTS).map(function (r) {
+      ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(byDesc_('requestId')),
+    expenses: expenses.sort(byDesc_('date')),
+    trend: buildTrend_(invoices, today, 12),
+    stats: {
+      totalCustomers: customers.length,
+      customers: customers.filter(function (c) { return c.active; }).length,
+      inactiveCustomers: customers.filter(function (c) { return !c.active; }).length,
+      activeSubs: Object.keys(activeCids).length,
+      monthProfit: sum_(monthInv, 'profit'),
+      monthDue: sum_(monthInv, 'due'),
+      monthExpenses: sum_(expenses.filter(function (x) { return String(x.date).slice(0, 7) === month; }), 'amount'),
+      lastMonth: lastMonth,
+      lastMonthUsers: customers.filter(function (c) { return String(c.registeredAt).slice(0, 7) === lastMonth; }).length,
+      lastMonthBuyers: Object.keys(lastMonthBuyers).length,
+      lastMonthProfit: sum_(lastMonthInv, 'profit'),
+      lastMonthSales: sum_(lastMonthInv, 'total'),
+      yearSales: sum_(invoices.filter(function (b) { return String(b.date).slice(0, 4) === year; }), 'total'),
+      newRequests: readRows_(SHEETS.REQUESTS).filter(function (r) { return reqStatus_(r.status) === 'Processing'; }).length,
+      billed: sum_(invoices, 'total'),
+      collected: sum_(invoices, 'paid'),
+      due: sum_(invoices, 'due'),
+      charges: sum_(invoices, 'fee'),
+      monthSales: sum_(monthInv, 'total'),
+      monthCollected: sum_(payments.filter(function (p) { return String(p.date).slice(0, 7) === month; }), 'amount'),
+      active: subs.filter(function (s) { return s.state === 'Active' || s.state === 'Expiring'; }).length,
+      expiring: subs.filter(function (s) { return s.state === 'Expiring'; }).length,
+    },
+  };
+}
+
+/**
+ * Company order from the Add / Edit customer form: one card per account (email + billing address),
+ * a Sub-CID per account, and the costing / selling bill. Returns null for individuals.
+ */
+function companyOrder_(form, productName) {
+  if (form.type !== 'Company' || !Array.isArray(form.accounts)) return null;
+  const custom = !!form.custom;
+  if (custom && clean_(String(productName).replace(/^Custom\s*—\s*/, '')).length < 2) throw new Error('Write the custom plan name.');
+  const url = String(form.customUrl || '').trim();
+  if (custom && url && !/^https?:\/\//i.test(url)) throw new Error('Custom plan URL must start with http:// or https://');
+  const withAddress = custom ? !!form.billingOn : needsAddress_(productName);
+  const seen = {};
+  const accounts = form.accounts.map(function (a, i) {
+    a = a || {};
+    const n = 'Account ' + (i + 1) + ': ';
+    const email = clean_(a.email).toLowerCase();
+    if (!EMAIL_RX_.test(email)) throw new Error(n + 'enter a valid email address.');
+    if (seen[email]) throw new Error(n + email + ' is listed twice.');
+    seen[email] = 1;
+    const out = { email: email, address: '', city: '', postalCode: '' };
+    if (withAddress) {
+      out.address = clean_(a.address); out.city = clean_(a.city); out.postalCode = clean_(a.postalCode);
+      if (out.address.length < 5) throw new Error(n + 'billing address is required.');
+      if (!out.city) throw new Error(n + 'city is required.');
+      if (!/^\d{4}$/.test(out.postalCode)) throw new Error(n + 'postal code must be 4 digits (e.g. 4100).');
+    }
+    return out;
+  });
+  if (!accounts.length) throw new Error('Add at least one account.');
+  const money = function (v, label) {
+    if (v === '' || v === undefined || v === null) return '';
+    const x = num_(v); if (x < 0) throw new Error(label + ' cannot be negative.'); return round2_(x);
+  };
+  const cost = money(form.costBill, 'Costing bill'), sell = money(form.sellBill, 'Selling bill');
+  return { accounts: accounts, withAddress: withAddress, customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
+           costBill: cost, sellBill: sell, billProfit: cost === '' && sell === '' ? '' : round2_(num_(sell) - num_(cost)) };
+}
+
+/** Sub-CID per account: <Main CID>-<first 3 letters of company name>-<NN>, e.g. CID-2605D-ORB-01 */
+function withSubCids_(accounts, cid, companyName) {
+  const abbr = (String(companyName || '').toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, 3);
+  return accounts.map(function (a, i) { return Object.assign({}, a, { subCid: cid + '-' + abbr + '-' + ('0' + (i + 1)).slice(-2) }); });
+}
+
+/** Create or update a customer */
+function adminSaveCustomer(token, form) {
+  const admin = requireAdmin_(token);
+  form = form || {};
+  const existing = form.cid ? findBy_(SHEETS.CUSTOMERS, 'cid', normCid_(form.cid)) : null;
+  const productName = clean_(form.product) || (existing ? existing.product : '');
+  const co = companyOrder_(form, productName);                   // Company: account cards, Sub-CIDs, bills
+  if (co) form.emails = co.accounts.map(function (a) { return a.email; }).join(', ');
+  const needAddr = co ? false : needsAddress_(productName);
+  const data = validateCustomer_(form, { requireAddress: needAddr, optionalPhone: true });
+  if (!needAddr) { data.address = data.city = data.postalCode = cfg_().ADDRESS_NOT_NEEDED; }
+  if (co) {
+    const first = co.accounts[0];
+    if (co.withAddress) { data.address = first.address; data.city = first.city; data.postalCode = first.postalCode; }
+    Object.assign(data, { customUrl: co.customUrl, customPrice: co.customPrice, costBill: co.costBill, sellBill: co.sellBill, billProfit: co.billProfit });
+  }
+  data.product = productName;
+  delete data.paymentMethod;                       // payment method is chosen only on the final bill (invoice)
+  return withLock_(function () {
+    ensureHeaders_(SHEETS.CUSTOMERS);              // adds the new "Facebook / Messenger" column title on older sheets
+    const rows = readRows_(SHEETS.CUSTOMERS);
+    const cid = form.cid ? normCid_(form.cid) : '';
+    const dup = data.whatsapp && rows.filter(function (r) { return r.whatsapp === data.whatsapp && r.cid !== cid; })[0];
+    if (dup) throw new Error('WhatsApp number already belongs to ' + dup.cid + ' (' + dup.name + ').');
+    const extra = { status: clean_(form.status) || 'Active', notes: clean_(form.notes) };
+    if (co) extra.accountsJson = JSON.stringify(withSubCids_(co.accounts, cid || nextCid_(rows), data.name));
+    if (cid) {
+      if (!rows.some(function (r) { return r.cid === cid; })) throw new Error('Customer ' + cid + ' not found.');
+      updateRow_(SHEETS.CUSTOMERS, cid, Object.assign({}, data, extra));
+      log_(admin, 'UPDATE_CUSTOMER', cid);
+      return { cid: cid };
+    }
+    const newCid = nextCid_(rows);
+    if (co) extra.accountsJson = JSON.stringify(withSubCids_(co.accounts, newCid, data.name));
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: newCid, registeredAt: new Date() }, data, extra));
+    log_(admin, 'ADD_CUSTOMER', newCid);
+    return { cid: newCid };
+  });
+}
+
+/**
+ * Create invoice.
+ * b = { cid, items:[{service, plan, months, startDate, expiryDate, price}], discount, method,
+ *       paid, trxId, notes, renewOf:[subId], emailInvoice:bool }
+ */
+function adminCreateInvoice(token, b) {
+  const admin = requireAdmin_(token);
+  b = b || {};
+  const cid = normCid_(b.cid);
+  const customer = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
+  if (!customer) throw new Error('Customer ' + (cid || '') + ' not found.');
+
+  const rate = num_(cfg_().USD_RATE) || 0;
+  const items = (b.items || []).map(function (it, i) {
+    const service = clean_(it.service);
+    const price = num_(it.price);
+    if (!service) throw new Error('Item ' + (i + 1) + ': select a plan.');
+    if (price <= 0) throw new Error('Item ' + (i + 1) + ': price must be greater than 0.');
+    const start = parseDate_(it.startDate) || parseDate_(todayStr_());
+    const days = num_(it.days);
+    let expiry = parseDate_(it.expiryDate);
+    if (!expiry && days > 0) expiry = new Date(start.getTime() + days * 864e5);
+    if (!expiry && num_(it.months) > 0) expiry = addMonths_(start, num_(it.months));
+    const costUsd = num_(it.costUsd);
+    let cost = num_(it.cost);
+    if (!cost && costUsd) cost = round2_(costUsd * rate);
+    if (cost < 0 || costUsd < 0) throw new Error('Item ' + (i + 1) + ': cost cannot be negative.');
+    const acct = clean_(it.accountEmail).toLowerCase();
+    if (acct && !EMAIL_RX_.test(acct)) throw new Error('Item ' + (i + 1) + ': account email is not valid.');
+    return { service: service, plan: clean_(it.plan), months: num_(it.months), days: days, details: clean_(it.details),
+             accountEmail: acct, price: price, cost: cost, costUsd: costUsd,
+             startDate: fmt_(start), expiryDate: expiry ? fmt_(expiry) : '' };
+  });
+  if (!items.length) throw new Error('Add at least one item.');
+
+  const calc = calcTotals_(sum_(items, 'price'), num_(b.discount), b.method);   // Bank or bKash only
+  const paid = num_(b.paid);
+  if (paid < 0 || paid > calc.total) throw new Error('Paid amount must be between 0 and the total (' + calc.total + ').');
+
+  const res = withLock_(function () {
+    const invoiceId = nextId_(readRows_(SHEETS.BILLS), 'invoiceId', CONFIG.INV_PREFIX, 5);
+    appendRow_(SHEETS.BILLS, {
+      invoiceId: invoiceId, date: new Date(), cid: cid, name: customer.name, itemsText: itemsText_(items),
+      subtotal: calc.subtotal, discount: calc.discount, method: calc.method, feePct: calc.feePct, feeFlat: calc.feeFlat, fee: calc.fee,
+      total: calc.total, paid: paid, due: round2_(calc.total - paid), status: statusOf_(calc.total, paid),
+      notes: clean_(b.notes), createdBy: admin, itemsJson: JSON.stringify(items),
+      cost: sum_(items, 'cost'), feeCost: calc.feeCost,
+      profit: round2_(calc.subtotal - calc.discount - sum_(items, 'cost') + calc.fee - calc.feeCost),
+    });
+    if (paid > 0) addPayment_(invoiceId, cid, paid, calc.method, b.trxId, admin);
+
+    const subRows = readRows_(SHEETS.SUBS);
+    let n = maxNum_(subRows, 'subId');
+    items.forEach(function (it) {
+      if (!it.expiryDate) return;
+      n++;
+      appendRow_(SHEETS.SUBS, {
+        subId: 'SUB-' + String(n).padStart(5, '0'), cid: cid, name: customer.name, service: it.service,
+        plan: it.plan, startDate: parseDate_(it.startDate), expiryDate: parseDate_(it.expiryDate),
+        price: it.price, invoiceId: invoiceId, status: 'Active', lastReminder: '', remindersSent: 0, cost: it.cost,
+      });
+    });
+    if (customer.status === 'Inactive') updateRow_(SHEETS.CUSTOMERS, cid, { status: 'Active' });
+    if (b.requestId && findBy_(SHEETS.REQUESTS, 'requestId', b.requestId)) {
+      updateRow_(SHEETS.REQUESTS, b.requestId, { status: 'Done', invoiceId: invoiceId, handledBy: admin });
+    }
+    [].concat(b.renewOf || []).forEach(function (subId) {
+      if (subId && findBy_(SHEETS.SUBS, 'subId', subId)) updateRow_(SHEETS.SUBS, subId, { status: 'Renewed' });
+    });
+    log_(admin, 'CREATE_INVOICE', invoiceId + ' ' + cid + ' total=' + calc.total);
+    return { invoiceId: invoiceId };
+  });
+
+  if (b.emailInvoice) {
+    try { emailInvoice_(res.invoiceId); res.emailed = true; } catch (e) { res.emailError = e.message; }
+  }
+  return res;
+}
+
+/** Record a (part) payment against an invoice */
+function adminRecordPayment(token, invoiceId, amount, trxId, method) {
+  const admin = requireAdmin_(token);
+  return withLock_(function () {
+    const inv = adminInvoice_(findBy_(SHEETS.BILLS, 'invoiceId', invoiceId) || fail_('Invoice not found.'));
+    amount = num_(amount);
+    if (amount <= 0) throw new Error('Enter an amount.');
+    if (amount > inv.due + 0.001) throw new Error('Amount is more than the due (' + inv.due + ').');
+    addPayment_(invoiceId, inv.cid, amount, clean_(method) || inv.method, trxId, admin);
+    const paid = round2_(inv.paid + amount);
+    updateRow_(SHEETS.BILLS, invoiceId, { paid: paid, due: round2_(inv.total - paid), status: statusOf_(inv.total, paid) });
+    log_(admin, 'PAYMENT', invoiceId + ' ' + amount);
+    return true;
+  });
+}
+
+/** Change discount / payment method / notes → recalculates charge & total */
+function adminUpdateInvoice(token, invoiceId, patch) {
+  const admin = requireAdmin_(token);
+  patch = patch || {};
+  return withLock_(function () {
+    const inv = adminInvoice_(findBy_(SHEETS.BILLS, 'invoiceId', invoiceId) || fail_('Invoice not found.'));
+    const calc = calcTotals_(inv.subtotal,
+      patch.discount !== undefined ? num_(patch.discount) : inv.discount,
+      patch.method !== undefined ? patch.method : inv.method);
+    if (inv.paid > calc.total) throw new Error('Already paid more than the new total.');
+    updateRow_(SHEETS.BILLS, invoiceId, {
+      discount: calc.discount, method: calc.method, feePct: calc.feePct, feeFlat: calc.feeFlat, fee: calc.fee, total: calc.total,
+      due: round2_(calc.total - inv.paid), status: statusOf_(calc.total, inv.paid),
+      notes: patch.notes !== undefined ? clean_(patch.notes) : inv.notes,
+      feeCost: calc.feeCost, profit: round2_(calc.subtotal - calc.discount - inv.cost + calc.fee - calc.feeCost),
+    });
+    log_(admin, 'UPDATE_INVOICE', invoiceId);
+    return true;
+  });
+}
+
+/** Delete invoice + its payments + its subscriptions */
+function adminDeleteInvoice(token, invoiceId) {
+  const admin = requireAdmin_(token);
+  return withLock_(function () {
+    deleteWhere_(SHEETS.BILLS, function (r) { return r[0] === invoiceId; });
+    deleteWhere_(SHEETS.PAYMENTS, function (r) { return r[2] === invoiceId; });
+    deleteWhere_(SHEETS.SUBS, function (r) { return r[8] === invoiceId; });
+    log_(admin, 'DELETE_INVOICE', invoiceId);
+    return true;
+  });
+}
+
+function adminEmailInvoice(token, invoiceId) {
+  const admin = requireAdmin_(token);
+  emailInvoice_(invoiceId);
+  log_(admin, 'EMAIL_INVOICE', invoiceId);
+  return true;
+}
+
+function adminSetSubStatus(token, subId, status) {
+  const admin = requireAdmin_(token);
+  if (['Active', 'Cancelled', 'Renewed'].indexOf(status) < 0) throw new Error('Bad status.');
+  updateRow_(SHEETS.SUBS, subId, { status: status });
+  log_(admin, 'SUB_STATUS', subId + ' ' + status);
+  return true;
+}
+
+/** Send one reminder email now */
+function adminSendReminder(token, subId) {
+  const admin = requireAdmin_(token);
+  const r = subView_(findBy_(SHEETS.SUBS, 'subId', subId) || fail_('Subscription not found.'), todayStr_());
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', r.cid) || {};
+  r.email = c.email || '';
+  sendReminderEmail_(r);
+  log_(admin, 'REMINDER_MANUAL', subId);
+  return true;
+}
+
+/** Send all of today's pending reminder emails now */
+function adminSendAllPending(token) {
+  const admin = requireAdmin_(token);
+  const out = sendPendingReminders_();
+  log_(admin, 'REMINDER_ALL', out.sent + ' sent');
+  return out;
+}
+
+/** Email the daily digest to yourself now */
+function adminSendDigest(token) {
+  requireAdmin_(token);
+  sendAdminDigest_(buildReminders_(todayStr_()), null);
+  return true;
+}
+
+function adminChangePassword(token, oldPw, newPw) {
+  const id = requireAdmin_(token);
+  const admin = findBy_(SHEETS.ADMINS, 'id', id);
+  if (!admin || hash_(String(oldPw || ''), admin.salt) !== admin.hash) throw new Error('Current password is wrong.');
+  if (String(newPw || '').length < 8) throw new Error('New password must be at least 8 characters.');
+  const salt = Utilities.getUuid();
+  updateRow_(SHEETS.ADMINS, id, { hash: hash_(String(newPw), salt), salt: salt });
+  log_(id, 'CHANGE_PASSWORD', '');
+  return true;
+}
+
+/* ============================ ADMIN TEAM ============================ */
+
+function publicAdmin_(a) {
+  return { id: a.id, name: a.name || a.id, phone: a.phone || '', email: a.email || '', role: a.role || 'Admin', avatar: a.avatar || '',
+           createdAt: String(a.createdAt).slice(0, 10) };
+}
+/** The first admin becomes the Main admin if none is marked yet. */
+function ensureMainAdmin_() {
+  const admins = readRows_(SHEETS.ADMINS);
+  if (admins.length && !admins.some(function (a) { return a.role === 'Main'; })) updateRow_(SHEETS.ADMINS, admins[0].id, { role: 'Main' });
+}
+function requireMain_(token) {
+  const id = requireAdmin_(token);
+  ensureMainAdmin_();
+  const me = findBy_(SHEETS.ADMINS, 'id', id);
+  if (!me || me.role !== 'Main') throw new Error('Only the Main admin can do this.');
+  return id;
+}
+
+/** Team + contact settings for the Settings tab */
+function adminGetTeam(token) {
+  const id = requireAdmin_(token);
+  ensureMainAdmin_();
+  const admins = readRows_(SHEETS.ADMINS).map(publicAdmin_);
+  return { me: admins.filter(function (a) { return a.id === id; })[0], admins: admins, contact: contactSettings_(), settings: editableSettings_() };
+}
+
+/** Any admin: update own name / phone / email */
+function adminSaveProfile(token, p) {
+  const id = requireAdmin_(token);
+  p = p || {};
+  const name = clean_(p.name), phone = normalizePhone_(p.phone), email = clean_(p.email).toLowerCase();
+  if (!name) throw new Error('Name is required.');
+  if (p.phone && !/^\d{10,15}$/.test(phone)) throw new Error('Enter a valid phone / WhatsApp number.');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email.');
+  const patch = { name: name, phone: p.phone ? phone : '', email: email };
+  if (p.avatar !== undefined) {
+    const av = String(p.avatar || '');
+    if (av && !/^data:image\/(png|jpeg|webp|svg\+xml)[;,]/.test(av)) throw new Error('Avatar must be an image.');
+    if (av.length > 45000) throw new Error('Photo is too large. Try a smaller one.');
+    patch.avatar = av;
+  }
+  updateRow_(SHEETS.ADMINS, id, patch);
+  log_(id, 'UPDATE_PROFILE', '');
+  return true;
+}
+
+/** Main admin: add or edit another admin. a = { id, name, phone, email, role, password (new admins / reset) } */
+function adminSaveAdmin(token, a) {
+  const me = requireMain_(token);
+  a = a || {};
+  const id = String(a.id || '').trim();
+  const name = clean_(a.name), phone = normalizePhone_(a.phone), email = clean_(a.email).toLowerCase();
+  const role = a.role === 'Main' ? 'Main' : 'Admin';
+  if (!/^[A-Za-z0-9_.-]{3,30}$/.test(id)) throw new Error('Admin ID: 3–30 letters/numbers.');
+  if (!name) throw new Error('Name is required.');
+  if (a.phone && !/^\d{10,15}$/.test(phone)) throw new Error('Enter a valid phone / WhatsApp number.');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email.');
+  const pw = String(a.password || '');
+  if (pw && pw.length < 8) throw new Error('Password must be at least 8 characters.');
+  const existing = findBy_(SHEETS.ADMINS, 'id', id);
+  if (a.isNew && existing) throw new Error('Admin ID already exists.');
+  if (!existing) {
+    if (!pw) throw new Error('Set a password for the new admin.');
+    const salt = Utilities.getUuid();
+    appendRow_(SHEETS.ADMINS, { id: id, hash: hash_(pw, salt), salt: salt, createdAt: new Date(), name: name,
+      phone: a.phone ? phone : '', email: email, role: role });
+    log_(me, 'ADD_ADMIN', id + ' (' + role + ')');
+    return true;
+  }
+  if (existing.role === 'Main' && role !== 'Main' && readRows_(SHEETS.ADMINS).filter(function (x) { return x.role === 'Main'; }).length < 2) {
+    throw new Error('There must always be at least one Main admin.');
+  }
+  const patch = { name: name, phone: a.phone ? phone : '', email: email, role: role };
+  if (pw) { patch.salt = Utilities.getUuid(); patch.hash = hash_(pw, patch.salt); }
+  updateRow_(SHEETS.ADMINS, id, patch);
+  log_(me, 'UPDATE_ADMIN', id);
+  return true;
+}
+
+/** Main admin: remove another admin */
+function adminRemoveAdmin(token, id) {
+  const me = requireMain_(token);
+  if (id === me) throw new Error('You cannot remove yourself.');
+  const a = findBy_(SHEETS.ADMINS, 'id', id) || fail_('Admin not found.');
+  if (a.role === 'Main' && readRows_(SHEETS.ADMINS).filter(function (x) { return x.role === 'Main'; }).length < 2) {
+    throw new Error('There must always be at least one Main admin.');
+  }
+  withLock_(function () { deleteWhere_(SHEETS.ADMINS, function (r) { return r[0] === id; }); });
+  log_(me, 'REMOVE_ADMIN', id);
+  return true;
+}
+
+/* ---------- Contact settings (where emails go, which WhatsApp customers see) ---------- */
+
+function getProp_(k) { try { return PropertiesService.getScriptProperties().getProperty(k) || ''; } catch (e) { return ''; } }
+function contactSettings_() {
+  return {
+    notifyEmails: getProp_('NOTIFY_EMAILS'),           // all system emails (digest, new requests, P&L)
+    whatsapp: getProp_('BUSINESS_WHATSAPP'),           // number customers see / message
+    replyEmail: getProp_('REPLY_EMAIL'),               // where customers' replies go
+    sendFrom: getProp_('SEND_FROM') || safeEffectiveEmail_(),   // which address customer emails are sent from
+    senders: gmailAliases_(),
+    defaults: { notifyEmails: CONFIG.ADMIN_EMAIL || safeEffectiveEmail_(), whatsapp: CONFIG.WHATSAPP_BUSINESS },
+  };
+}
+function safeEffectiveEmail_() { try { return Session.getEffectiveUser().getEmail(); } catch (e) { return ''; } }
+function notifyEmail_() { return getProp_('NOTIFY_EMAILS') || CONFIG.ADMIN_EMAIL || safeEffectiveEmail_(); }
+function whatsapp_() { return getProp_('BUSINESS_WHATSAPP') || CONFIG.WHATSAPP_BUSINESS; }
+function replyTo_() { return getProp_('REPLY_EMAIL') || String(notifyEmail_()).split(',')[0].trim() || undefined; }
+
+/** Send a customer email — from your chosen Gmail alias if one is set in Settings, otherwise your Google account. */
+function sendMail_(o) {
+  const from = getProp_('SEND_FROM');
+  const me = safeEffectiveEmail_();
+  if (from && from !== me) {
+    try {
+      const opt = { htmlBody: o.htmlBody, name: o.name, from: from };
+      if (o.replyTo) opt.replyTo = o.replyTo;
+      if (o.inlineImages) opt.inlineImages = o.inlineImages;
+      GmailApp.sendEmail(o.to, o.subject, o.body || '', opt);
+      return;
+    } catch (e) { log_('system', 'SEND_FROM_FAIL', from + ': ' + e.message); }
+  }
+  MailApp.sendEmail(o);
+}
+function gmailAliases_() {
+  const list = [safeEffectiveEmail_()].filter(String);
+  try { GmailApp.getAliases().forEach(function (a) { if (list.indexOf(a) < 0) list.push(a); }); } catch (e) {}
+  return list;
+}
+
+/** Main admin: save contact settings */
+function adminSaveContact(token, c) {
+  const me = requireMain_(token);
+  c = c || {};
+  const emails = String(c.notifyEmails || '').split(/[,;\s]+/).map(function (x) { return x.trim().toLowerCase(); }).filter(String);
+  emails.forEach(function (e) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error('Not a valid email: ' + e); });
+  if (!emails.length) throw new Error('Add at least one email for notifications.');
+  const wa = normalizePhone_(c.whatsapp);
+  if (!/^\d{10,15}$/.test(wa)) throw new Error('Enter a valid WhatsApp number.');
+  const reply = clean_(c.replyEmail).toLowerCase();
+  if (reply && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reply)) throw new Error('Reply email is not valid.');
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('NOTIFY_EMAILS', emails.join(','));
+  props.setProperty('BUSINESS_WHATSAPP', wa);
+  props.setProperty('REPLY_EMAIL', reply);
+  if (c.sendFrom !== undefined) {
+    const sf = String(c.sendFrom || '').trim().toLowerCase();
+    if (sf && gmailAliases_().map(function (x) { return x.toLowerCase(); }).indexOf(sf) < 0) {
+      throw new Error(sf + ' is not set up in your Gmail. Add it in Gmail → Settings → Accounts → "Send mail as" first.');
+    }
+    props.setProperty('SEND_FROM', sf);
+  }
+  log_(me, 'UPDATE_CONTACT', emails.join(',') + ' / ' + wa);
+  return contactSettings_();
+}
+
+/** Customer is active if they bought (or registered) within CUSTOMER_INACTIVE_DAYS. */
+function isActiveCustomer_(c, today) {
+  const from = addDaysStr_(today, -CONFIG.CUSTOMER_INACTIVE_DAYS);
+  const last = [String(c.lastPurchase || ''), String(c.registeredAt || '').slice(0, 10)].sort().pop();
+  return last >= from;
+}
+
+/** Marks customers with no purchase for 6 months as Inactive (their history is kept). */
+function markInactiveCustomers_() {
+  const today = todayStr_();
+  const last = {};
+  readRows_(SHEETS.BILLS).forEach(function (b) { const d = String(b.date).slice(0, 10); if (!last[b.cid] || d > last[b.cid]) last[b.cid] = d; });
+  let n = 0;
+  readRows_(SHEETS.CUSTOMERS).forEach(function (c) {
+    c.lastPurchase = last[c.cid] || '';
+    const active = isActiveCustomer_(c, today);
+    if (!active && c.status === 'Active') { updateRow_(SHEETS.CUSTOMERS, c.cid, { status: 'Inactive' }); n++; }
+  });
+  if (n) log_('system', 'MARK_INACTIVE', n + ' customer(s)');
+  return n;
+}
+
+function addDaysStr_(dateStr, days) {
+  const p = String(dateStr).split('-');
+  const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + days));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Send a direct email from your Gmail to a customer (reminders, follow-ups, anything). */
+function adminSendEmail(token, cid, subject, message) {
+  const admin = requireAdmin_(token);
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', normCid_(cid)) || fail_('Customer not found.');
+  if (!c.email || !/@/.test(c.email)) throw new Error('This customer has no email address.');
+  subject = String(subject || '').trim(); message = String(message || '').trim();
+  if (!subject) throw new Error('Write a subject.');
+  if (!message) throw new Error('Write a message.');
+  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Daily email limit reached. Try again tomorrow.');
+  let h;
+  sendMail_({ to: c.email, name: CONFIG.BRAND, replyTo: replyTo_(), subject: subject,
+    body: message, htmlBody: (h = renewalHtml_(message, c.cid)).html, inlineImages: h.inlineImages });
+  log_(admin, 'EMAIL_CUSTOMER', c.cid + ' ' + subject);
+  return true;
+}
+
+/** Admin creates a product request (ticket) on behalf of a customer. */
+function adminCreateRequest(token, r) {
+  const admin = requireAdmin_(token);
+  r = r || {};
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', normCid_(r.cid)) || fail_('Customer not found.');
+  let p, plan;
+  const months = num_(r.months) || 1;
+  if (r.productId === '__other') {
+    const nm = clean_(r.customName);
+    if (nm.length < 2) throw new Error('Write the product / website name.');
+    const price = num_(r.price) || num_(r.customPrice);
+    if (price <= 0) throw new Error('Enter the selling price.');
+    const url = String(r.customUrl || '').trim();
+    if (url && !/^https?:\/\//i.test(url)) throw new Error('Website link must start with http:// or https://');
+    p = { productId: '', name: nm };
+    plan = { name: (clean_(r.plan) || 'Custom') + ' · ' + durationLabel_(months), months: months, price: price, cost: 0 };
+    if (r.cost !== undefined && r.cost !== '') plan.cost = round2_(num_(r.cost));
+    r.note = [r.note, url].filter(String).join(' · ');
+  } else {
+    p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Select a product.'));
+    plan = pickPlan_(p, r.plan, months);
+    if (num_(r.price) > 0) plan.price = round2_(num_(r.price));                // selling price, edited in the request box
+    if (r.cost !== undefined && r.cost !== '') plan.cost = round2_(num_(r.cost)); // buying / costing price, edited in the request box
+  }
+  if (plan.cost < 0) throw new Error('Costing price cannot be negative.');
+  if (r.method && !cfg_().PAYMENT_METHODS.some(function (m) { return m.name === r.method; })) throw new Error('Choose Eastern Bank (EBL) or bKash.');
+  const res = createRequest_(c, p, plan, clean_(r.method), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin);
+  return res;
+}
+
+/* ============================= REMINDERS ============================= */
+
+/** Runs every day (trigger): emails customers, then emails you the digest. */
+function dailyJob() {
+  try { markInactiveCustomers_(); } catch (e) { log_('system', 'INACTIVE_FAIL', e.message); }
+  const result = sendPendingReminders_();
+  sendAdminDigest_(buildReminders_(todayStr_()), result);
+  if (CONFIG.MONTHLY_REPORT_EMAIL && todayStr_().slice(8) === '01') {
+    try { emailMonthReport_(prevMonth_(todayStr_().slice(0, 7))); } catch (e) { log_('system', 'MONTHLY_REPORT_FAIL', e.message); }
+  }
+}
+
+/** Today's reminder list: due (renewals), expired-not-renewed, unpaid invoices */
+function buildReminders_(today) {
+  const customers = {};
+  readRows_(SHEETS.CUSTOMERS).forEach(function (c) { customers[c.cid] = c; });
+  const due = [], expired = [];
+  readRows_(SHEETS.SUBS).forEach(function (s) {
+    if (s.status !== 'Active' || !s.expiryDate) return;
+    const v = subView_(s, today);
+    const c = customers[s.cid] || {};
+    v.email = c.email || ''; v.whatsapp = c.whatsapp || ''; v.messenger = c.messenger || '';
+    try { v.waText = renewalDraft_(v, c).whatsapp; } catch (e) { v.waText = ''; }
+    if (CONFIG.REMIND_DAYS_BEFORE.indexOf(v.daysLeft) >= 0) {
+      v.sentToday = s.lastReminder === today;
+      due.push(v);
+    } else if (v.daysLeft < 0 && v.daysLeft >= -CONFIG.EXPIRED_WATCH_DAYS) {
+      expired.push(v);
+    }
+  });
+  const unpaid = readRows_(SHEETS.BILLS).map(adminInvoice_).filter(function (b) { return b.due > 0; })
+    .map(function (b) { const c = customers[b.cid] || {}; b.whatsapp = c.whatsapp || ''; b.messenger = c.messenger || ''; return b; });
+  due.sort(function (a, b) { return a.daysLeft - b.daysLeft; });
+  return {
+    due: due, expired: expired, unpaid: unpaid,
+    pending: due.filter(function (d) { return !d.sentToday && d.email; }).length,
+    unpaidTotal: sum_(unpaid, 'due'),
+  };
+}
+
+function sendPendingReminders_() {
+  const today = todayStr_();
+  const list = buildReminders_(today).due;
+  let sent = 0, skipped = 0;
+  const errors = [];
+  list.forEach(function (r) {
+    if (r.sentToday) return;
+    if (!r.email) { skipped++; return; }
+    if (MailApp.getRemainingDailyQuota() < 2) { errors.push(r.subId + ': email quota reached'); return; }
+    try { sendReminderEmail_(r); sent++; } catch (e) { errors.push(r.subId + ': ' + e.message); }
+  });
+  return { sent: sent, skipped: skipped, errors: errors };
+}
+
+/** Renewal notice — email text + WhatsApp text (one source for auto emails, ✉ Email and WhatsApp buttons). */
+function renewalDraft_(sub, c) {
+  c = c || {};
+  const v = sub.daysLeft === undefined ? subView_(sub, todayStr_()) : sub;
+  const price = num_(v.price);
+  const bk = cfg_().PAYMENT_METHODS.filter(function (m) { return /bkash/i.test(m.name); })[0] || {};
+  const bank = cfg_().PAYMENT_METHODS.filter(function (m) { return m.banglaQr; })[0] || {};
+  const bkTotal = Math.ceil(price * (1 + num_(bk.fee) / 100));
+  const bdt = function (n) { return 'BDT ' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
+  const svc = v.service + (v.plan ? ' — ' + v.plan : '');
+  const longDate = dateLong_(v.expiryDate), shortDate = dateShort_(v.expiryDate);
+  const store = cfg_().STORE_NAME || CONFIG.BRAND;
+  const text = [
+    'Dear ' + (c.name || v.name || 'Client') + ',',
+    '',
+    'Please find your account renewal details below:',
+    '',
+    'CID: ' + v.cid,
+    'Account Email: ' + (c.email || '—'),
+    'Service: ' + svc,
+    'Renewal Date: ' + longDate,
+    '',
+    'PAYMENT OPTIONS',
+    '1. bKash (includes an additional ' + num_(bk.fee) + '% cashout charge)',
+    '   Number: ' + (bk.number || ''),
+    '   Amount: ' + bdt(bkTotal) + ' (' + bdt(price) + ' base + ' + num_(bk.fee) + '% cashout charge)',
+    '2. Bank Transfer / Bangla QR (' + (bank.bankName || bank.label || '') + ')',
+    '   Amount: ' + bdt(price),
+    '   Account Name: ' + (bank.accountName || ''),
+    '   Account Number: ' + (bank.accountNumber || ''),
+    '   Routing Number: ' + (bank.routing || ''),
+    '   Branch: ' + (bank.branch || ''),
+    '   Swift Code: ' + (bank.swift || ''),
+    '',
+    'You can also scan the Bangla QR code below to pay directly from any bank or MFS app.',
+    '',
+    'Once completed, please share a payment screenshot along with the transaction details (be sure to include your reference ID).',
+    '',
+    'If you are not interested in renewing right now, feel free to skip this and save these details for future use — otherwise, you may simply ignore this email.',
+    '',
+    'Best regards,',
+    cfg_().OWNER_NAME,
+    store,
+  ].join('\n');
+  const wa = [
+    '*Renewal Notice – ' + store + '*',
+    '',
+    '*CID:* ' + v.cid,
+    '*Email:* ' + (c.email || '—'),
+    '*Service:* ' + svc,
+    '*Renew Date:* ' + shortDate,
+    '',
+    '*Payment Options:*',
+    '',
+    '1️⃣ *bKash:* ' + (bk.number || ''),
+    '• *Amount:* ' + bdt(bkTotal) + ' _(' + bdt(price) + ' + ' + num_(bk.fee) + '% cashout charge)_',
+    '',
+    '2️⃣ *Bank / Bangla QR (' + (bank.bankName || '') + '):*',
+    '• *Amount:* ' + bdt(price),
+    '• *Name:* ' + (bank.accountName || ''),
+    '• *A/C:* ' + (bank.accountNumber || ''),
+    '• *Routing:* ' + (bank.routing || '') + ' | *Branch:* ' + (bank.branchShort || bank.branch || ''),
+    '• *Swift:* ' + (bank.swift || ''),
+    '',
+    '📲 Or scan the attached *Bangla QR* to pay via any bank/MFS app.',
+    '',
+    'Once paid, please send a *screenshot* with the *Reference ID*. _(If not renewing now, feel free to save this for later or ignore.)_',
+    '',
+    '*' + cfg_().OWNER_NAME + '*',
+    store,
+  ].join('\n');
+  return { subject: 'Renewal Notice – ' + store, text: text, whatsapp: wa };
+}
+
+function dateLong_(d) {
+  const p = String(d).split('-');
+  if (p.length < 3) return String(d);
+  return ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+p[1] - 1] +
+    ' ' + (+p[2]) + ', ' + p[0];
+}
+function dateShort_(d) {
+  const p = String(d).split('-');
+  if (p.length < 3) return String(d);
+  return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+p[1] - 1] + ' ' + p[2] + ', ' + p[0];
+}
+
+/** Bangla QR image (stored in the Qr.html file as base64). */
+function qrBase64_(file) {
+  try { return HtmlService.createHtmlOutputFromFile(file || 'Qr').getContent().trim(); } catch (e) { return ''; }
+}
+const qrMime_ = function (b) { return /^iVBOR/.test(b) ? 'image/png' : 'image/jpeg'; };
+function adminGetQr(token) {
+  requireAdmin_(token);
+  const b = qrBase64_();
+  return b ? 'data:' + qrMime_(b) + ';base64,' + b : '';
+}
+
+/** Plain text → tidy HTML email. Adds the Bangla QR image when the text mentions it. Returns { html, inlineImages }. */
+function renewalHtml_(text, cid, service) {
+  const wa = 'https://wa.me/' + whatsapp_() + '?text=' +
+    encodeURIComponent('Hi ' + CONFIG.BRAND + ', I want to renew my ' + (service || 'plan') + ' (' + cid + ').');
+  const qr = /Bangla QR/i.test(text) ? qrBase64_() : '';
+  const html = String(text).split('\n').map(function (l) {
+    const t = l.trim();
+    if (/^[A-Z][A-Z \/]+$/.test(t)) return '<div style="margin:14px 0 4px;font-weight:700;color:#1e3a8a">' + esc_(t) + '</div>';
+    if (!t) return '<div style="height:8px"></div>';
+    if (/^\d+\.\s/.test(t)) return '<div style="margin-top:8px;font-weight:700">' + esc_(t) + '</div>';
+    if (/^\s{2,}/.test(l)) {
+      const m = t.match(/^([^:]+):\s*(.*)$/);
+      return '<div style="padding-left:18px">' + (m ? '<span style="color:#6b7280">' + esc_(m[1]) + ':</span> <b>' + esc_(m[2]) + '</b>' : esc_(t)) + '</div>';
+    }
+    const kv = t.match(/^(CID|Account Email|Service|Renewal Date):\s*(.*)$/);
+    if (kv) return '<div><span style="color:#6b7280">' + esc_(kv[1]) + ':</span> <b>' + esc_(kv[2]) + '</b></div>';
+    let out = '<div>' + esc_(l) + '</div>';
+    if (qr && /scan the Bangla QR/i.test(t)) out += '<div style="margin:10px 0"><img src="cid:banglaqr" alt="Bangla QR" style="width:220px;border-radius:10px;border:1px solid #e5e7eb"></div>';
+    return out;
+  }).join('');
+  const res = { html: wrapEmail_(html + btn_(wa, 'Renew on WhatsApp')) };
+  if (qr) res.inlineImages = { banglaqr: Utilities.newBlob(Utilities.base64Decode(qr), 'image/jpeg', 'bangla-qr.jpg') };
+  return res;
+}
+
+function sendReminderEmail_(r) {
+  if (!r.email) throw new Error('Customer has no email.');
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', r.cid) || {};
+  const d = renewalDraft_(r, c);
+  let h;
+  sendMail_({
+    to: r.email, name: CONFIG.BRAND, replyTo: replyTo_(),
+    subject: d.subject, body: d.text, htmlBody: (h = renewalHtml_(d.text, r.cid, r.service)).html, inlineImages: h.inlineImages,
+  });
+  updateRow_(SHEETS.SUBS, r.subId, { lastReminder: todayStr_(), remindersSent: num_(r.remindersSent) + 1 });
+}
+
+/** Admin: get the formal renewal email draft for a subscription (to edit before sending). */
+function adminRenewalDraft(token, subId) {
+  requireAdmin_(token);
+  const sub = findBy_(SHEETS.SUBS, 'subId', subId) || fail_('Subscription not found.');
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', sub.cid) || {};
+  return Object.assign({ cid: sub.cid, phone: c.whatsapp || '' }, renewalDraft_(subView_(sub, todayStr_()), c));
+}
+
+function sendAdminDigest_(rem, result) {
+  const to = notifyEmail_();
+  if (!to) return;
+  const waLink = function (phone, text) {
+    const links = [];
+    if (phone) links.push('<a href="https://wa.me/' + phone + '?text=' + encodeURIComponent(text) + '">WhatsApp</a>');
+    const ms = msgrUrl_(arguments[2]);
+    if (ms) links.push('<a href="' + esc_(ms) + '">Messenger</a>');
+    return links.length ? links.join(' · ') : '—';
+  };
+  let html = '<h2 style="margin:0 0 4px">Today\'s reminders — ' + todayStr_() + '</h2>';
+  if (result) html += '<p>Auto emails sent: <b>' + result.sent + '</b> · no email on file: ' + result.skipped +
+    (result.errors.length ? ' · errors: ' + esc_(result.errors.join('; ')) : '') + '</p>';
+
+  html += '<h3>Renewals due (' + rem.due.length + ')</h3>' + (rem.due.length ? table_(
+    [['CID', 'Customer', 'Service', 'Expiry', 'Days left', 'Email', 'Chat']].concat(rem.due.map(function (r) {
+      return [r.cid, r.name, r.service + (r.plan ? ' — ' + r.plan : ''), r.expiryDate, String(r.daysLeft),
+        r.sentToday ? 'Sent' : (r.email ? 'Pending' : 'No email'),
+        { html: waLink(r.whatsapp, 'Hi ' + r.name + ', your ' + r.service + ' expires on ' + r.expiryDate +
+          '. Renew now for ' + money_(r.price) + '. — ' + CONFIG.BRAND, r.messenger) }];
+    })), true) : '<p>None 🎉</p>');
+
+  html += '<h3>Expired, not renewed (' + rem.expired.length + ')</h3>' + (rem.expired.length ? table_(
+    [['CID', 'Customer', 'Service', 'Expired on', 'Chat']].concat(rem.expired.map(function (r) {
+      return [r.cid, r.name, r.service, r.expiryDate,
+        { html: waLink(r.whatsapp, 'Hi ' + r.name + ', your ' + r.service + ' expired on ' + r.expiryDate +
+          '. Want to renew? — ' + CONFIG.BRAND, r.messenger) }];
+    })), true) : '<p>None</p>');
+
+  html += '<h3>Unpaid invoices (' + rem.unpaid.length + ') — ' + money_(rem.unpaidTotal) + ' due</h3>' +
+    (rem.unpaid.length ? table_(
+    [['Invoice', 'CID', 'Customer', 'Total', 'Due', 'Chat']].concat(rem.unpaid.map(function (b) {
+      return [b.invoiceId, b.cid, b.name, money_(b.total), money_(b.due),
+        { html: waLink(b.whatsapp, 'Hi ' + b.name + ', invoice ' + b.invoiceId + ' has ' + money_(b.due) +
+          ' due. — ' + CONFIG.BRAND, b.messenger) }];
+    })), true) : '<p>None</p>');
+
+  MailApp.sendEmail({
+    to: to, name: CONFIG.BRAND + ' Bot',
+    subject: CONFIG.BRAND + ' daily: ' + rem.due.length + ' renewals, ' + rem.expired.length + ' expired, ' +
+      rem.unpaid.length + ' unpaid',
+    htmlBody: wrapEmail_(html),
+  });
+}
+
+/* =============================== EMAILS =============================== */
+
+function sendWelcome_(cid, data) {
+  if (!data.email || MailApp.getRemainingDailyQuota() < 5) return;
+  sendMail_({
+    to: data.email, name: CONFIG.BRAND, replyTo: replyTo_(), subject: 'Welcome to ' + CONFIG.BRAND + ' — your Customer ID is ' + cid,
+    htmlBody: wrapEmail_('<p>Hi ' + esc_(data.name) + ',</p><p>Welcome to ' + CONFIG.BRAND +
+      '! Your Customer ID is:</p><p style="font-size:28px;font-weight:700;letter-spacing:1px">' + cid +
+      '</p><p>Use this CID to log in, check your subscriptions and bills.</p>' +
+      btn_('https://wa.me/' + whatsapp_() + '?text=' + encodeURIComponent('Hi, my CID is ' + cid),
+        'Chat on WhatsApp')),
+  });
+}
+
+const CLAUDE_POLICY_URL_ = 'https://assets.claude.com/88cf16e8b7d203be16d2c726bcd28a6ec7c7f5c8.pdf';
+const PROOF_NOTICE_ = 'Please send a clear screenshot of your completed payment confirmation (with Transaction ID) along with your CID so we can verify and activate your order promptly.';
+const CLAUDE_RULES_ = [
+  ['No VPN', 'Do not use a VPN while accessing the account.'],
+  ['Acceptable Use', 'Strictly avoid abusive language, harmful content, or any illegal/prohibited activities.'],
+  ['Account Sharing Limit', 'Avoid sharing with more than 2 users on the Pro plan to maintain optimal performance and prevent token or rate-limit issues.'],
+];
+function invItemsMatch_(inv, re) {
+  return (inv.items || []).some(function (it) { return re.test([it.service, it.plan].filter(String).join(' ')); });
+}
+/** The invoice's one payment method: bKash for mobile methods, otherwise Eastern Bank (EBL). */
+function invPayMethod_(inv) {
+  const ms = cfg_().PAYMENT_METHODS;
+  const m = ms.filter(function (x) { return x.name === inv.method; })[0];
+  const mobile = m ? m.type === 'Mobile' : /bkash|nagad|rocket/i.test(String(inv.method || ''));
+  return ms.filter(function (x) { return mobile ? x.type === 'Mobile' : x.type === 'Bank'; })[0] || {};
+}
+
+function emailInvoice_(invoiceId) {
+  const inv = adminInvoice_(findBy_(SHEETS.BILLS, 'invoiceId', invoiceId) || fail_('Invoice not found.'));
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', inv.cid) || {};
+  if (!c.email) throw new Error('Customer has no email.');
+  const pm = invPayMethod_(inv), bk = pm.type === 'Mobile';
+  const rows = [['Item', 'Period', 'Price']].concat(inv.items.map(function (it) {
+    return [it.service + (it.plan ? ' — ' + it.plan : ''),
+      it.startDate + (it.expiryDate ? ' → ' + it.expiryDate : ''), money_(it.price)];
+  }));
+  const totals = [['Subtotal', money_(inv.subtotal)]];
+  if (inv.discount) totals.push(['Discount', '− ' + money_(inv.discount)]);
+  totals.push(['Payment method', bk ? 'bKash' : 'Eastern Bank PLC (EBL)']);
+  if (inv.fee) totals.push(['Charge (' + chargeText_(inv.feePct, inv.feeFlat) + ')', money_(inv.fee)]);
+  totals.push(['Total', money_(inv.total)], ['Paid', money_(inv.paid)], ['Due', money_(inv.due)]);
+  const addr = [c.address, c.city, c.postalCode].filter(String).join(', ');
+  const billTo = [['CID', c.cid], ['Name', c.name]];
+  if (c.email) billTo.push(['Email', c.email]);
+  if (addr && invItemsMatch_(inv, /claude|chat\s*gpt|\bgpt\b/i)) billTo.push(['Billing address', addr]);
+  const inline = {};
+  let pay = '<p style="color:#047857"><b>Paid in full — thank you!</b></p>';
+  if (inv.due > 0) {
+    const det = bk ? [['bKash number', pm.number || ''], ['Account type', 'Personal — Send Money']]
+      : [['Bank', pm.bankName || 'Eastern Bank PLC'], ['Account Name', pm.accountName || ''], ['A/C Number', pm.accountNumber || ''],
+         ['Routing Number', pm.routing || ''], ['Branch', pm.branch || ''], ['SWIFT Code', pm.swift || '']];
+    const q = qrBase64_(bk ? 'QrBkash' : 'Qr');
+    if (q) inline.payqr = Utilities.newBlob(Utilities.base64Decode(q), qrMime_(q), 'payment-qr');
+    pay = '<div style="margin-top:18px;border:1px solid #e5e7eb;border-top:4px solid ' + (bk ? '#e2136e' : '#00539b') + ';border-radius:12px;padding:14px">' +
+      '<div style="font-size:12px;color:#6b7280;text-transform:uppercase;font-weight:700">How to pay — ' + (bk ? 'bKash' : 'Eastern Bank PLC (EBL)') + '</div>' +
+      '<div style="font-size:22px;font-weight:800;margin:2px 0 10px">Final payable amount: ' + money_(inv.due) + '</div>' +
+      (q ? '<img src="cid:payqr" width="200" style="display:block;border-radius:8px;border:1px solid #e5e7eb;margin-bottom:10px" alt="Bangla QR">' : '') +
+      table_(det) +
+      '<div style="margin-top:12px;background:#fffbeb;border:1px solid #fcd34d;border-left:4px solid #f59e0b;border-radius:8px;padding:10px 12px;color:#78350f;font-size:13px">' +
+      '<b>Payment Proof Required:</b> ' + esc_(PROOF_NOTICE_) + '</div></div>';
+  }
+  const claude = invItemsMatch_(inv, /claude/i) ? '<div style="margin-top:16px;background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:12px 14px;color:#7c2d12;font-size:13px">' +
+    '<b style="color:#9a3412">⚠️ Important Claude Usage Guidelines</b><ul style="margin:6px 0 0;padding-left:18px">' +
+    CLAUDE_RULES_.map(function (r) { return '<li><b>' + r[0] + ':</b> ' + esc_(r[1]) + '</li>'; }).join('') +
+    '<li><b>Full Policy:</b> For complete guidelines, please review the <a href="' + CLAUDE_POLICY_URL_ + '">Claude Usage Policy</a>.</li></ul></div>' : '';
+  const mail = {
+    to: c.email, name: CONFIG.BRAND, replyTo: replyTo_(),
+    subject: CONFIG.BRAND + ' invoice ' + inv.invoiceId + ' — ' + inv.status,
+    htmlBody: wrapEmail_('<h2 style="margin:0">Invoice ' + inv.invoiceId + '</h2><p style="color:#6b7280;margin:2px 0 12px">' + inv.date.slice(0, 10) + '</p>' +
+      '<p style="margin:0 0 4px"><b>Bill to</b></p>' + table_(billTo) + '<br>' +
+      table_(rows, true) + '<br>' + table_(totals) + pay + claude),
+  };
+  if (Object.keys(inline).length) mail.inlineImages = inline;
+  sendMail_(mail);
+}
+
+function wrapEmail_(inner) {
+  return '<div style="font-family:Segoe UI,Arial,sans-serif;background:#f4f5f7;padding:24px">' +
+    '<div style="max-width:640px;margin:auto;background:#fff;border-radius:12px;overflow:hidden">' +
+    '<div style="background:linear-gradient(135deg,#0b1530,#0e7490);color:#fff;padding:18px 24px">' +
+    '<div style="font-size:22px;font-weight:800;letter-spacing:1px">' + CONFIG.BRAND.toUpperCase() + '</div>' +
+    '<div style="opacity:.85;font-size:13px">' + esc_(cfg_().TAGLINE) + '</div></div>' +
+    '<div style="padding:20px 24px;color:#111827;font-size:14px;line-height:1.5">' + inner + '</div>' +
+    '<div style="padding:14px 24px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px">' +
+    esc_(CONFIG.BRAND) + ' by <a href="' + esc_(cfg_().OWNER_FACEBOOK) + '">' + esc_(cfg_().OWNER_NAME) + '</a></div></div></div>';
+}
+function table_(rows, header) {
+  return '<table style="border-collapse:collapse;width:100%;font-size:13px">' + rows.map(function (r, i) {
+    const tag = header && i === 0 ? 'th' : 'td';
+    return '<tr>' + r.map(function (c) {
+      const v = c && c.html ? c.html : esc_(c);
+      return '<' + tag + ' style="border:1px solid #e5e7eb;padding:6px 8px;text-align:left;' +
+        (tag === 'th' ? 'background:#f3f4f6' : '') + '">' + v + '</' + tag + '>';
+    }).join('') + '</tr>';
+  }).join('') + '</table>';
+}
+function btn_(href, label) {
+  return '<p style="margin-top:18px"><a href="' + href + '" style="background:#25D366;color:#fff;padding:10px 18px;' +
+    'border-radius:8px;text-decoration:none;font-weight:600">' + esc_(label) + '</a></p>';
+}
+
+/* ===================== EDITABLE SETTINGS (Admin → Settings) ===================== */
+
+let CFG_CACHE_ = null;
+/** CONFIG + whatever the Main admin saved in Settings. Use cfg_().X instead of CONFIG.X for editable values. */
+function cfg_() {
+  if (CFG_CACHE_) return CFG_CACHE_;
+  let saved = {};
+  try { saved = JSON.parse(PropertiesService.getScriptProperties().getProperty('SETTINGS') || '{}'); } catch (e) { saved = {}; }
+  CFG_CACHE_ = Object.assign({}, CONFIG, saved);
+  CFG_CACHE_.PAYMENT_METHODS = onlyTwoMethods_(CFG_CACHE_.PAYMENT_METHODS);
+  return CFG_CACHE_;
+}
+
+/**
+ * Only two payment methods are offered: Eastern Bank PLC (EBL, no charge) and bKash (1.85%: 0.85% cost + 1% profit).
+ * Older saved settings may still list Dutch-Bangla, BRAC, Nagad, Rocket or a second bKash — those are dropped here.
+ */
+function onlyTwoMethods_(list) {
+  list = Array.isArray(list) ? list : [];
+  const defBank = CONFIG.PAYMENT_METHODS[0], defBk = CONFIG.PAYMENT_METHODS[1];
+  const bank = list.filter(function (m) { return m && m.type === 'Bank' && /\d{6,}/.test(String(m.accountNumber || '')) && /eastern|\bebl\b/i.test(String(m.bankName || m.label)); })[0];
+  const bk = list.filter(function (m) { return m && /^bkash$/i.test(String(m.name)); })[0];
+  return [
+    Object.assign({}, defBank, bank || {}, { name: 'Bank', label: 'Eastern Bank PLC (EBL)', short: 'EBL', type: 'Bank', fee: 0, flat: 0, costPct: 0, costFlat: 0 }),
+    // bKash is always 1.85% on the bill: 0.85% real cash-out cost + 1% to your profit (older saved 0.85% / other values are ignored)
+    Object.assign({}, defBk, bk ? { number: bk.number || defBk.number, account: bk.account || defBk.account } : {},
+      { name: 'bKash', label: 'bKash', type: 'Mobile', fee: 1.85, costPct: 0.85, flat: 0, costFlat: 0, note: 'cash-out charge' }),
+  ];
+}
+
+/** Settings the Main admin can edit in the app */
+function editableSettings_() {
+  const c = cfg_();
+  const bk = c.PAYMENT_METHODS.filter(function (m) { return /bkash/i.test(m.name); })[0] || {};
+  const bank = c.PAYMENT_METHODS.filter(function (m) { return m.type === 'Bank'; })[0] || {};
+  return {
+    storeName: c.STORE_NAME, ownerName: c.OWNER_NAME, ownerFacebook: c.OWNER_FACEBOOK, tagline: c.TAGLINE, usdRate: c.USD_RATE,
+    bkashNumber: bk.number || '', bkashFee: bk.fee, bkashCost: bk.costPct,
+    bankName: bank.bankName || '', accountName: bank.accountName || '', accountNumber: bank.accountNumber || '',
+    routing: bank.routing || '', branch: bank.branch || '', swift: bank.swift || '',
+  };
+}
+
+/** Main admin: save business + payment settings */
+function adminSaveSettings(token, f) {
+  const me = requireMain_(token);
+  f = f || {};
+  const t = function (k, max) { return clean_(f[k]).slice(0, max || 120); };
+  const bkashNumber = String(f.bkashNumber || '').replace(/\D/g, '');
+  if (!/^01[3-9]\d{8}$/.test(bkashNumber)) throw new Error('bKash number must be a valid Bangladesh number (01XXXXXXXXX).');
+  const fee = num_(f.bkashFee), cost = num_(f.bkashCost), rate = num_(f.usdRate);
+  if (fee < 0 || fee > 10 || cost < 0 || cost > 10) throw new Error('bKash charge must be between 0 and 10%.');
+  if (rate <= 0) throw new Error('USD rate must be more than 0.');
+  if (!t('accountNumber')) throw new Error('Bank account number is required.');
+  if (!t('storeName') || !t('ownerName')) throw new Error('Store name and owner name are required.');
+  const fb = String(f.ownerFacebook || '').trim();
+  if (fb && !/^https:\/\//i.test(fb)) throw new Error('Facebook link must start with https://');
+  const bankName = t('bankName') || 'Bank';
+  const methods = [
+    { name: 'Bank', label: 'Bank (' + bankName + ')', short: t('bankShort') || (bankName.match(/\b[A-Z]/g) || ['B']).join('').slice(0, 5),
+      type: 'Bank', fee: 0, flat: 0, costPct: 0, costFlat: 0, color: '#00539b', logo: '', banglaQr: true,
+      bankName: bankName, accountName: t('accountName'), accountNumber: t('accountNumber'), routing: t('routing'),
+      branch: t('branch', 200), branchShort: t('branch', 200).split(',')[0], swift: t('swift'),
+      account: 'A/C Name: ' + t('accountName') + ' · A/C No: ' + t('accountNumber') + (t('routing') ? ' · Routing: ' + t('routing') : '') +
+        (t('branch') ? ' · Branch: ' + t('branch', 200).split(',')[0] : '') + (t('swift') ? ' · Swift: ' + t('swift') : '') },
+    { name: 'bKash', label: 'bKash', short: 'bKash', type: 'Mobile', fee: fee, flat: 0, costPct: cost, costFlat: 0,
+      note: 'cash-out charge', color: '#e2136e', logo: '', number: bkashNumber, account: bkashNumber + ' (Personal) · Send Money' },
+  ];
+  const saved = { STORE_NAME: t('storeName'), OWNER_NAME: t('ownerName'), OWNER_FACEBOOK: fb, TAGLINE: t('tagline') || CONFIG.TAGLINE,
+                  USD_RATE: rate, PAYMENT_METHODS: methods };
+  PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(saved));
+  CFG_CACHE_ = null;
+  log_(me, 'UPDATE_SETTINGS', '');
+  return editableSettings_();
+}
+
+/* =========================== POLICY & RULES =========================== */
+
+function getPolicy_() {
+  try { return PropertiesService.getScriptProperties().getProperty('POLICY') || CONFIG.DEFAULT_POLICY; }
+  catch (e) { return CONFIG.DEFAULT_POLICY; }
+}
+
+function adminSavePolicy(token, text) {
+  const admin = requireAdmin_(token);
+  text = String(text || '').trim();
+  if (!text) throw new Error('Policy & Rules cannot be empty.');
+  if (text.length > 8000) throw new Error('Policy & Rules is too long (max 8000 characters).');
+  PropertiesService.getScriptProperties().setProperty('POLICY', text);
+  log_(admin, 'UPDATE_POLICY', text.length + ' chars');
+  return true;
+}
+
+/* ======================== PRODUCTS & REQUESTS ======================== */
+
+/** Public: active products with plans (no cost shown) */
+function getCatalog() {
+  return readRows_(SHEETS.PRODUCTS).map(productView_)
+    .filter(function (p) { return p.active && p.plans.some(function (pl) { return num_(pl.price) > 0; }); })
+    .sort(function (a, b) { return a.sort - b.sort; })
+    .map(function (p) {
+      return { productId: p.productId, name: p.name, category: p.category, description: p.description, image: p.image,
+        url: p.url, plans: p.plans.filter(function (pl) { return num_(pl.price) > 0; })
+          .map(function (pl) { return { name: pl.name, type: pl.type || '', months: planMonths_(pl), price: num_(pl.price) }; }) };
+    });
+}
+
+/** Public: customer requests a product plan. r = { cid, productId, plan, method, note } */
+function requestProduct(r) {
+  r = r || {};
+  const cid = normCid_(r.cid);
+  const c = cid && findBy_(SHEETS.CUSTOMERS, 'cid', cid);
+  if (!c) throw new Error('Enter a valid CID. New here? Register first to get your CID.');
+  const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Product not found.'));
+  if (!p.active) throw new Error('This product is not available right now.');
+  const plan = pickPlan_(p, r.plan, r.months);
+  const method = cfg_().PAYMENT_METHODS.filter(function (m) { return m.name === r.method; })[0];
+  const cache = CacheService.getScriptCache();
+  const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
+  if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on WhatsApp.');
+  cache.put(rl, String(n + 1), 600);
+  return createRequest_(c, p, plan, method ? method.name : '', r.note);
+}
+
+function createRequest_(c, p, plan, methodName, note) {
+  const q = requestQuote_(plan.price, plan.cost, methodName);
+  const res = withLock_(function () {
+    ensureHeaders_(SHEETS.REQUESTS);               // adds the new charge / profit column titles on older sheets
+    const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
+    appendRow_(SHEETS.REQUESTS, { requestId: id, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
+      productId: p.productId, product: p.name, plan: plan.name, months: plan.months, price: plan.price, cost: plan.cost,
+      method: methodName || '', note: clean_(note), status: 'Processing', invoiceId: '', handledBy: '',
+      fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit });
+    return { requestId: id, product: p.name, plan: plan.name, price: plan.price, months: plan.months, total: q.total, profit: q.profit };
+  });
+  log_(c.cid, 'REQUEST', res.requestId + ' ' + p.name + ' / ' + plan.name);
+  try {
+    const to = notifyEmail_();
+    if (to && MailApp.getRemainingDailyQuota() > 5) MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
+      subject: 'New request ' + res.requestId + ': ' + p.name + ' — ' + c.name + ' (' + c.cid + ')',
+      htmlBody: wrapEmail_('<h3 style="margin-top:0">New product request</h3>' + table_([
+        ['Request', res.requestId], ['Customer', c.name + ' (' + c.cid + ')'], ['WhatsApp', { html: '<a href="https://wa.me/' +
+        c.whatsapp + '">+' + c.whatsapp + '</a>' }], ['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)],
+        ['Payment method', methodName || '—'], ['Note', note || '—']])) });
+  } catch (e) {}
+  return res;
+}
+
+/** p = { productId?, name, category, description, image, url, active, sort, plans:[{name, months, price, cost}] } */
+function adminSaveProduct(token, p) {
+  const admin = requireAdmin_(token);
+  p = p || {};
+  const name = clean_(p.name);
+  if (!name) throw new Error('Product name is required.');
+  const url = String(p.url || '').trim(), image = String(p.image || '').trim();
+  if (url && !/^https?:\/\//i.test(url)) throw new Error('Website URL must start with http:// or https://');
+  if (image && !/^https:\/\//i.test(image)) throw new Error('Image URL must start with https://');
+  const rate = num_(cfg_().USD_RATE) || 0;
+  const plans = (p.plans || []).filter(function (pl) { return pl && String(pl.name || pl.type || '').trim(); }).map(function (pl, i) {
+    const price = num_(pl.price), costUsd = num_(pl.costUsd);
+    let cost = num_(pl.cost);
+    if (price < 0 || cost < 0 || costUsd < 0) throw new Error('Plan ' + (i + 1) + ': amounts cannot be negative.');
+    if (!cost && costUsd) cost = round2_(costUsd * rate);
+    const months = num_(pl.months) || planMonths_(pl);
+    if (months <= 0 || months > 36 || Math.round(months) !== months) throw new Error('Plan ' + (i + 1) + ': duration must be 1 to 36 months.');
+    const type = clean_(pl.type).slice(0, 40);
+    const nm = type ? type + ' · ' + durationLabel_(months) : clean_(pl.name);
+    if (p.active && price <= 0) throw new Error('Plan "' + nm + '" needs a price before the product can be Live.');
+    return { name: nm, type: type, months: months, price: price, cost: cost, costUsd: costUsd };
+  });
+  if (!plans.length) throw new Error('Add at least one plan.');
+  plans.forEach(function (pl, i) {
+    if (plans.some(function (o, j) { return j < i && o.name === pl.name; })) throw new Error('Two plans are both "' + pl.name + '". Change the type or duration of one.');
+  });
+  const row = { name: name, category: clean_(p.category), description: clean_(p.description), image: clean_(image),
+    url: clean_(url), plansJson: JSON.stringify(plans), active: p.active ? 'Yes' : 'No', sort: num_(p.sort) };
+  return withLock_(function () {
+    if (p.productId) {
+      updateRow_(SHEETS.PRODUCTS, p.productId, row);
+      log_(admin, 'UPDATE_PRODUCT', p.productId);
+      return { productId: p.productId };
+    }
+    const id = nextId_(readRows_(SHEETS.PRODUCTS), 'productId', 'PRD-', 4);
+    appendRow_(SHEETS.PRODUCTS, Object.assign({ productId: id }, row));
+    log_(admin, 'ADD_PRODUCT', id);
+    return { productId: id };
+  });
+}
+
+function adminDeleteProduct(token, id) {
+  const admin = requireAdmin_(token);
+  withLock_(function () { deleteWhere_(SHEETS.PRODUCTS, function (r) { return r[0] === id; }); });
+  log_(admin, 'DELETE_PRODUCT', id);
+  return true;
+}
+
+function adminUpdateRequest(token, id, status) {
+  const admin = requireAdmin_(token);
+  if (['Processing', 'Done'].indexOf(status) < 0) throw new Error('Status must be Processing or Done.');
+  updateRow_(SHEETS.REQUESTS, id, { status: status, handledBy: admin });
+  return true;
+}
+
+/** Requests have two statuses. Older rows: New / Contacted → Processing; Invoiced / Cancelled → Done. */
+function reqStatus_(s) {
+  return ['Done', 'Invoiced', 'Cancelled'].indexOf(String(s)) >= 0 ? 'Done' : 'Processing';
+}
+
+/** Remove a request (ticket) completely */
+function adminDeleteRequest(token, id) {
+  const admin = requireAdmin_(token);
+  id = String(id || '');
+  if (!findBy_(SHEETS.REQUESTS, 'requestId', id)) throw new Error('Request ' + id + ' not found.');
+  withLock_(function () { deleteWhere_(SHEETS.REQUESTS, function (r) { return r[0] === id; }); });
+  log_(admin, 'DELETE_REQUEST', id);
+  return true;
+}
+
+function productView_(r) {
+  const o = Object.assign({}, r);
+  try { o.plans = JSON.parse(r.plansJson || '[]'); } catch (e) { o.plans = []; }
+  delete o.plansJson;
+  o.active = String(r.active).toLowerCase() === 'yes' || r.active === true || String(r.active).toUpperCase() === 'TRUE';
+  o.sort = num_(r.sort);
+  return o;
+}
+
+/** Example products (inactive) — edit prices in Admin → Products, then switch them on. */
+function seedProducts_() {
+  [
+    ['Netflix', 'OTT', 'Movies & series in HD/4K.', 'https://www.netflix.com', [['1 screen · 1 month', 1], ['2 people (shared) · 1 month', 1], ['1 screen · 3 months', 3]]],
+    ['YouTube Premium', 'OTT', 'Ad-free YouTube + YouTube Music.', 'https://www.youtube.com/premium', [['Individual · 1 month', 1], ['Family member · 1 month', 1]]],
+    ['ChatGPT Plus', 'AI', 'OpenAI ChatGPT Plus.', 'https://chatgpt.com', [['Personal · 1 month', 1], ['2 people (shared) · 1 month', 1]]],
+    ['Claude Pro', 'AI', 'Anthropic Claude Pro.', 'https://claude.ai', [['Personal · 1 month', 1]]],
+  ].forEach(function (p, i) {
+    appendRow_(SHEETS.PRODUCTS, { productId: 'PRD-' + String(i + 1).padStart(4, '0'), name: p[0], category: p[1],
+      description: p[2], image: '', url: p[3], active: 'No', sort: i + 1,
+      plansJson: JSON.stringify(p[4].map(function (x) { return { name: x[0], months: x[1], price: 1, cost: 0 }; })) });
+  });
+}
+
+/**
+ * Each plan is its own product entry: a type (Personal / Shared), a duration and an exact selling + costing price.
+ * pickPlan_ returns that plan as requested / billed. The months argument is ignored (the plan fixes it).
+ */
+function pickPlan_(p, variantName, months) {
+  const v = p.plans.filter(function (pl) { return pl.name === variantName; })[0] || fail_('Select a plan.');
+  const m = planMonths_(v);
+  if (num_(v.price) <= 0) throw new Error('This plan has no price yet. Set it in Products.');
+  const name = /\b(month|year)s?\b/i.test(v.name) ? v.name : v.name + ' · ' + durationLabel_(m);
+  return { name: name, variant: v.name, months: m, price: round2_(num_(v.price)), cost: round2_(num_(v.cost)) };
+}
+/** Months a plan covers: saved months, else read from its name ("· 3 months", "1 year"), else 1. */
+function planMonths_(v) {
+  const n = num_(v && v.months); if (n > 0) return n;
+  const s = String(v && v.name || '');
+  if (/\b1\s*year\b|\b12\s*months?\b/i.test(s)) return 12;
+  const mm = s.match(/(\d+)\s*months?/i); return mm ? Number(mm[1]) : 1;
+}
+function durationLabel_(m) { return m === 12 ? '1 year' : m + ' month' + (m > 1 ? 's' : ''); }
+
+/** Adds missing catalog products once (hidden, no price) so you can price them and switch them on. */
+function seedCatalog_() {
+  const have = readRows_(SHEETS.PRODUCTS).map(function (r) { return String(r.name).toLowerCase(); });
+  let n = maxNum_(readRows_(SHEETS.PRODUCTS), 'productId');
+  CONFIG.CATALOG.forEach(function (c, i) {
+    if (have.indexOf(c[0].toLowerCase()) >= 0) return;
+    n++;
+    appendRow_(SHEETS.PRODUCTS, { productId: 'PRD-' + String(n).padStart(4, '0'), name: c[0], category: c[1], description: '',
+      image: '', url: c[2], active: 'No', sort: 10 + i,
+      plansJson: JSON.stringify(c[3].map(function (v) { return { name: v, price: 0, cost: 0, costUsd: 0 }; })) });
+  });
+}
+
+/** Adds sold / sales / profit (admin only) to each product, from invoice items with the same product name. */
+function productStats_(products, invoices) {
+  const cur = todayStr_().slice(0, 7), prev = prevMonth_(cur);
+  const agg = {};
+  const add = function (key, it) {
+    const a = agg[key] = agg[key] || { sold: 0, sales: 0, cost: 0 };
+    a.sold++; a.sales += num_(it.price); a.cost += num_(it.cost);
+  };
+  invoices.forEach(function (b) {
+    const mo = String(b.date).slice(0, 7);
+    b.items.forEach(function (it) {
+      const k = String(it.service || '').toLowerCase();
+      add(k, it);
+      if (mo === cur) add(k + '|cur', it); else if (mo === prev) add(k + '|prev', it);
+    });
+  });
+  const view = function (a, month) { a = a || { sold: 0, sales: 0, cost: 0 }; return { month: month, sold: a.sold, sales: round2_(a.sales), profit: round2_(a.sales - a.cost) }; };
+  return products.map(function (p) {
+    const k = String(p.name).toLowerCase(), a = view(agg[k], '');
+    p.sold = a.sold; p.sales = a.sales; p.profit = a.profit;          // all-time (kept for older screens)
+    p.cur = view(agg[k + '|cur'], cur); p.prev = view(agg[k + '|prev'], prev);
+    return p;
+  });
+}
+
+/* ===================== EXPENSES & PROFIT / LOSS ===================== */
+
+function adminAddExpense(token, x) {
+  const admin = requireAdmin_(token);
+  x = x || {};
+  const amount = num_(x.amount);
+  if (amount <= 0) throw new Error('Enter an expense amount.');
+  const category = clean_(x.category) || 'Other';
+  return withLock_(function () {
+    const id = nextId_(readRows_(SHEETS.EXPENSES), 'expenseId', 'EXP-', 5);
+    appendRow_(SHEETS.EXPENSES, { expenseId: id, date: parseDate_(x.date) || parseDate_(todayStr_()), category: category,
+      description: clean_(x.description), amount: amount, method: clean_(x.method), addedBy: admin });
+    log_(admin, 'ADD_EXPENSE', id + ' ' + amount);
+    return { expenseId: id };
+  });
+}
+
+function adminDeleteExpense(token, id) {
+  const admin = requireAdmin_(token);
+  withLock_(function () { deleteWhere_(SHEETS.EXPENSES, function (r) { return r[0] === id; }); });
+  log_(admin, 'DELETE_EXPENSE', id);
+  return true;
+}
+
+function adminMonthlyReport(token, month) {
+  requireAdmin_(token);
+  return buildMonthReport_(month || todayStr_().slice(0, 7));
+}
+
+function adminEmailMonthlyReport(token, month) {
+  const admin = requireAdmin_(token);
+  emailMonthReport_(month || todayStr_().slice(0, 7));
+  log_(admin, 'EMAIL_REPORT', month);
+  return true;
+}
+
+/** Full P&L for one month ("yyyy-MM") */
+function buildMonthReport_(month) {
+  if (!/^\d{4}-\d{2}$/.test(String(month))) throw new Error('Bad month.');
+  const inv = readRows_(SHEETS.BILLS).map(adminInvoice_).filter(function (b) { return String(b.date).slice(0, 7) === month; });
+  const pays = readRows_(SHEETS.PAYMENTS).filter(function (p) { return String(p.date).slice(0, 7) === month; });
+  const exps = readRows_(SHEETS.EXPENSES).filter(function (e) { return String(e.date).slice(0, 7) === month; });
+  const newCustomers = readRows_(SHEETS.CUSTOMERS).filter(function (c) { return String(c.registeredAt).slice(0, 7) === month; }).length;
+
+  const grossSales = sum_(inv, 'subtotal'), discounts = sum_(inv, 'discount');
+  const netSales = round2_(grossSales - discounts), cost = sum_(inv, 'cost');
+  const charges = sum_(inv, 'fee'), chargeCost = sum_(inv, 'feeCost'), chargeProfit = round2_(charges - chargeCost);
+  const grossProfit = round2_(netSales - cost + chargeProfit), expenses = sum_(exps, 'amount');
+  const netProfit = round2_(grossProfit - expenses);
+
+  const svc = {};
+  inv.forEach(function (b) {
+    b.items.forEach(function (it) {
+      const k = it.service;
+      svc[k] = svc[k] || { service: k, qty: 0, sales: 0, cost: 0 };
+      svc[k].qty++; svc[k].sales += num_(it.price); svc[k].cost += num_(it.cost);
+    });
+  });
+  const byService = Object.keys(svc).map(function (k) {
+    const r = svc[k]; r.sales = round2_(r.sales); r.cost = round2_(r.cost); r.profit = round2_(r.sales - r.cost); return r;
+  }).sort(function (a, b) { return b.sales - a.sales; });
+
+  const byMethod = {};
+  pays.forEach(function (p) { byMethod[p.method] = round2_((byMethod[p.method] || 0) + num_(p.amount)); });
+  const expByCat = {};
+  exps.forEach(function (e) { expByCat[e.category] = round2_((expByCat[e.category] || 0) + num_(e.amount)); });
+
+  return {
+    month: month, label: monthLabel_(month),
+    invoices: inv.length, newCustomers: newCustomers, itemsSold: byService.reduce(function (s, r) { return s + r.qty; }, 0),
+    grossSales: grossSales, discounts: discounts, netSales: netSales, charges: charges, chargeCost: chargeCost, chargeProfit: chargeProfit, billed: sum_(inv, 'total'),
+    cost: cost, grossProfit: grossProfit, expenses: expenses, netProfit: netProfit,
+    margin: netSales ? round2_(netProfit / netSales * 100) : 0,
+    collected: sum_(pays, 'amount'), outstanding: sum_(inv, 'due'),
+    byService: byService,
+    byMethod: Object.keys(byMethod).map(function (k) { return { method: k, amount: byMethod[k] }; }),
+    expByCat: Object.keys(expByCat).map(function (k) { return { category: k, amount: expByCat[k] }; }),
+    expenseList: exps.map(function (e) { e.amount = num_(e.amount); return e; }),
+  };
+}
+
+function buildTrend_(invoices, today, n) {
+  const exps = readRows_(SHEETS.EXPENSES);
+  const out = [];
+  let m = today.slice(0, 7);
+  for (let i = 0; i < n; i++) {
+    const mi = invoices.filter(function (b) { return String(b.date).slice(0, 7) === m; });
+    const netSales = round2_(sum_(mi, 'subtotal') - sum_(mi, 'discount'));
+    const cost = round2_(sum_(mi, 'cost') - sum_(mi, 'fee') + sum_(mi, 'feeCost'));
+    const ex = sum_(exps.filter(function (e) { return String(e.date).slice(0, 7) === m; }), 'amount');
+    out.unshift({ month: m, label: monthLabel_(m), netSales: netSales, cost: cost, expenses: ex,
+                  netProfit: round2_(netSales - cost - ex) });
+    m = prevMonth_(m);
+  }
+  return out;
+}
+
+function emailMonthReport_(month) {
+  const r = buildMonthReport_(month);
+  const to = notifyEmail_();
+  if (!to) return;
+  const pl = [['Gross sales', money_(r.grossSales)], ['Discounts', '− ' + money_(r.discounts)], ['Net sales', money_(r.netSales)],
+    ['Cost of subscriptions', '− ' + money_(r.cost)],
+    ['Payment charge profit (charged ' + money_(r.charges) + ' − cost ' + money_(r.chargeCost) + ')', money_(r.chargeProfit)],
+    ['Gross profit', money_(r.grossProfit)],
+    ['Operating expenses', '− ' + money_(r.expenses)], ['NET ' + (r.netProfit >= 0 ? 'PROFIT' : 'LOSS'), money_(r.netProfit)],
+    ['Margin', r.margin + '%']];
+  const other = [['Invoices', String(r.invoices)], ['Items sold', String(r.itemsSold)], ['New customers', String(r.newCustomers)],
+    ['Cash collected this month', money_(r.collected)],
+    ['Still due from this month\'s invoices', money_(r.outstanding)]];
+  let html = '<h2 style="margin:0">Profit & Loss — ' + esc_(r.label) + '</h2><br>' + table_(pl) + '<br>' + table_(other);
+  if (r.byService.length) html += '<h3>By service</h3>' + table_([['Service', 'Qty', 'Sales', 'Cost', 'Profit']].concat(
+    r.byService.map(function (x) { return [x.service, String(x.qty), money_(x.sales), money_(x.cost), money_(x.profit)]; })), true);
+  if (r.expByCat.length) html += '<h3>Expenses</h3>' + table_([['Category', 'Amount']].concat(
+    r.expByCat.map(function (x) { return [x.category, money_(x.amount)]; })), true);
+  MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
+    subject: CONFIG.BRAND + ' P&L ' + r.label + ': net ' + (r.netProfit >= 0 ? 'profit ' : 'loss ') + money_(Math.abs(r.netProfit)),
+    htmlBody: wrapEmail_(html) });
+}
+
+function chargeText_(pct, flat) {
+  return [num_(pct) ? num_(pct) + '%' : '', num_(flat) ? money_(flat) : ''].filter(String).join(' + ');
+}
+
+function paymentInfoLines_() {
+  const seen = {};
+  const lines = [];
+  cfg_().PAYMENT_METHODS.forEach(function (m) {
+    const k = m.label + '|' + m.account;
+    if (seen[k] || !m.account) return;
+    seen[k] = 1;
+    const ch = chargeText_(m.fee, m.flat);
+    lines.push(m.label + ': ' + m.account + (ch ? ' (+' + ch + ' ' + (m.note || 'charge') + ')' : ''));
+  });
+  if (CONFIG.PAYMENT_NOTE) lines.push(CONFIG.PAYMENT_NOTE);
+  return lines;
+}
+
+function prevMonth_(m) {
+  let y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1;
+  if (mo === 0) { mo = 12; y--; }
+  return y + '-' + String(mo).padStart(2, '0');
+}
+function monthLabel_(m) {
+  return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
+}
+
+/* ============================== HELPERS ============================== */
+
+function calcTotals_(subtotal, discount, methodName) {
+  subtotal = round2_(subtotal);
+  discount = num_(discount);
+  if (discount < 0 || discount > subtotal) throw new Error('Discount must be between 0 and the subtotal.');
+  const m = cfg_().PAYMENT_METHODS.filter(function (x) { return x.name === methodName; })[0];
+  if (!m) throw new Error('Select a payment method.');
+  const base = round2_(subtotal - discount);
+  const flat = num_(m.flat);
+  const fee = round2_(base * m.fee / 100 + flat);
+  const feeCost = round2_(base * num_(m.costPct) / 100 + num_(m.costFlat));
+  return { subtotal: subtotal, discount: discount, method: m.name, feePct: m.fee, feeFlat: flat, fee: fee, feeCost: feeCost,
+           total: round2_(base + fee) };
+}
+
+function adminInvoice_(r) {
+  const o = Object.assign({}, r);
+  ['subtotal', 'discount', 'feePct', 'feeFlat', 'fee', 'feeCost', 'total', 'paid', 'due', 'cost', 'profit'].forEach(function (k) { o[k] = num_(o[k]); });
+  try { o.items = JSON.parse(r.itemsJson || '[]'); } catch (e) { o.items = []; }
+  delete o.itemsJson;
+  return o;
+}
+function publicInvoice_(r) {
+  const o = adminInvoice_(r);
+  delete o.createdBy; delete o.notes; delete o.cost; delete o.profit;
+  o.items = o.items.map(function (it) { return { service: it.service, plan: it.plan, months: it.months,
+    startDate: it.startDate, expiryDate: it.expiryDate, price: it.price }; });
+  return o;
+}
+
+function subView_(s, today) {
+  const o = Object.assign({}, s);
+  o.price = num_(s.price); o.cost = num_(s.cost);
+  o.daysLeft = s.expiryDate ? daysBetween_(today, s.expiryDate) : null;
+  o.state = s.status !== 'Active' ? s.status
+    : o.daysLeft === null ? 'Active'
+    : o.daysLeft < 0 ? 'Expired'
+    : o.daysLeft <= CONFIG.EXPIRING_DAYS ? 'Expiring' : 'Active';
+  return o;
+}
+
+function itemsText_(items) {
+  return items.map(function (it) {
+    return it.service + (it.plan ? ' (' + it.plan + ')' : '') + (it.days ? ' ×' + it.days + 'd' : it.months ? ' ×' + it.months + 'm' : '') +
+      ' ' + money_(it.price);
+  }).join('; ');
+}
+
+function addPayment_(invoiceId, cid, amount, method, trxId, admin) {
+  const id = nextId_(readRows_(SHEETS.PAYMENTS), 'paymentId', 'PAY-', 5);
+  appendRow_(SHEETS.PAYMENTS, { paymentId: id, date: new Date(), invoiceId: invoiceId, cid: cid,
+    amount: round2_(amount), method: clean_(method), trxId: clean_(trxId), receivedBy: admin });
+}
+
+function getSS_() {
+  return CONFIG.SHEET_ID ? SpreadsheetApp.openById(CONFIG.SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
+}
+function sheet_(def) {
+  const sh = getSS_().getSheetByName(def.name);
+  if (!sh) throw new Error('Sheet "' + def.name + '" missing. Run setup() first.');
+  return sh;
+}
+function tz_() { return getSS_().getSpreadsheetTimeZone() || Session.getScriptTimeZone(); }
+function todayStr_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); }
+function fmt_(d) { return Utilities.formatDate(d, tz_(), 'yyyy-MM-dd'); }
+
+function readRows_(def) {
+  const sh = sheet_(def);
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const tz = tz_();
+  return sh.getRange(2, 1, last - 1, def.keys.length).getValues()
+    .filter(function (r) { return r[0] !== ''; })
+    .map(function (r) {
+      const o = {};
+      def.keys.forEach(function (k, i) {
+        const v = r[i];
+        o[k] = v instanceof Date
+          ? Utilities.formatDate(v, tz, DATETIME_KEYS.indexOf(k) >= 0 ? 'yyyy-MM-dd HH:mm' : 'yyyy-MM-dd')
+          : (typeof v === 'number' ? v : String(v));
+      });
+      return o;
+    });
+}
+/** Writes any missing column titles (e.g. after a new column is added to SHEETS) without touching the data. */
+function ensureHeaders_(def) {
+  const sh = sheet_(def);
+  const r = sh.getRange(1, 1, 1, def.headers.length);
+  const cur = r.getValues()[0];
+  if (cur.some(function (v, i) { return String(v) !== def.headers[i]; })) {
+    r.setValues([def.headers]).setFontWeight('bold').setBackground('#111827').setFontColor('#ffffff');
+  }
+}
+function findBy_(def, key, val) {
+  return readRows_(def).filter(function (r) { return r[key] === val; })[0] || null;
+}
+function appendRow_(def, obj) {
+  const vals = def.keys.map(function (k) { return obj[k] === undefined ? '' : obj[k]; });
+  const sh = sheet_(def);
+  if (!def.newestFirst) { sh.appendRow(vals); return; }
+  // LIFO: insert directly under the header so the latest record is the first row
+  sh.insertRowBefore(2);
+  const r = sh.getRange(2, 1, 1, vals.length);
+  r.setFontWeight('normal').setBackground(null).setFontColor(null);
+  def.textCols.forEach(function (c) { sh.getRange(2, c).setNumberFormat('@'); });
+  r.setValues([vals]);
+}
+function findRow_(sh, key) {
+  const last = sh.getLastRow();
+  if (last < 2) return 0;
+  const ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (let i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(key)) return i + 2;
+  return 0;
+}
+function updateRow_(def, key, patch) {
+  const sh = sheet_(def);
+  const row = findRow_(sh, key);
+  if (!row) throw new Error('Record ' + key + ' not found.');
+  const range = sh.getRange(row, 1, 1, def.keys.length);
+  const vals = range.getValues()[0];
+  def.keys.forEach(function (k, i) { if (patch[k] !== undefined) vals[i] = patch[k]; });
+  range.setValues([vals]);
+}
+function deleteWhere_(def, test) {
+  const sh = sheet_(def);
+  const last = sh.getLastRow();
+  if (last < 2) return;
+  const vals = sh.getRange(2, 1, last - 1, def.keys.length).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (test(vals[i].map(function (v) { return String(v); }))) sh.deleteRow(i + 2);
+  }
+}
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+function fail_(msg) { throw new Error(msg); }
+
+/*
+ * Bangladesh-focused validation:
+ *  - Name: Bangla or English letters, spaces, dot, hyphen, apostrophe (2–60 chars)
+ *  - Phone: Bangladesh mobile 01[3-9]XXXXXXXX (also +880 / 880 forms)
+ *  - Email: proper address
+ *  - Postal code: 4 digits
+ */
+const NAME_RX_ = /^[A-Za-zঀ-৿][A-Za-zঀ-৿ .'\-]{1,59}$/;
+const EMAIL_RX_ = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/;
+function validName_(n, label) {
+  if (!NAME_RX_.test(n) || !/[A-Za-zঀ-৿]{2}/.test(n)) throw new Error((label || 'Name') + ': use letters only (Bangla or English), at least 2.');
+  return n;
+}
+function validBdPhone_(p, label) {
+  const d = normalizePhone_(p);
+  if (!/^8801[3-9]\d{8}$/.test(d)) throw new Error((label || 'Phone') + ': enter a valid Bangladesh mobile number (01XXXXXXXXX).');
+  return d;
+}
+
+function validateCustomer_(f, opts) {
+  opts = opts || {};
+  const type = f.type === 'Company' ? 'Company' : 'Individual';
+  const name = clean_(f.name).replace(/\s+/g, ' ');
+  const email = clean_(f.email).toLowerCase();
+  const address = clean_(f.address), city = clean_(f.city), postalCode = clean_(f.postalCode);
+  const pm = clean_(f.paymentMethod);
+  const gender = ['Male', 'Female', 'Other'].indexOf(f.gender) >= 0 ? f.gender : '';
+  let repName = '', emails = '';
+  if (type === 'Company') {
+    if (name.length < 2) throw new Error('Company name is required.');
+    repName = validName_(clean_(f.repName).replace(/\s+/g, ' '), 'Representative name');
+    const list = String(f.emails || f.email || '').split(/[\s,;]+/).map(function (e) { return e.trim().toLowerCase(); }).filter(String);
+    if (!list.length) throw new Error('Add at least one email for the company.');
+    list.forEach(function (e) { if (!EMAIL_RX_.test(e)) throw new Error('Not a valid email: ' + e); });
+    emails = list.join(', ');
+  } else {
+    validName_(name);
+    if (!EMAIL_RX_.test(email)) throw new Error('Enter a valid email address.');
+  }
+  // WhatsApp is optional for customers added by an admin (opts.optionalPhone); public sign-up still needs it.
+  const whatsapp = opts.optionalPhone && !clean_(f.whatsapp) ? ''
+    : validBdPhone_(f.whatsapp, type === 'Company' ? 'Representative WhatsApp' : 'WhatsApp');
+  if (opts.requireAddress) {
+    if (address.length < 5) throw new Error('Billing address is required for ChatGPT / Claude.');
+    if (!city) throw new Error('City is required.');
+    if (!/^\d{4}$/.test(postalCode)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
+  } else if (postalCode && postalCode !== cfg_().ADDRESS_NOT_NEEDED && !/^\d{4}$/.test(postalCode)) {
+    throw new Error('Postal code must be 4 digits (e.g. 4100).');
+  }
+  if (pm && !cfg_().PAYMENT_METHODS.some(function (m) { return m.name === pm; })) throw new Error('Select a payment method.');
+  const messenger = validMessenger_(f.messenger);
+  return { name: name, whatsapp: whatsapp, email: type === 'Company' ? emails.split(', ')[0] : email, address: address, city: city,
+           postalCode: postalCode, paymentMethod: pm, gender: gender, type: type, repName: repName, emails: emails, messenger: messenger };
+}
+
+/** Messenger chat link (https://m.me/…) from a saved link, username or numeric ID; '' if none. */
+function msgrUrl_(v) {
+  let s = String(v || '').trim().replace(/^@/, '');
+  if (!s) return '';
+  if (/^(www\.|web\.|m\.)?(m\.me|facebook\.com|fb\.com|messenger\.com)\//i.test(s)) s = 'https://' + s;
+  if (!/^https?:\/\//i.test(s)) return 'https://m.me/' + encodeURIComponent(s);
+  const id = s.match(/[?&]id=(\d+)/);
+  if (id) return 'https://m.me/' + id[1];
+  const m = s.match(/^https?:\/\/(?:[a-z0-9-]+\.)*(facebook\.com|fb\.com|m\.me|messenger\.com)\/(?:t\/)?([^/?#]+)/i);
+  if (!m) return '';
+  return /^m\.me$/i.test(m[1]) || /messenger\.com/i.test(m[1]) ? s : 'https://m.me/' + m[2];
+}
+
+/** Facebook / Messenger contact: a facebook.com / m.me / messenger.com link, a username or a numeric ID. Empty is allowed. */
+function validMessenger_(v) {
+  let s = clean_(v).replace(/^@/, '');
+  if (!s) return '';
+  if (/^(www\.|web\.|m\.)?(m\.me|facebook\.com|fb\.com|messenger\.com)\//i.test(s)) s = 'https://' + s;   // "m.me/name" → https://m.me/name
+  if (/^https?:\/\//i.test(s)) {
+    if (!/^https?:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.com|m\.me|messenger\.com)\//i.test(s)) {
+      throw new Error('Messenger must be a facebook.com, m.me or messenger.com link, or a Facebook username / ID.');
+    }
+    return s;
+  }
+  if (!/^[A-Za-z0-9.]{3,80}$/.test(s)) throw new Error('Messenger must be a facebook.com, m.me or messenger.com link, or a Facebook username / ID.');
+  return s;
+}
+
+/** 017XXXXXXXX → 88017XXXXXXXX ; strips +, spaces, dashes */
+function normalizePhone_(p) {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  if (/^01\d{9}$/.test(d)) d = '88' + d;
+  return d;
+}
+/** New CID: CID-<YY><NN><M>  e.g. CID-2601J. NN counts up through the year (01, 02 … 99, 100 …). */
+function nextCid_(rows) {
+  const now = new Date();
+  const yy = Utilities.formatDate(now, tz_(), 'yy');
+  const month = +Utilities.formatDate(now, tz_(), 'M');
+  let max = 0;
+  rows.forEach(function (r) {
+    const m = cidKey_(r.cid).match(/^(\d{2})(\d+)[A-Z]$/);
+    if (m && m[1] === yy) max = Math.max(max, parseInt(m[2], 10));
+  });
+  return CONFIG.CID_PREFIX + yy + String(max + 1).padStart(2, '0') + 'JFMAMJJASOND'[month - 1];
+}
+function cidKey_(c) { return String(c || '').toUpperCase().replace(/^\s*CID/, '').replace(/[^A-Z0-9]/g, ''); }
+/** Accepts "CID-2601J", "cid 2601j", "2601J", "2601" → the stored CID (or a normalised guess) */
+function normCid_(c) {
+  const k = cidKey_(c);
+  if (!k) return '';
+  const rows = readRows_(SHEETS.CUSTOMERS);
+  const hit = rows.filter(function (r) { return cidKey_(r.cid) === k; })[0] ||
+    rows.filter(function (r) { const rk = cidKey_(r.cid); return /[A-Z]$/.test(rk) && rk.slice(0, -1) === k; })[0];
+  return hit ? hit.cid : CONFIG.CID_PREFIX + k;
+}
+function maxNum_(rows, key) {
+  let max = 0;
+  rows.forEach(function (r) { const n = parseInt(String(r[key]).replace(/\D/g, ''), 10); if (n > max) max = n; });
+  return max;
+}
+function nextId_(rows, key, prefix, pad) { return prefix + String(maxNum_(rows, key) + 1).padStart(pad, '0'); }
+
+function statusOf_(total, paid) { return paid >= total ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid'); }
+
+/** Trims text and blocks spreadsheet formula injection */
+function clean_(v) {
+  let s = String(v === undefined || v === null ? '' : v).trim().slice(0, 500);
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return s;
+}
+function num_(v) { const n = parseFloat(v); return isFinite(n) ? round2_(n) : 0; }
+function round2_(n) { return Math.round(n * 100) / 100; }
+function sum_(arr, k) { return round2_(arr.reduce(function (s, x) { return s + num_(x[k]); }, 0)); }
+function money_(n) { return CONFIG.CURRENCY + num_(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+function byDesc_(k) { return function (a, b) { return String(b[k]).localeCompare(String(a[k])); }; }
+function esc_(s) {
+  return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function parseDate_(s) {
+  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
+function daysBetween_(a, b) {
+  const x = String(a).split('-'), y = String(b).split('-');
+  return Math.round((Date.UTC(+y[0], +y[1] - 1, +y[2]) - Date.UTC(+x[0], +x[1] - 1, +x[2])) / 864e5);
+}
+function addMonths_(d, months) {
+  const r = new Date(d.getTime());
+  const day = r.getDate();
+  r.setMonth(r.getMonth() + months);
+  if (r.getDate() < day) r.setDate(0);
+  return r;
+}
+
+function maskPhone_(p) { p = String(p || ''); return p.length > 4 ? '•••••••' + p.slice(-4) : p; }
+function maskEmail_(e) { e = String(e || ''); const at = e.indexOf('@'); return at > 1 ? e[0] + '•••' + e.slice(at) : e; }
+
+function hash_(pw, salt) {
+  let bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + pw, Utilities.Charset.UTF_8);
+  const saltBytes = Utilities.newBlob(salt).getBytes();
+  for (let i = 0; i < 500; i++) {
+    bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes.concat(saltBytes));
+  }
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+function createAdmin_(id, pw) {
+  const salt = Utilities.getUuid();
+  const first = !readRows_(SHEETS.ADMINS).length;
+  appendRow_(SHEETS.ADMINS, { id: id, hash: hash_(pw, salt), salt: salt, createdAt: new Date(),
+    name: first ? cfg_().OWNER_NAME : id, phone: first ? CONFIG.WHATSAPP_BUSINESS : '', email: '', role: first ? 'Main' : 'Admin' });
+}
+function requireAdmin_(token) {
+  const id = token ? CacheService.getScriptCache().get('S_' + token) : null;
+  if (!id) throw new Error('SESSION_EXPIRED');
+  return id;
+}
+function log_(actor, action, details) {
+  try { appendRow_(SHEETS.LOG, { time: new Date(), actor: actor, action: action, details: clean_(details) }); } catch (e) {}
+}

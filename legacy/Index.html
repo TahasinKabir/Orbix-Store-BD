@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('Styles') ?>
+</head>
+<body>
+<div class="wrap" style="max-width:860px">
+  <div class="top">
+    <div class="logo"><div class="brandlogo" role="img" aria-label="Orbix"></div><div class="tag" id="tagline"></div></div>
+    <a class="btn wa sm" id="waTop" target="_blank" rel="noopener">WhatsApp us</a>
+  </div>
+
+  <div class="tabs">
+    <button class="tab on" data-tab="home">Home</button>
+    <button class="tab" data-tab="new">New customer</button>
+    <button class="tab" data-tab="old">Existing customer</button>
+    <button class="tab" data-tab="shop">Products</button>
+  </div>
+
+  <!-- HOME: choose one of two options -->
+  <section id="tab-home">
+    <div style="text-align:center;margin:10px 0 22px"><h2 style="margin:0;font-size:24px">Welcome to Orbix</h2>
+      <p class="muted" style="margin:6px 0 0">Are you new here, or already one of our customers?</p></div>
+    <div class="grid g2 choose">
+      <button class="choice" data-go="new"><div class="ci">＋</div><div class="ct">New customer</div>
+        <div class="muted">Register with your details and get your Customer ID (CID) instantly.</div><span class="btn" style="margin-top:14px">Register now</span></button>
+      <button class="choice" data-go="old"><div class="ci">ID</div><div class="ct">Existing customer</div>
+        <div class="muted">Enter your CID to see your profile, subscriptions and purchase history.</div><span class="btn" style="margin-top:14px">Open my profile</span></button>
+    </div>
+    <div style="text-align:center;margin-top:18px"><button class="btn ghost" data-go="shop">Browse available products →</button></div>
+  </section>
+
+  <!-- PRODUCTS / STORE -->
+  <section id="tab-shop" class="hidden">
+    <div class="row between" style="margin-bottom:12px">
+      <div class="row" id="cats"></div>
+      <input id="shopQ" placeholder="Search products…" style="max-width:240px">
+    </div>
+    <div class="products" id="products"><div class="muted">Loading products…</div></div>
+  </section>
+
+  <!-- EXISTING CUSTOMER: CID ONLY -->
+  <section id="tab-old" class="hidden">
+    <div class="card" id="cidCard">
+      <h3>Existing customer</h3>
+      <p class="muted" style="margin-top:-6px">Enter the Customer ID (CID) you received, e.g. <span class="mono">CID-2601J</span>. Your profile is set up by Orbix — contact us on WhatsApp if anything needs updating.</p>
+      <form id="cidForm" class="row">
+        <input id="cidInput" placeholder="CID-2601J" autocomplete="off" style="flex:1;min-width:180px;text-transform:uppercase">
+        <button class="btn" type="submit">Continue</button>
+      </form>
+      <div id="cidMsg"></div>
+    </div>
+    <div id="account" class="hidden"></div>
+  </section>
+
+  <!-- NEW CUSTOMER -->
+  <section id="tab-new" class="hidden">
+    <div class="card" id="regCard">
+      <div class="form-head">
+        <h2>Customer Registration Form</h2>
+        <p>Please fill in all fields marked <span class="req">*</span>. You will get your Customer ID (CID) right after you submit.</p>
+      </div>
+      <form id="regForm" autocomplete="on">
+        <fieldset class="fs"><legend>1. Personal information</legend>
+          <div class="field"><label>Full name <span class="req">*</span></label><input name="name" required autocomplete="name" placeholder="e.g. Tahasin Kabir"></div>
+          <div class="grid g2">
+            <div class="field"><label>Email address <span class="req">*</span></label><input name="email" type="email" required autocomplete="email" placeholder="e.g. tahasinkabir@gmail.com"></div>
+            <div class="field"><label>Phone number (WhatsApp) <span class="req">*</span></label><input name="whatsapp" required inputmode="tel" autocomplete="tel" placeholder="e.g. 01766968514"></div>
+          </div>
+        </fieldset>
+        <fieldset class="fs"><legend>2. Product you want</legend>
+          <div class="grid g2">
+            <div class="field"><label>Product <span class="req">*</span></label>
+              <select name="productId" id="regProd" required><option value="">Loading available products…</option></select></div>
+            <div class="field"><label>Plan <span class="req">*</span></label>
+              <select name="plan" id="regPlan" required><option value="">— Select a product first —</option></select></div>
+          </div>
+          <div id="regPrice" class="muted" style="font-size:13px;margin:-4px 0 12px"></div>
+        </fieldset>
+        <fieldset class="fs hidden" id="addrSet"><legend>3. Billing address <span class="muted" style="font-weight:600">(ChatGPT / Claude only)</span></legend>
+          <div class="warn" style="background:rgba(34,211,238,.08);border-color:rgba(34,211,238,.4);color:#a5f3fc">ℹ️ <div id="addrWarn"></div></div>
+          <div class="field"><label>Address <span class="req">*</span></label><input name="address" data-addr autocomplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad"></div>
+          <div class="grid g2">
+            <div class="field"><label>City <span class="req">*</span></label><input name="city" data-addr autocomplete="address-level2" placeholder="e.g. Chattogram"></div>
+            <div class="field"><label>Postal code <span class="req">*</span></label><input name="postalCode" data-addr autocomplete="postal-code" inputmode="numeric" placeholder="e.g. 4100"></div>
+          </div>
+        </fieldset>
+        <fieldset class="fs"><legend id="payLegend">3. Payment method</legend>
+          <div class="field"><label>Preferred payment method <span class="req">*</span></label>
+            <select name="paymentMethod" id="regPm" required><option value="">— Select —</option></select></div>
+          <div id="regWarn"></div>
+        </fieldset>
+        <fieldset class="fs"><legend id="polLegend">4. Policy &amp; Rules</legend>
+          <button type="button" class="btn ghost" id="openPolicy" style="margin-bottom:10px">📄 Read Policy &amp; Rules</button>
+          <label class="check" style="margin:0 0 12px" id="agreeLbl"><input type="checkbox" name="agreePolicy" id="agreePolicy" value="1" required disabled>
+            <span>I have read and agree to the Orbix Policy &amp; Rules. <span class="muted" id="agreeHint">(open it first)</span></span></label>
+        </fieldset>
+        <label class="check" style="margin-bottom:14px"><input type="checkbox" required> I confirm that the information above is correct.</label>
+        <button class="btn block" type="submit">Submit &amp; get my CID</button>
+      </form>
+      <div id="regMsg"></div>
+    </div>
+    <div id="regDone" class="card hidden" style="text-align:center"></div>
+  </section>
+  <div class="foot" id="foot"></div>
+</div>
+
+<a class="wa-fab" id="waFab" target="_blank" rel="noopener" title="Chat on WhatsApp"></a>
+
+<script>const CFG = <?!= JSON.stringify(config) ?>;</script>
+<?!= include('Shared') ?>
+<script>
+  let myCid = '';
+  const setWa = () => {
+    const text = myCid ? `Hi ${CFG.brand}, my CID is ${myCid}.` : `Hi ${CFG.brand}, I need help with a subscription.`;
+    $('#waFab').href = $('#waTop').href = waUrl(CFG.whatsapp, text);
+  };
+  $('#tagline').textContent = CFG.tagline;
+  $('#foot').innerHTML = footerLine();
+  $('#waFab').innerHTML = WA_SVG;
+  setWa();
+
+  $$('.tab').forEach(t => t.onclick = () => {
+    $$('.tab').forEach(x => x.classList.toggle('on', x === t));
+    ['home', 'shop', 'old', 'new'].forEach(k => $('#tab-' + k).classList.toggle('hidden', t.dataset.tab !== k));
+    window.scrollTo(0, 0);
+  });
+  const goTab = name => $(`.tab[data-tab="${name}"]`).click();
+  $$('[data-go]').forEach(b => b.onclick = () => goTab(b.dataset.go));
+
+  // ---------- Registration ----------
+  const needsAddress = name => (CFG.addressProducts || []).some(k => String(name || '').toLowerCase().includes(String(k).toLowerCase()));
+  $('#addrWarn').textContent = CFG.addressWarning || '';
+  $('#openPolicy').onclick = () => {
+    const m = modal(`<h3>Orbix Policy &amp; Rules</h3><div class="policy" style="max-height:60vh"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-close>Close</button><button class="btn" id="iAgree">I agree</button></div>`);
+    $('.policy', m).textContent = CFG.policy || '';
+    $('#agreePolicy').disabled = false; $('#agreeHint').textContent = '';
+    $('#iAgree', m).onclick = () => { $('#agreePolicy').checked = true; m.remove(); };
+  };
+  function fillRegProducts(){
+    $('#regProd').innerHTML = `<option value="">— Select a product —</option>` + CATALOG.map(p =>
+      `<option value="${esc(p.productId)}">${esc(p.name)}${p.category ? ' · ' + esc(p.category) : ''}</option>`).join('');
+    if (!CATALOG.length) $('#regProd').innerHTML = '<option value="">No products available right now</option>';
+  }
+  function onRegProduct(){
+    const p = CATALOG.find(x => x.productId === $('#regProd').value);
+    $('#regPlan').innerHTML = p ? p.plans.map(pl => `<option value="${esc(pl.name)}">${esc(pl.name)} — ${money(pl.price)}</option>`).join('') : '<option value="">— Select a product first —</option>';
+    const need = p && needsAddress(p.name);
+    $('#addrSet').classList.toggle('hidden', !need);
+    $$('[data-addr]').forEach(i => { i.required = !!need; if (!need) i.value = ''; });
+    $('#payLegend').textContent = (need ? '4' : '3') + '. Payment method';
+    $('#polLegend').textContent = (need ? '5' : '4') + '. Policy & Rules';
+    onRegPlan();
+  }
+  function onRegPlan(){
+    const p = CATALOG.find(x => x.productId === $('#regProd').value);
+    const pl = p && p.plans.find(x => x.name === $('#regPlan').value);
+    $('#regPrice').innerHTML = pl ? `Price: <b>${money(pl.price)}</b> · ${esc(pl.name)}${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">Website ↗</a>` : ''}` : '';
+  }
+  $('#regProd').onchange = onRegProduct;
+  $('#regPlan').onchange = onRegPlan;
+  $('#regPm').insertAdjacentHTML('beforeend', methodOptions(''));
+  $('#regPm').onchange = e => $('#regWarn').innerHTML = feeWarning(e.target.value);
+  $('#regForm').onsubmit = async e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target));
+    $('#regMsg').innerHTML = '';
+    try {
+      const r = await busy(e.submitter, () => run('registerCustomer', data));
+      if (r.existing) {
+        $('#regMsg').innerHTML = `<div class="msg err">This WhatsApp number is already registered. Log in with your CID, or message us on WhatsApp if you forgot it.</div>`;
+        return;
+      }
+      myCid = r.cid; setWa();
+      $('#regCard').classList.add('hidden');
+      $('#regDone').classList.remove('hidden');
+      $('#regDone').innerHTML = `
+        <div class="muted">Welcome, ${esc(r.name)}! Your Customer ID is</div>
+        <div class="cid-big">${esc(r.cid)}</div>
+        <p class="muted">Save it. You'll use only this CID next time. We've also emailed it to you.</p>
+        ${r.requestId ? `<p>Your request <b class="mono">${esc(r.requestId)}</b> for <b>${esc(r.product)}</b> (${esc(r.plan)}) is received — we'll contact you on WhatsApp.</p>` : ''}
+        <div class="row" style="justify-content:center">
+          <button class="btn ghost" id="copyCid">Copy CID</button>
+          <a class="btn wa" target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I just registered. My CID is ${r.cid}.`)}">Message us on WhatsApp</a>
+          <button class="btn" id="goAcc">Open my account</button>
+        </div>`;
+      $('#copyCid').onclick = () => { navigator.clipboard?.writeText(r.cid); toast('CID copied'); };
+      $('#goAcc').onclick = () => { goTab('old'); $('#cidInput').value = r.cid; loadAccount(r.cid); };
+    } catch (err) {
+      $('#regMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`;
+    }
+  };
+
+  // ---------- Products / store ----------
+  let CATALOG = [], CAT = '';
+  async function loadCatalog(){
+    try { CATALOG = await run('getCatalog'); renderShop(); fillRegProducts(); }
+    catch (e) { $('#products').innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }
+  }
+  function renderShop(){
+    const cats = [...new Set(CATALOG.map(p => p.category).filter(Boolean))];
+    $('#cats').innerHTML = ['', ...cats].map(c => `<button class="btn sm ${CAT === c ? '' : 'ghost'}" data-cat="${esc(c)}">${c ? esc(c) : 'All'}</button>`).join('');
+    $$('#cats [data-cat]').forEach(b => b.onclick = () => { CAT = b.dataset.cat; renderShop(); });
+    const q = $('#shopQ').value.toLowerCase();
+    const list = CATALOG.map((p, i) => Object.assign({ i }, p)).filter(p => (!CAT || p.category === CAT) && (!q || (p.name + ' ' + p.description).toLowerCase().includes(q)));
+    $('#products').innerHTML = list.map(p => `
+      <div class="product" data-p="${p.i}">
+        <div class="row between"><div class="pimg">${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : `<div class="ph">${esc(p.name[0] || '?')}</div>`}</div>
+          ${p.category ? `<span class="chip">${esc(p.category)}</span>` : ''}</div>
+        <div><div style="font-size:17px;font-weight:800">${esc(p.name)}</div>
+          ${p.description ? `<div class="muted" style="font-size:13px">${esc(p.description)}</div>` : ''}
+          ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="font-size:12px">Visit website ↗</a>` : ''}</div>
+        <div><label>Plan</label><select data-plan>${p.plans.map((pl, k) => `<option value="${k}">${esc(pl.name)}</option>`).join('')}</select></div>
+        <div class="row between" style="margin-top:auto"><div class="price" data-price>${money(p.plans[0]?.price)}</div>
+          <button class="btn" data-req>Request</button></div>
+      </div>`).join('') || '<div class="muted">No products available right now. Message us on WhatsApp!</div>';
+    $$('#products [data-p]').forEach(card => {
+      const p = CATALOG[+card.dataset.p];
+      const sel = $('[data-plan]', card);
+      const upd = () => { $('[data-price]', card).innerHTML = money(p.plans[+sel.value].price); };
+      sel.onchange = upd;
+      $('[data-req]', card).onclick = () => requestModal(p, p.plans[+sel.value]);
+    });
+  }
+  $('#shopQ').oninput = renderShop;
+  const DURS = [[1,'1 month'],[3,'3 months'],[6,'6 months'],[12,'1 year']];
+  const durSel = (attr) => `<select ${attr}>${DURS.map(([m,l]) => `<option value="${m}">${l}</option>`).join('')}</select>`;
+
+  function requestModal(p, plan){
+    const months = Number(plan.months) || 1, total = Number(plan.price) || 0;
+    const m = modal(`<h3>Request ${esc(p.name)}</h3>
+      <div class="item"><b>${esc(plan.name)}</b><div class="price">${money(total)}</div></div>
+      <form id="reqForm">
+        <div class="field"><label>Your CID *</label><input name="cid" required placeholder="CID-2601J" value="${esc(myCid)}" style="text-transform:uppercase">
+          <div class="muted" style="font-size:12px;margin-top:4px">New here? <a href="#" id="toReg">Register to get your CID</a></div></div>
+        <div class="field"><label>How will you pay?</label><select name="method">${methodOptions(ACC?.customer?.paymentMethod || CFG.methods[0]?.name)}</select></div>
+        <div id="reqWarn"></div>
+        <div class="field"><label>Note (optional)</label><input name="note" placeholder="e.g. email for the account, preferred start date"></div>
+        <div id="reqFee" class="muted" style="font-size:12px;margin-bottom:10px"></div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Send request</button></div>
+        <div id="reqMsg"></div>
+      </form>`);
+    const showFee = () => { const mm = methodOf($('[name=method]', m).value); const fee = methodCharge(mm, total);
+      $('#reqWarn', m).innerHTML = feeWarning(mm && mm.name);
+      $('#reqFee', m).innerHTML = mm && (mm.fee || mm.flat) ? `${esc(mm.label)} adds ${chargeText(mm.fee, mm.flat)} ${esc(mm.note || 'charge')}: total about <b>${money(total + fee)}</b>` : `No extra charge. Total <b>${money(total)}</b>`; };
+    $('[name=method]', m).onchange = showFee; showFee();
+    $('#toReg', m).onclick = e => { e.preventDefault(); m.remove(); goTab('new'); };
+    $('#reqForm', m).onsubmit = async e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      try {
+        const r = await busy(e.submitter, () => run('requestProduct', { cid: f.cid, productId: p.productId, plan: plan.name, months, method: f.method, note: f.note }));
+        const cid = f.cid.toUpperCase();
+        $('.card', m).innerHTML = `<div style="text-align:center">
+          <h3>Request sent ✅</h3><p>Your request <b class="mono">${esc(r.requestId)}</b> for <b>${esc(r.product)}</b> (${esc(r.plan)}) is received.<br>We'll contact you on WhatsApp shortly.</p>
+          <div class="row" style="justify-content:center"><a class="btn wa" target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I requested ${r.product} (${r.plan}). Request ${r.requestId}, CID ${cid}.`)}">Message on WhatsApp</a>
+          <button class="btn ghost" data-close>Close</button></div></div>`;
+      } catch (err) { $('#reqMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+  loadCatalog();
+
+  // ---------- CID login ----------
+  $('#cidForm').onsubmit = e => { e.preventDefault(); loadAccount($('#cidInput').value, e.submitter); };
+
+  let ACC = null;
+  async function loadAccount(cid, btn){
+    $('#cidMsg').innerHTML = '';
+    try {
+      ACC = btn ? await busy(btn, () => run('lookupCustomer', cid)) : await run('lookupCustomer', cid);
+      myCid = ACC.customer.cid; setWa();
+      renderAccount();
+    } catch (err) {
+      $('#account').classList.add('hidden');
+      $('#cidMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`;
+    }
+  }
+
+  function renderAccount(){
+    const { customer: c, purchases, subscriptions: subs, requests, summary: s } = ACC;
+    $('#cidCard').classList.add('hidden');
+    const el = $('#account'); el.classList.remove('hidden');
+    // group purchase history by month
+    const groups = {};
+    purchases.forEach(p => { const k = String(p.startDate || p.date).slice(0, 7); (groups[k] = groups[k] || []).push(p); });
+    const monthName = k => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    el.innerHTML = `
+      <div class="card" style="margin-bottom:14px">
+        <div class="row between">
+          <div><div class="muted" style="font-size:12px">Welcome back</div>
+            <div style="font-size:20px;font-weight:800">${esc(c.name)}</div>
+            <div class="muted"><span class="mono">${esc(c.cid)}</span> · Member since ${esc(c.registeredAt)} ${c.status && c.status !== 'Active' ? badge(c.status) : ''}</div></div>
+          <div class="row"><button class="btn sm" id="orderMore">+ Order a product</button><button class="btn ghost sm" id="logout">Switch CID</button></div>
+        </div>
+        <div class="section-title">My profile</div>
+        <div class="grid g3">
+          <div><label>Phone / WhatsApp</label>${c.whatsapp ? '+' + esc(c.whatsapp) : '—'}</div>
+          <div><label>Email</label>${esc(c.email)}</div>
+          <div><label>Product wanted</label>${esc(c.product || '—')}</div>
+          <div><label>Preferred payment</label>${c.paymentMethod ? methodBadge(c.paymentMethod) + ' ' + esc((methodOf(c.paymentMethod) || {}).label || '') : '—'}</div>
+          <div><label>Address</label>${esc(c.address || '—')}</div>
+          <div><label>City</label>${esc(c.city || '—')}</div>
+          <div><label>Postal code</label>${esc(c.postalCode || '—')}</div>
+        </div>
+      </div>
+      <div class="grid g3" style="margin-bottom:14px">
+        <div class="stat"><div class="k">Active subscriptions</div><div class="v">${s.active}</div></div>
+        <div class="stat"><div class="k">Expiring within 7 days</div><div class="v" style="color:${s.expiring ? 'var(--amber)' : 'inherit'}">${s.expiring}</div></div>
+        <div class="stat"><div class="k">Total purchases</div><div class="v">${s.purchases}</div></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <h3>My subscriptions</h3>
+        ${subs.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Service</th><th>Started</th><th>Expiry</th><th>Status</th><th></th></tr></thead><tbody>
+          ${subs.map(x => `<tr><td><b>${esc(x.service)}</b>${x.plan ? `<div class="muted">${esc(x.plan)}</div>` : ''}</td>
+            <td>${esc(x.startDate || '—')}</td>
+            <td>${esc(x.expiryDate)}<div class="muted">${x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago'}</div></td>
+            <td>${badge(x.state)}</td>
+            <td class="right">${['Renewed','Cancelled'].includes(x.state) ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I want to renew ${x.service}${x.plan ? ' (' + x.plan + ')' : ''}. My CID is ${c.cid}.`)}">Renew</a>`}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted">No subscriptions yet.</p>'}
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <h3>Purchase history</h3>
+        ${Object.keys(groups).length ? Object.keys(groups).sort().reverse().map(k => `
+          <div class="section-title" style="margin-top:14px">${esc(monthName(k))} · ${groups[k].length} item(s)</div>
+          <div class="scroll"><table class="tbl"><thead><tr><th>Service</th><th>Period</th><th class="hide-sm">Duration</th><th class="hide-sm">Invoice</th><th>Payment</th></tr></thead><tbody>
+          ${groups[k].map(p => `<tr><td><b>${esc(p.service)}</b>${p.plan ? `<div class="muted">${esc(p.plan)}</div>` : ''}</td>
+            <td>${esc(p.startDate || p.date)}${p.expiryDate ? ' → ' + esc(p.expiryDate) : ''}</td>
+            <td class="hide-sm">${p.months ? p.months + ' month' + (p.months > 1 ? 's' : '') : '—'}</td>
+            <td class="hide-sm mono">${esc(p.invoiceId)}</td><td>${badge(p.paymentStatus)}</td></tr>`).join('')}
+          </tbody></table></div>`).join('') : '<p class="muted">No purchases yet.</p>'}
+      </div>
+
+      <div class="card">
+        <h3>My product requests</h3>
+        ${requests.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Request</th><th>Product / plan</th><th>Date</th><th>Status</th></tr></thead><tbody>
+          ${requests.map(r => `<tr><td class="mono">${esc(r.requestId)}</td><td><b>${esc(r.product)}</b><div class="muted">${esc(r.plan)}</div></td>
+            <td>${esc(r.date)}</td><td>${badge(r.status)}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted">No requests yet. <a href="#" id="toShop">Browse products</a></p>'}
+      </div>`;
+    $('#orderMore').onclick = () => goTab('shop');
+    if ($('#toShop')) $('#toShop').onclick = e => { e.preventDefault(); goTab('shop'); };
+    $('#logout').onclick = () => { ACC = null; myCid = ''; setWa(); el.classList.add('hidden'); $('#cidCard').classList.remove('hidden'); $('#cidInput').value = ''; };
+  }
+</script>
+</body>
+</html>
