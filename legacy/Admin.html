@@ -1709,7 +1709,7 @@
     $('#tab-products').innerHTML = `
       <div class="row between" style="margin-bottom:12px;gap:12px">
         <div class="row" style="gap:10px"><div class="seg prod-cat">${[['all', 'All'], ['AI', 'AI'], ['OTT', 'OTT']].map(([v, l]) => `<button type="button" data-pc="${v}" class="${PROD_CAT === v ? 'on' : ''}">${l} <small>${cnt(v)}</small></button>`).join('')}</div>
-          <span class="muted" style="font-size:13px">Each plan has its own duration and price. Only <b>Live</b> products show on the website.</span></div>
+          <span class="muted" style="font-size:13px">Each plan has its own duration and price. Every product here shows on the store; ones without a price show <b>Price on request</b>.</span></div>
         <button class="btn" id="addProd">+ Add product</button>
       </div>
       <div class="products">${list.map(p => { const i = D.products.indexOf(p); return `

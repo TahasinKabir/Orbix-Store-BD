@@ -336,7 +336,7 @@ function registerCustomer(form) {
   form = form || {};
   const prod = form.productId ? findBy_(SHEETS.PRODUCTS, 'productId', String(form.productId)) : null;
   const p = prod ? productView_(prod) : null;
-  if (!p || !p.active) throw new Error('Select an available product.');
+  if (!p) throw new Error('Select an available product.');
   const plan = pickPlan_(p, form.plan, form.months);
   if (!plan) throw new Error('Select a plan.');
   const needsAddress = needsAddress_(p.name);
@@ -1468,16 +1468,20 @@ function adminSavePolicy(token, text) {
 
 /* ======================== PRODUCTS & REQUESTS ======================== */
 
-/** Public: active products with plans (no cost shown) */
+/**
+ * Public: every product in the Admin product list (no cost shown).
+ * Products with a priced plan can be ordered; the rest show "Price on request" (ask on WhatsApp).
+ */
 function getCatalog() {
   return readRows_(SHEETS.PRODUCTS).map(productView_)
-    .filter(function (p) { return p.active && p.plans.some(function (pl) { return num_(pl.price) > 0; }); })
-    .sort(function (a, b) { return a.sort - b.sort; })
     .map(function (p) {
+      const plans = p.plans.filter(function (pl) { return num_(pl.price) > 0; })
+        .map(function (pl) { return { name: pl.name, type: pl.type || '', months: planMonths_(pl), price: num_(pl.price) }; });
       return { productId: p.productId, name: p.name, category: p.category, description: p.description, image: p.image,
-        url: p.url, plans: p.plans.filter(function (pl) { return num_(pl.price) > 0; })
-          .map(function (pl) { return { name: pl.name, type: pl.type || '', months: planMonths_(pl), price: num_(pl.price) }; }) };
-    });
+        url: p.url, plans: plans, orderable: plans.length > 0, sort: p.sort };
+    })
+    .sort(function (a, b) { return (b.orderable - a.orderable) || (a.sort - b.sort) || String(a.productId).localeCompare(String(b.productId)); })
+    .map(function (p) { delete p.sort; return p; });
 }
 
 /** Public: customer requests a product plan. r = { cid, productId, plan, method, note } */
@@ -1487,7 +1491,6 @@ function requestProduct(r) {
   const c = cid && findBy_(SHEETS.CUSTOMERS, 'cid', cid);
   if (!c) throw new Error('Enter a valid CID. New here? Register first to get your CID.');
   const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Product not found.'));
-  if (!p.active) throw new Error('This product is not available right now.');
   const plan = pickPlan_(p, r.plan, r.months);
   const method = cfg_().PAYMENT_METHODS.filter(function (m) { return m.name === r.method; })[0];
   const cache = CacheService.getScriptCache();

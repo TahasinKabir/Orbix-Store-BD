@@ -115,6 +115,8 @@
     .live{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;margin-left:8px;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#6ee7b7;background:rgba(52,211,153,.10);border:1px solid rgba(52,211,153,.35)}
     .live i{width:7px;height:7px;border-radius:50%;background:#34d399;animation:pulse 1.6s ease-out infinite}
     @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.6)}100%{box-shadow:0 0 0 8px rgba(52,211,153,0)}}
+    .ask{display:grid;gap:2px;padding:12px 14px;border-radius:12px;background:rgba(7,13,31,.45);border:1px dashed rgba(34,211,238,.35);font-size:13px}
+    .ask b{color:#67e8f9} .ask span{color:var(--muted)}
     .empty{padding:36px;text-align:center;color:var(--muted)}
     .skel{height:300px;border-radius:20px;background:linear-gradient(90deg,rgba(19,32,66,.6),rgba(31,45,85,.6),rgba(19,32,66,.6));background-size:200% 100%;animation:sk 1.2s linear infinite}
     @keyframes sk{to{background-position:-200% 0}}
@@ -435,7 +437,7 @@
   })();
 
   /* ================= products ================= */
-  const catKey = c => { const u = String(c || '').toUpperCase(); return u === 'AI' || u === 'OTT' ? u : 'other'; };
+  const catKey = c => String(c || '').toUpperCase() === 'AI' ? 'AI' : 'OTT';   // Music, Video etc. count as OTT
   const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
   const durText = m => { m = Number(m) || 1; return m % 12 === 0 ? (m / 12 === 1 ? '1 year' : m / 12 + ' years') : m + (m === 1 ? ' month' : ' months'); };
   const SEL = {};   // productId → selected plan index
@@ -468,6 +470,13 @@
     const list = CATALOG.filter(p => (CAT === 'all' || catKey(p.category) === CAT) &&
       (!q || (p.name + ' ' + (p.description || '') + ' ' + (p.category || '')).toLowerCase().includes(q)));
     $('#products-grid').innerHTML = list.map(p => {
+      if (!p.plans.length) return `<article class="pcard glass" data-id="${esc(p.productId)}">
+        <div class="ph">${brandIcon(p)}<div><div class="pname">${esc(p.name)}</div>${p.category ? `<span class="cat ${catKey(p.category)}">${esc(String(p.category).toUpperCase())}</span>` : ''}</div></div>
+        <div class="pdesc">${esc(p.description || '')}</div>
+        <div class="ask"><b>Price on request</b><span>Message us for the latest plans and price in BDT.</span></div>
+        <div class="pfoot"><div class="sum"><div class="k">Plans</div><div class="v" style="font-size:18px">Ask us</div></div>
+          <a class="btn wa" target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, what is the price of ${p.name}?`)}">${WA_SVG} Ask for price</a></div>
+      </article>`;
       const k = SEL[p.productId] || 0, pl = p.plans[k] || p.plans[0];
       return `<article class="pcard glass" data-id="${esc(p.productId)}">
         <div class="ph">${brandIcon(p)}<div><div class="pname">${esc(p.name)}</div>${p.category ? `<span class="cat ${catKey(p.category)}">${esc(String(p.category).toUpperCase())}</span>` : ''}</div></div>
@@ -483,7 +492,7 @@
     $$('#products-grid .pcard').forEach(card => {
       const p = CATALOG.find(x => x.productId === card.dataset.id);
       $$('.plan', card).forEach(b => b.onclick = () => { SEL[p.productId] = +b.dataset.k; renderShop(); });
-      $('[data-req]', card).onclick = () => requestModal(p, p.plans[SEL[p.productId] || 0]);
+      if ($('[data-req]', card)) $('[data-req]', card).onclick = () => requestModal(p, p.plans[SEL[p.productId] || 0]);
     });
     if ($('#clearQ')) $('#clearQ').onclick = e => { e.preventDefault(); $('#shopQ').value = ''; CAT = 'all'; renderTabs(); renderShop(); };
   }
@@ -534,7 +543,7 @@
     $('#iAgree', m).onclick = () => { $('#agreePolicy').checked = true; m.remove(); };
   };
   function fillRegProducts(){
-    $('#regProd').innerHTML = CATALOG.length ? `<option value="">— Select a product —</option>` + CATALOG.map(p =>
+    $('#regProd').innerHTML = CATALOG.length ? `<option value="">— Select a product —</option>` + CATALOG.filter(p => p.plans.length).map(p =>
       `<option value="${esc(p.productId)}">${esc(p.name)}${p.category ? ' · ' + esc(p.category) : ''}</option>`).join('')
       : '<option value="">No products available right now</option>';
   }
