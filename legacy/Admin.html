@@ -339,6 +339,7 @@
   $$('.tab').forEach(t => t.onclick = () => go(t.dataset.tab));
   function go(tab){
     TAB = tab;
+    if (PEND.has(tab)) RENDER[tab]();
     $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     $$('#app > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
     tabInd();
@@ -356,8 +357,39 @@
     const nNew = D.requests.filter(r => r.status === 'Processing').length;
     $('#reqCount').innerHTML = nNew ? `<span class="badge b-Unpaid">${nNew}</span>` : '';
     tabInd(true);
-    renderOverview(); renderRequests(); renderCustomers(); renderNewInvoice(); renderInvoices(); renderSubs(); renderMails(); renderReviews(); renderProducts(); renderReports(); renderSettings();
+    /* Smooth frames: draw the tab on screen now, the hidden tabs one per task afterwards (no single long freeze).
+       go() draws a still-pending tab before showing it. */
+    Object.keys(RENDER).forEach(t => PEND.add(t));
+    if (RENDER[TAB]) RENDER[TAB]();
+    pumpRender();
   }
+  const RENDER = { overview: () => renderOverview(), requests: () => renderRequests(), customers: () => renderCustomers(),
+    newinv: () => renderNewInvoice(), invoices: () => renderInvoices(), subs: () => renderSubs(), mails: () => renderMails(),
+    reviews: () => renderReviews(), products: () => renderProducts(), reports: () => renderReports(), settings: () => renderSettings() };
+  const PEND = new Set(); let pumping = false;
+  function pumpRender(){
+    if (pumping) return; pumping = true;
+    const step = () => { const t = PEND.values().next().value; if (t === undefined) { pumping = false; return; } RENDER[t](); setTimeout(() => { warm(t); setTimeout(step, 0); }, 0); };
+    setTimeout(step, 0);
+  }
+  /* lay a hidden tab out once, invisibly, while nothing is happening: the first real visit then skips the slow
+     first-time text layout (about 100 ms on a mid-range phone) */
+  function warm(t){
+    const s = $('#tab-' + t); if (!s || !s.classList.contains('hidden') || matchMedia('(min-width:900px)').matches) return;
+    s.classList.add('warm'); void s.offsetHeight; s.classList.remove('warm');
+  }
+  /* any direct call (e.g. New Invoice prefilled from a customer) counts as drawn, so it is not redrawn blank later */
+  [['overview', renderOverview], ['requests', renderRequests], ['customers', renderCustomers], ['newinv', renderNewInvoice],
+   ['invoices', renderInvoices], ['subs', renderSubs], ['mails', renderMails], ['reviews', renderReviews],
+   ['products', renderProducts], ['reports', renderReports], ['settings', renderSettings]].forEach(([t, f]) => {
+    const w = function(...a){ PEND.delete(t); return f.apply(this, a); };
+    switch (t) {
+      case 'overview': renderOverview = w; break; case 'requests': renderRequests = w; break; case 'customers': renderCustomers = w; break;
+      case 'newinv': renderNewInvoice = w; break; case 'invoices': renderInvoices = w; break; case 'subs': renderSubs = w; break;
+      case 'mails': renderMails = w; break; case 'reviews': renderReviews = w; break; case 'products': renderProducts = w; break;
+      case 'reports': renderReports = w; break; case 'settings': renderSettings = w; break;
+    }
+  });
   const allServices = extra => [...new Set([...(D ? D.products.map(p => p.name) : []), ...CFG.services, ...(extra ? [extra] : [])])];
 
   const custOf = cid => D.customers.find(c => c.cid === cid) || { cid, name: '?' };

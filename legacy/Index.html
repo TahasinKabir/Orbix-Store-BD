@@ -60,6 +60,11 @@
     html[data-theme="light"]{--lg-surface:#FAFAFC} html[data-theme="dark"]{--lg-surface:#1C1C1E}
     .lg-sheet-panel.lg-glass,.lg-modal-card,.lg-dialog-card{background-color:var(--card)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
     .mform .lg-input,.dsheet .lg-input{max-width:none}
+    .mform .lookup-by{width:100%;margin:4px 0 14px}
+    /* 120fps: no live blur anywhere. Glass controls sit on solid backgrounds, so blurring them looked the same and cost a
+       repaint every frame; the floating nav gets a near-solid fill instead of a backdrop blur. */
+    .lg-glass,.lg-glass *,.lg-tab-bar-glass{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+    .navwrap .nav.lg-glass{background-color:color-mix(in srgb,var(--card) 94%,transparent)!important}
 
     /* plain buttons (links that look like buttons) */
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--ink);border-radius:980px;padding:11px 20px;

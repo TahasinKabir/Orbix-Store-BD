@@ -117,8 +117,8 @@ function App() {
   const onPick = useCallback((id, k) => setSel(s => ({ ...s, [id]: k })), []);
   const onWrite = useCallback(() => setReviewOpen(true), []);
 
-  const loadAccount = useCallback(async cid => {
-    const a = await run('lookupCustomer', cid);
+  const loadAccount = useCallback(async (q, by) => {
+    const a = await run('lookupCustomer', q, by || 'cid');
     setAcc(a); setMyCid(a.customer.cid); showView('account');
     return a;
   }, []);
@@ -437,26 +437,40 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
 const Msg = ({ err, ok }) => err ? <div className="msg err">{err}</div> : ok ? <div className="msg ok">{ok}</div> : null;
 const methodItems = () => (CFG.methods || []).map(m => ({ value: m.name, label: m.label || m.name }));
 
+const MESSENGER = 'https://m.me/tahasinkabir86';
+const LOOKUP_BY = {
+  cid:   { label: 'CID',   field: 'Customer ID (CID)', ph: 'CID-2601J',       empty: 'Type your CID after CID- (for example 2601J).' },
+  phone: { label: 'Phone', field: 'Phone number',      ph: '01XXXXXXXXX',     empty: 'Type the phone number you registered with.' },
+  email: { label: 'Email', field: 'Email address',     ph: 'you@example.com', empty: 'Type the email address you registered with.' },
+};
 function CidModal({ open, onOpenChange, onLookup, onRegister }) {
   const ref = useRef(null);
+  const [by, setBy] = useState('cid');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
   useEffect(() => { if (open) { setErr(''); setTimeout(() => ref.current && ref.current.focus(), 60); } }, [open]);
+  useEffect(() => { setErr(''); if (open) setTimeout(() => ref.current && ref.current.focus(), 30); }, [by]);
+  const m = LOOKUP_BY[by];
   const submit = async e => {
     e.preventDefault();
-    const cid = cidVal(ref.current);
-    if (!cid) { setErr('Type your CID after CID- (for example 2601J).'); return; }
+    const v = by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
+    if (!v) { setErr(m.empty); return; }
     setErr(''); setBusy(true);
-    try { await onLookup(cid); onOpenChange(false); } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+    try { await onLookup(v, by); onOpenChange(false); } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (
     <Modal open={open} onOpenChange={onOpenChange} title="My Orders" size="lg">
       <form className="mform" onSubmit={submit}>
-        <p className="muted">Enter the Customer ID (CID) you received to see your subscriptions, expiry dates and invoices.</p>
-        <label className="flabel" htmlFor="cidIn">Customer ID (CID)</label>
-        <SearchField id="cidIn" ref={ref} data-cid="" required placeholder="CID-2601J" autoComplete="off" clearable={false} size="lg" />
+        <p className="muted">Find your subscriptions, expiry dates and invoices with your CID, phone number or email.</p>
+        <SegmentedControl className="lookup-by" aria-label="Search by" value={by} onValueChange={setBy} size="md"
+          items={Object.entries(LOOKUP_BY).map(([value, x]) => ({ value, label: x.label }))} />
+        <label className="flabel" htmlFor="cidIn">{m.field}</label>
+        {by === 'cid'
+          ? <SearchField key="cid" id="cidIn" ref={ref} data-cid="" required placeholder={m.ph} autoComplete="off" clearable={false} size="lg" />
+          : <SearchField key={by} id="cidIn" ref={ref} required placeholder={m.ph} clearable={false} size="lg"
+              type={by === 'email' ? 'email' : 'tel'} inputMode={by === 'email' ? 'email' : 'tel'} autoComplete={by === 'email' ? 'email' : 'tel'} />}
         <Msg err={err} />
         <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Check my account</Button>
-        <p className="muted small center">Forgot your CID? <a target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, I forgot my CID.`)}>Ask us on WhatsApp</a> · New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Register</a></p>
+        <p className="muted small center">Forgot your CID? <a target="_blank" rel="noopener" href={MESSENGER}>Ask us on Messenger</a> · New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Register</a></p>
       </form>
     </Modal>);
 }

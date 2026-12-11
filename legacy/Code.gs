@@ -376,11 +376,38 @@ function needsAddress_(productName) {
  * Existing customer: CID → whole profile + purchase history by month.
  * Money amounts are NOT sent unless CONFIG.SHOW_AMOUNTS_TO_CUSTOMER is true.
  */
-function lookupCustomer(cidInput) {
-  const cid = normCid_(cidInput);
+/** My Orders: find the customer by CID, phone number or email. `by` is 'cid' | 'phone' | 'email' (blank = detect). */
+function findCustomerForLookup_(input, by) {
+  const raw = clean_(input);
+  if (!raw || /^CID-?$/i.test(raw)) throw new Error('Please enter your CID, phone number or email.');
+  if (!by) by = raw.indexOf('@') >= 0 ? 'email' : (!/^cid/i.test(raw) && raw.replace(/\D/g, '').length >= 10 ? 'phone' : 'cid');
+  const rows = readRows_(SHEETS.CUSTOMERS);
+  const help = ' Check it or message us on Messenger.';
+  if (by === 'email') {
+    const e = raw.toLowerCase();
+    if (!EMAIL_RX_.test(e)) throw new Error('Enter a valid email address.');
+    const hit = rows.filter(function (r) { return String(r.email || '').toLowerCase() === e ||
+      String(r.emails || '').toLowerCase().split(/[\s,;]+/).indexOf(e) >= 0; })[0];
+    if (!hit) throw new Error('No customer found with the email ' + e + '.' + help);
+    return hit;
+  }
+  if (by === 'phone') {
+    const d = normalizePhone_(raw);
+    if (!/^8801[3-9]\d{8}$/.test(d)) throw new Error('Enter a valid Bangladesh mobile number (01XXXXXXXXX).');
+    const hit = rows.filter(function (r) { return normalizePhone_(r.whatsapp) === d; })[0];
+    if (!hit) throw new Error('No customer found with the phone number 0' + d.slice(3) + '.' + help);
+    return hit;
+  }
+  const cid = normCid_(raw);
   if (!cid) throw new Error('Please enter your CID.');
   const c = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
-  if (!c) throw new Error('No customer found with ' + cid + '. Check your CID or contact us on WhatsApp.');
+  if (!c) throw new Error('No customer found with ' + cid + '.' + help);
+  return c;
+}
+
+function lookupCustomer(cidInput, by) {
+  const c = findCustomerForLookup_(cidInput, ['cid', 'phone', 'email'].indexOf(by) >= 0 ? by : '');
+  const cid = c.cid;
   const show = CONFIG.SHOW_AMOUNTS_TO_CUSTOMER;
   const today = todayStr_();
   const invoices = readRows_(SHEETS.BILLS).filter(function (b) { return b.cid === cid; }).map(adminInvoice_);
