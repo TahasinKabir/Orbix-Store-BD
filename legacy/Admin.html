@@ -98,13 +98,42 @@
     var saved = function(){ try { return localStorage.getItem('orbix_theme'); } catch (e) { return null; } };
     document.getElementById('themeBtn').onclick = function(){
       var t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      root.setAttribute('data-theme', t); try { localStorage.setItem('orbix_theme', t); } catch (e) {}
+      var apply = function(){ root.setAttribute('data-theme', t); };
+      var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (document.startViewTransition && !calm) document.startViewTransition(apply); else apply();   // smooth cross-fade between themes
+      try { localStorage.setItem('orbix_theme', t); } catch (e) {}
     };
     if (mq && mq.addEventListener) mq.addEventListener('change', function(e){ if (!saved()) root.setAttribute('data-theme', e.matches ? 'dark' : 'light'); });
   })();
 </script>
 <?!= include('Shared') ?>
 <script>
+  /* ---------------- motion (Apple-style, transform / opacity only) ----------------
+   * Pop-ups and toasts fade out instead of vanishing. A closing pop-up is renamed to .modal-out first,
+   * so code that looks for the open '.modal' never finds the one that is leaving. */
+  (function(){
+    const calm = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const orig = Element.prototype.remove;
+    Element.prototype.remove = function(){
+      const cl = this.classList;
+      if (!cl || calm() || this._leaving || !this.isConnected || !(cl.contains('modal') || cl.contains('toast'))) return orig.call(this);
+      this._leaving = true;
+      if (cl.contains('modal')) cl.replace('modal', 'modal-out'); else cl.add('toast-out');
+      setTimeout(() => orig.call(this), 200);
+    };
+  })();
+  /* sliding pill behind the active tab */
+  function tabInd(instant){
+    const bar = $('.tabs'), on = $('.tab.on'); if (!bar || !on || !bar.offsetParent) return;
+    let ind = $('.tab-ind', bar); if (!ind) { ind = document.createElement('span'); ind.className = 'tab-ind'; bar.prepend(ind); instant = true; }
+    if (instant) ind.classList.add('no-anim');
+    ind.style.width = on.offsetWidth + 'px'; ind.style.height = on.offsetHeight + 'px';
+    ind.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+    if (instant) { void ind.offsetWidth; ind.classList.toggle('no-anim', false); }
+    bar.classList.add('has-ind');
+  }
+  window.addEventListener('resize', () => tabInd(true));
+  if (document.fonts) document.fonts.ready.then(() => tabInd(true));
   /* ---------------- session ---------------- */
   let TOKEN = '', ADMIN = '', D = null, TAB = 'overview';
   const store = { get(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } },
@@ -118,6 +147,7 @@
     $('#login').classList.toggle('hidden', on); $('#app').classList.toggle('hidden', !on);
     $('#topActions').classList.toggle('hidden', !on);
     if (on) setAvatar(store.get('orbix_n') || ADMIN, store.get('orbix_r'), store.get('orbix_av'));
+    if (on) requestAnimationFrame(() => tabInd(true));
   }
   function logout(){ nfReset(); if (TOKEN) run('adminLogout', TOKEN).catch(()=>{}); TOKEN = ''; ADMIN = ''; TEAM = null; store.set('orbix_t', null); store.set('orbix_a', null); showApp(false); }
 
@@ -307,7 +337,8 @@
     TAB = tab;
     $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     $$('#app > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
-    window.scrollTo(0, 0);
+    tabInd();
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   async function load(){
@@ -318,6 +349,7 @@
     $('#foot').innerHTML = footerLine();
     const nNew = D.requests.filter(r => r.status === 'Processing').length;
     $('#reqCount').innerHTML = nNew ? `<span class="badge b-Unpaid">${nNew}</span>` : '';
+    tabInd(true);
     renderOverview(); renderRequests(); renderCustomers(); renderNewInvoice(); renderInvoices(); renderSubs(); renderMails(); renderProducts(); renderReports(); renderSettings();
   }
   const allServices = extra => [...new Set([...(D ? D.products.map(p => p.name) : []), ...CFG.services, ...(extra ? [extra] : [])])];
