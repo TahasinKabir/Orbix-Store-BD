@@ -480,7 +480,7 @@
     const m = modal(`<div class="row" style="gap:12px;margin-bottom:12px">${brandIcon(p)}<div><h3 style="margin:0">${esc(p.name)}</h3>
         <div class="muted"><span class="ptype ${planType(plan)}">${esc(planType(plan))}</span> ${esc(durText(plan.months))} · <b style="color:var(--text)">${money(total)}</b></div></div></div>
       <form id="reqForm">
-        <div class="field"><label>Your CID *</label><input name="cid" required placeholder="CID-2601J" value="${esc(myCid)}" style="text-transform:uppercase" autocomplete="off">
+        <div class="field"><label>Your CID *</label><input name="cid" data-cid required placeholder="CID-2601J" value="${esc(myCid)}" style="text-transform:uppercase" autocomplete="off">
           <div class="muted" style="font-size:12px;margin-top:4px">New here? <a href="#" id="toReg">Register to get your CID</a> (this product will be pre-selected).</div></div>
         <div class="field"><label>How will you pay?</label><select name="method">${methodOptions(ACC?.customer?.paymentMethod || CFG.methods[0]?.name)}</select></div>
         <div id="reqWarn"></div>
@@ -579,7 +579,7 @@
       <h3 style="margin:0 0 4px">Welcome back</h3>
       <p class="muted" style="margin:0 0 14px">Enter the Customer ID (CID) you received, e.g. <span class="mono">CID-2601J</span>, to see your subscriptions, expiry dates and invoices.</p>
       <form id="cidForm"><div class="field"><label>Customer ID (CID)</label>
-        <input id="cidInput" required placeholder="CID-2601J" autocomplete="off" style="text-transform:uppercase;font-size:16px;letter-spacing:1px"></div>
+        <input id="cidInput" data-cid required placeholder="CID-2601J" autocomplete="off" style="text-transform:uppercase;font-size:16px;letter-spacing:1px"></div>
         <button class="btn block lg" type="submit">Check my account</button><div id="cidMsg"></div></form>
       <p class="muted" style="font-size:12.5px;margin:14px 0 0;text-align:center">Forgot your CID? <a target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I forgot my CID.`)}">Ask us on WhatsApp</a> · New here? <a href="#" id="cidToReg">Register</a></p>`);
     $('.card', m).classList.add('narrow');

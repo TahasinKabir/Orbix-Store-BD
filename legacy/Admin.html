@@ -344,7 +344,7 @@
     const m = modal(`<h3>New product request</h3>
       <div class="muted" style="margin:-8px 0 12px">Make a ticket for a customer (phone call, WhatsApp, walk-in).</div>
       <form id="rqForm" novalidate>
-        <div class="field"><label>Customer (CID) *</label><input name="cid" list="rqCids" required value="${esc(cid || '')}" placeholder="CID-2601J" autocomplete="off">
+        <div class="field"><label>Customer (CID) *</label><input name="cid" data-cid list="rqCids" required value="${esc(cid || '')}" placeholder="CID-2601J" autocomplete="off">
           <datalist id="rqCids">${D.customers.map(c => `<option value="${esc(c.cid)}">${esc(c.name)}</option>`).join('')}</datalist>
           <div class="muted" id="rqWho" style="font-size:12px;margin-top:4px"></div></div>
         <div class="grid g2">
@@ -419,7 +419,7 @@
           <b style="color:${q.net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(q.net)}</b></div>
         <div class="sumrow total"><span>Customer pays</span><span>${money(q.pays)}</span></div>`;
     };
-    const who = () => { const c = D.customers.find(x => x.cid.toLowerCase() === $('[name=cid]', m).value.trim().toLowerCase()); $('#rqWho', m).innerHTML = c ? '✅ ' + esc(c.name) : ''; };
+    const who = () => { const c = findCust(cidVal($('[name=cid]', m))); $('#rqWho', m).innerHTML = c ? '✅ ' + esc(c.name) : ''; };
     $('[name=cid]', m).oninput = who; who();
     $('#rqProd', m).onchange = fillPlans; $('#rqPlan', m).onchange = autoFill;
     $('#rqSell', m).oninput = sum; $('#rqCost', m).oninput = sum;
@@ -429,7 +429,7 @@
     $('#rqForm', m).onsubmit = async e => {
       e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
       const q = quote();
-      if (!f.cid.trim()) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter the customer CID.</div>';
+      if (!cidKey(f.cid)) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter the customer CID.</div>';
       if (q.sell <= 0) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter a selling price.</div>';
       f.months = months; f.method = method; f.price = q.sell; f.cost = $('#rqCost', m).value === '' ? '' : q.cost;
       if (f.productId === '__other') f.plan = f.customPlan;
@@ -816,7 +816,7 @@
         <div class="card">
           <h3>New invoice ${INV.renewOf.length ? '<span class="badge b-Renewed">Renewal</span>' : ''}${INV.requestId ? ' <span class="badge b-New">From ' + esc(INV.requestId) + '</span>' : ''}</h3>
           <div class="field"><label>Customer (CID) *</label>
-            <input id="iCid" list="cidList" placeholder="CID-2601J" value="${esc(INV.cid)}" autocomplete="off">
+            <input id="iCid" data-cid list="cidList" placeholder="CID-2601J" value="${esc(INV.cid)}" autocomplete="off">
             <datalist id="cidList">${D.customers.map(c => `<option value="${esc(c.cid)}">${esc(c.name)}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''}</option>`).join('')}</datalist>
             <div id="iCust" class="muted" style="margin-top:6px"></div></div>
           <div id="items"></div>
@@ -877,7 +877,7 @@
     return k && (D.customers.find(x => cidKey(x.cid) === k) || D.customers.find(x => cidKey(x.cid).slice(0, -1) === k));
   }
   function showCust(){
-    const id = INV.cid.trim().toUpperCase(), c = findCust(id);
+    const id = cidKey(INV.cid) ? INV.cid.trim().toUpperCase() : '', c = findCust(id);
     $('#iCust').innerHTML = c ? `✅ <b>${esc(c.name)}</b>${c.type === 'Company' ? ' 🏢' : ''}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''} · ${esc(c.email)}${c.due > 0 ? ` · <span style="color:var(--neg)">previous due ${money(c.due)}</span>` : ''}` : (id ? '⚠️ Customer not found' : '');
     const emails = c && c.type === 'Company' ? String(c.emails || '').split(',').map(x => x.trim()).filter(Boolean) : [];
     $('#bulkWrap').innerHTML = emails.length > 1 ? `<button class="btn sm" id="bulkBtn">🏢 Bulk: one item per company email (${emails.length})</button>` : '';

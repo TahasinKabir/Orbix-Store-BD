@@ -80,6 +80,47 @@
     return `${esc(CFG.brand)} by <a class="owner" target="_blank" rel="noopener" href="${esc(CFG.ownerFacebook || '#')}">${esc(CFG.owner || '')}</a>`;
   }
   const cidKey = c => String(c || '').toUpperCase().replace(/^\s*CID/, '').replace(/[^A-Z0-9]/g, '');
+
+  /* ---- CID inputs: "CID-" is written in automatically ----
+     Add data-cid to any <input> that takes a CID. The field always starts with CID-, the person types only
+     the rest (e.g. 121J), and a pasted full CID ("CID-121J", "cid 121j") is not doubled. The input's .value
+     stays the full CID, so existing code, FormData and <datalist> keep working. cidVal(el) gives '' when
+     only the prefix is there. Works for inputs added later (modals, re-rendered tabs) too. */
+  const CID_PREFIX = 'CID-';
+  function cidFix(v){
+    let s = String(v || '').toUpperCase().replace(/\s+/g, '');
+    s = s.replace(/^(CID-?)+/, '');
+    if (s && !/^\d/.test(s)) s = s.replace(/^C?I?D?-?/, '');   // prefix partly deleted, e.g. "CI121J"
+    return CID_PREFIX + s.replace(/^-+/, '');
+  }
+  const cidVal = el => { const v = cidFix(el && el.value); return v === CID_PREFIX ? '' : v; };
+  const isCidInput = el => el && el.tagName === 'INPUT' && el.hasAttribute('data-cid');
+  function cidValidity(el){ if (el.setCustomValidity) el.setCustomValidity(el.required && el.value === CID_PREFIX ? 'Type your CID after CID- (e.g. 2601J).' : ''); }
+  function cidCaret(el){ try { if (el.selectionStart < CID_PREFIX.length) el.setSelectionRange(CID_PREFIX.length, Math.max(CID_PREFIX.length, el.selectionEnd)); } catch (e) {} }
+  function cidPrep(el){
+    if (!isCidInput(el)) return;
+    if (!el.dataset.cidReady) { el.dataset.cidReady = '1'; el.setAttribute('autocapitalize', 'characters'); el.spellcheck = false; el.style.textTransform = 'uppercase'; }
+    const f = cidFix(el.value); if (el.value !== f) el.value = f;
+    cidValidity(el);
+  }
+  // Capture phase, so the value is already fixed when the page's own oninput handlers read it.
+  document.addEventListener('input', e => {
+    const el = e.target; if (!isCidInput(el)) return;
+    const old = el.value, fromEnd = old.length - (el.selectionEnd ?? old.length), f = cidFix(old);
+    if (old !== f) { el.value = f; try { const p = Math.max(CID_PREFIX.length, f.length - fromEnd); el.setSelectionRange(p, p); } catch (x) {} }
+    cidValidity(el);
+  }, true);
+  document.addEventListener('keydown', e => {
+    const el = e.target; if (!isCidInput(el)) return;
+    const a = el.selectionStart, b = el.selectionEnd, n = CID_PREFIX.length;
+    if ((e.key === 'Backspace' && a === b && a <= n) || (e.key === 'Delete' && a === b && a < n) || ((e.key === 'Backspace' || e.key === 'Delete') && b <= n)) e.preventDefault();
+    if (e.key === 'Home' || (e.key === 'ArrowLeft' && a === b && a <= n)) { e.preventDefault(); el.setSelectionRange(n, e.shiftKey ? b : n); }
+  }, true);
+  document.addEventListener('focusin', e => { const el = e.target; if (!isCidInput(el)) return; cidPrep(el); setTimeout(() => { if (el.selectionStart === 0 && el.selectionEnd === 0) el.setSelectionRange(el.value.length, el.value.length); else cidCaret(el); }); }, true);
+  ['click', 'select', 'mouseup'].forEach(t => document.addEventListener(t, e => { if (isCidInput(e.target)) cidCaret(e.target); }, true));
+  function cidScan(root){ (root.querySelectorAll ? [...root.querySelectorAll('input[data-cid]')] : []).concat(isCidInput(root) ? [root] : []).forEach(cidPrep); }
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && cidScan(n)))).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => cidScan(document));
   function errMsg(e){ return (e && e.message ? e.message : String(e)).replace(/^Error:\s*/,''); }
   function toast(t){ const el=document.createElement('div'); el.className='toast'; el.textContent=t; document.body.appendChild(el); setTimeout(()=>el.remove(),2600); }
   async function busy(btn, fn){ if (!btn) return fn(); const t=btn.innerHTML; btn.disabled=true; btn.innerHTML='Please wait…'; try{ return await fn(); } finally{ btn.disabled=false; btn.innerHTML=t; } }
