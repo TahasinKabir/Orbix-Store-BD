@@ -341,6 +341,7 @@ function ensureSheet_(ss, def) {
 /** New customer registration (with the product they want) → returns new CID */
 function registerCustomer(form) {
   form = form || {};
+  if (!form.productId) return registerAccount_(form);   // store sign-up: account + CID only, ordering is separate
   const prod = form.productId ? findBy_(SHEETS.PRODUCTS, 'productId', String(form.productId)) : null;
   const p = prod ? productView_(prod) : null;
   if (!p) throw new Error('Select an available product.');
@@ -365,6 +366,23 @@ function registerCustomer(form) {
   const req = createRequest_(c, p, plan, data.paymentMethod, 'New registration', { isNew: true });
   res.requestId = req.requestId; res.product = p.name; res.plan = plan.name;
   try { sendWelcome_(res.cid, data); } catch (e) {}
+  return res;
+}
+
+/** Sign-up without an order: saves the customer and returns the new CID. No product request is made. */
+function registerAccount_(form) {
+  const data = validateCustomer_(form, {});
+  if (!form.agreePolicy) throw new Error('Please read and accept the Policy & Rules.');
+  const res = withLock_(function () {
+    const rows = readRows_(SHEETS.CUSTOMERS);
+    if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
+    const cid = nextCid_(rows);
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, product: '', registeredAt: new Date(),
+      status: 'Active', notes: 'Accepted Policy & Rules on ' + todayStr_() }, data));
+    log_('customer', 'REGISTER', cid + ' ' + data.name);
+    return { existing: false, cid: cid, name: data.name };
+  });
+  if (!res.existing) { try { sendWelcome_(res.cid, data); } catch (e) {} }
   return res;
 }
 
@@ -1547,19 +1565,33 @@ function getCatalog() {
 /** Public: customer requests a product plan. r = { cid, productId, plan, method, note } */
 function requestProduct(r) {
   r = r || {};
-  const cid = normCid_(r.cid);
-  const c = cid && findBy_(SHEETS.CUSTOMERS, 'cid', cid);
-  if (!c) throw new Error('Enter a valid CID. New here? Register first to get your CID.');
+  // The customer orders with their CID or the phone number they registered with.
+  const who = clean_(r.phone || r.cid);
+  if (!who) throw new Error('Enter your CID or phone number. New here? Create your account first to get your CID.');
+  let c;
+  try { c = findCustomerForLookup_(who, r.phone ? 'phone' : 'cid'); }
+  catch (e) { throw new Error(String(e.message).replace(' Check it or message us on Messenger.', ' Check it, or create your account first.')); }
+  const cid = c.cid;
   const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Product not found.'));
   const plan = pickPlan_(p, r.plan, r.months);
+  if (!plan) throw new Error('Select a plan.');
+  // ChatGPT / Claude invoices need a billing address: ask for it with the first such order.
+  if (needsAddress_(p.name) && (!c.address || c.address === cfg_().ADDRESS_NOT_NEEDED || String(c.address).length < 5)) {
+    const a = clean_(r.address), city = clean_(r.city), pc = clean_(r.postalCode);
+    if (a.length < 5) throw new Error('Billing address is required for ' + p.name + '.');
+    if (!city) throw new Error('City is required.');
+    if (!/^\d{4}$/.test(pc)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
+    updateRow_(SHEETS.CUSTOMERS, cid, { address: a, city: city, postalCode: pc });
+    c = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
+  }
   const method = cfg_().PAYMENT_METHODS.filter(function (m) { return m.name === r.method; })[0];
   const cache = CacheService.getScriptCache();
   const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
-  if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on WhatsApp.');
+  if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on Messenger.');
   cache.put(rl, String(n + 1), 600);
   const res = createRequest_(c, p, plan, method ? method.name : '', r.note);
   // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
-  return { requestId: res.requestId, product: res.product, plan: res.plan, price: res.price, months: res.months };
+  return { requestId: res.requestId, product: res.product, plan: res.plan, price: res.price, months: res.months, cid: cid };
 }
 
 /* ============================== REVIEWS ==============================

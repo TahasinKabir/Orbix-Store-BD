@@ -163,7 +163,9 @@ function App() {
       <About />
     </main>}
     {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => setCidOpen(true)}
-      onDone={r => setMyCid(r.cid)} onOpenAccount={cid => loadAccount(cid).catch(e => toast(errMsg(e)))} />}
+      onDone={r => setMyCid(r.cid)} onBrowse={toProducts}
+      onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan) || p.plans[0]);
+        if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && acc && <Account acc={acc} onBack={navLink('')} onShop={navLink('#products')}
       onReview={() => setReviewOpen(true)}
       onSwitch={() => { setAcc(null); setMyCid(''); goHome(''); setCidOpen(true); }} />}
@@ -475,10 +477,16 @@ function CidModal({ open, onOpenChange, onLookup, onRegister }) {
     </Modal>);
 }
 
+const ORDER_BY = { cid: LOOKUP_BY.cid, phone: LOOKUP_BY.phone };
 function OrderModal({ order, cid, acc, onClose, onRegister }) {
   const { p, plan } = order;
   const total = Number(plan.price) || 0;
   const ref = useRef(null);
+  const [by, setBy] = useState('cid');
+  const who = ORDER_BY[by];
+  const me = acc && acc.customer;
+  const hasAddr = me && me.address && me.address !== 'No need' && String(me.address).length >= 5;
+  const needAddr = (CFG.addressProducts || []).some(k => String(p.name || '').toLowerCase().includes(String(k).toLowerCase())) && !hasAddr;
   const [method, setMethod] = useState((acc && acc.customer.paymentMethod) || (CFG.methods[0] && CFG.methods[0].name) || '');
   const [note, setNote] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
@@ -486,30 +494,44 @@ function OrderModal({ order, cid, acc, onClose, onRegister }) {
   const mm = methodOf(method), fee = methodCharge(mm, total);
   const submit = async e => {
     e.preventDefault();
-    const c = cidVal(ref.current);
-    if (!c) { setErr('Type your CID after CID- (for example 2601J).'); return; }
+    const c = by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
+    if (!c) { setErr(who.empty); return; }
+    const f = Object.fromEntries(new FormData(e.target));
     setErr(''); setBusy(true);
     try {
-      const r = await run('requestProduct', { cid: c, productId: p.productId, plan: plan.name, months: plan.months, method, note });
-      setDone({ ...r, cid: c });
+      const r = await run('requestProduct', { [by === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, method, note,
+        address: f.address || '', city: f.city || '', postalCode: f.postalCode || '' });
+      setDone({ ...r, cid: r.cid || c });
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (
     <Modal open onOpenChange={o => { if (!o) onClose(); }} title={done ? 'Request sent' : 'Order'} size="lg">
       {done ? <div className="mform center">
         <div className="okmark"><Ico d={['m6 12.5 4 4 8-9']} size={28} sw={2} /></div>
-        <p>Your request <b className="mono">{done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you on WhatsApp shortly.</p>
+        <p>Your request <b className="mono">{done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you shortly.</p>
         <div className="mrow">
           <Button size="lg" onClick={onClose}>Close</Button>
-          <a className="btn lg" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, I requested ${done.product} (${done.plan}). Request ${done.requestId}, CID ${done.cid}.`)}>Message on WhatsApp</a>
+          <a className="btn lg" target="_blank" rel="noopener" href={MESSENGER}>Message us on Messenger</a>
         </div></div>
       : <form className="mform" onSubmit={submit}>
         <div className="osum"><StoreIcon p={p} /><div><b>{p.name}</b>
           <div className="muted"><span className={'ptype ' + planType(plan)}>{planType(plan)}</span> {durText(plan.months)}</div></div>
           <div className="oprice">{money(total)}</div></div>
-        <label className="flabel" htmlFor="ordCid">Your CID</label>
-        <Input id="ordCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} autoComplete="off" clearable={false} />
-        <p className="muted small">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Register to get your CID</a> (this plan will be pre-selected).</p>
+        <SegmentedControl className="lookup-by" aria-label="Order with" value={by} onValueChange={v => { setBy(v); setErr(''); }} size="md"
+          items={Object.entries(ORDER_BY).map(([value, x]) => ({ value, label: x.label }))} />
+        <label className="flabel" htmlFor="ordCid">{by === 'cid' ? 'Your CID' : 'Your phone number'}</label>
+        {by === 'cid'
+          ? <Input key="cid" id="ordCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} autoComplete="off" clearable={false} />
+          : <Input key="phone" id="ordCid" ref={ref} required placeholder="01XXXXXXXXX" type="tel" inputMode="tel" autoComplete="tel" clearable={false}
+              defaultValue={me && me.whatsapp ? '0' + String(me.whatsapp).replace(/\D/g, '').slice(-10) : ''} />}
+        <p className="muted small">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account</a> to get your CID, then come back to this plan.</p>
+        {needAddr && <>
+          <label className="flabel">Billing address <span className="muted">({p.name} needs it on the invoice)</span></label>
+          <input className="tin" name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" />
+          <div className="grid g2">
+            <input className="tin" name="city" required autoComplete="address-level2" placeholder="City, e.g. Chattogram" />
+            <input className="tin" name="postalCode" required inputMode="numeric" autoComplete="postal-code" placeholder="Postal code, e.g. 4100" />
+          </div></>}
         <label className="flabel">How will you pay?</label>
         <Select items={methodItems()} value={method} onValueChange={setMethod} aria-label="Payment method" style={{ width: '100%' }} />
         <Html as="div" html={feeWarning(method)} />
@@ -576,26 +598,18 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
 }
 
 /* ------------------------------ register ------------------------------ */
-function Register({ catalog, preset, onBack, onMyOrders, onDone, onOpenAccount }) {
-  const orderable = catalog.filter(p => p.plans.length);
-  const [productId, setProductId] = useState(preset ? preset.productId : '');
-  const [planName, setPlanName] = useState(preset ? preset.plan : '');
-  const [pm, setPm] = useState('');
+function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onContinue }) {
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyRead, setPolicyRead] = useState(false);
   const [agree, setAgree] = useState(false);
   const [err, setErr] = useState(''); const [existing, setExisting] = useState(false);
   const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
-  const p = catalog.find(x => x.productId === productId);
-  const pl = p && (p.plans.find(x => x.name === planName) || p.plans[0]);
-  useEffect(() => { if (p && !p.plans.some(x => x.name === planName) && p.plans[0]) setPlanName(p.plans[0].name); }, [p, planName]);
-  const needAddr = p && (CFG.addressProducts || []).some(k => String(p.name || '').toLowerCase().includes(String(k).toLowerCase()));
-  const num = n => (needAddr ? n + 1 : n) + '. ';
+  const pp = preset && catalog.find(x => x.productId === preset.productId);
 
   const submit = async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
-    data.productId = productId; data.plan = pl ? pl.name : ''; data.paymentMethod = pm; data.agreePolicy = agree ? '1' : '';
+    data.agreePolicy = agree ? '1' : '';
     setErr(''); setExisting(false); setBusy(true);
     try {
       const r = await run('registerCustomer', data);
@@ -603,24 +617,27 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onOpenAccount }
       setDone(r); onDone(r); window.scrollTo(0, 0);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
+  const copy = () => { navigator.clipboard && navigator.clipboard.writeText(done.cid).then(() => toast('CID copied'), () => {}); };
 
   return (
     <main className="shell page narrowpage viewfade">
       <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
-      {done ? <div className="card center">
-        <div className="muted">Welcome, {done.name}! Your Customer ID is</div>
-        <div className="cid-big">{done.cid}</div>
-        <p className="muted">Save it. You'll use only this CID next time. We've also emailed it to you.</p>
-        {done.requestId && <p>Your request <b className="mono">{done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you on WhatsApp.</p>}
+      {done ? <div className="card center regdone">
+        <div className="okmark"><Ico d={['m6 12.5 4 4 8-9']} size={28} sw={2} /></div>
+        <h2>Welcome, {done.name}!</h2>
+        <div className="muted">Your Customer ID</div>
+        <div className="cidrow"><span className="cid-big">{done.cid}</span>
+          <Button size="md" className="cidcopy" onClick={copy} aria-label="Copy CID"><Ico d={['M9 9h10v10H9z', 'M5 15V5h10']} size={16} sw={1.8} />Copy</Button></div>
+        <p className="muted">Save it. You'll use this CID (or your phone number) to order and to check My Orders. We've also emailed it to you.</p>
         <div className="mrow center">
-          <Button size="lg" onClick={() => { navigator.clipboard && navigator.clipboard.writeText(done.cid); toast('CID copied'); }}>Copy CID</Button>
-          <a className="btn line lg" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, I just registered. My CID is ${done.cid}.`)}>Message us on WhatsApp</a>
-          <Button variant="filled" size="lg" onClick={() => onOpenAccount(done.cid)}>Open my account</Button>
+          {pp ? <Button variant="filled" size="lg" onClick={() => onContinue(preset)}>Continue to order {pp.name}</Button>
+            : <Button variant="filled" size="lg" onClick={onBrowse}>Browse &amp; Order Products</Button>}
+          {pp && <Button size="lg" onClick={onBrowse}>Browse all products</Button>}
         </div>
       </div>
       : <div className="card">
         <div className="form-head"><h2>Create your account</h2>
-          <p>Fill in the fields marked <span className="req">*</span>. You get your Customer ID (CID) right after you submit.</p></div>
+          <p>Fill in the fields marked <span className="req">*</span>. You get your Customer ID (CID) right after you submit. You choose products after that.</p></div>
         <form onSubmit={submit} autoComplete="on">
           <fieldset className="fs"><legend>1. Personal information</legend>
             <div className="field"><label>Full name <span className="req">*</span></label><input name="name" required autoComplete="name" placeholder="e.g. Tahasin Kabir" /></div>
@@ -628,47 +645,17 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onOpenAccount }
               <div className="field"><label>Email address <span className="req">*</span></label><input name="email" type="email" required autoComplete="email" placeholder="e.g. you@gmail.com" /></div>
               <div className="field"><label>Phone number (WhatsApp) <span className="req">*</span></label><input name="whatsapp" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" /></div>
             </div>
+            <div className="field"><label>Messenger <span className="muted">(optional)</span></label><input name="messenger" autoComplete="off" placeholder="Facebook profile link or username" /></div>
           </fieldset>
-          <fieldset className="fs"><legend>2. Product you want</legend>
-            <div className="grid g2">
-              <div className="field"><label>Product <span className="req">*</span></label>
-                <select required value={productId} onChange={e => setProductId(e.target.value)}>
-                  <option value="">{orderable.length ? '— Select a product —' : 'Loading available products…'}</option>
-                  {orderable.map(x => <option key={x.productId} value={x.productId}>{x.name}{x.category ? ' · ' + x.category : ''}</option>)}
-                </select></div>
-              <div className="field"><label>Plan <span className="req">*</span></label>
-                <select required value={pl ? pl.name : ''} onChange={e => setPlanName(e.target.value)} disabled={!p}>
-                  {p ? p.plans.map(x => <option key={x.name} value={x.name}>{planType(x)} · {durText(x.months)} — {money(x.price)}</option>)
-                    : <option value="">— Select a product first —</option>}
-                </select></div>
-            </div>
-            {pl && <div className="muted small">Price: <b>{money(pl.price)}</b> · {planType(pl)} · {durText(pl.months)}{p.url && <> · <a href={p.url} target="_blank" rel="noopener">Website ↗</a></>}</div>}
-          </fieldset>
-          {needAddr && <fieldset className="fs"><legend>3. Billing address <span className="muted">(ChatGPT / Claude only)</span></legend>
-            <div className="warn info"><div>{CFG.addressWarning || ''}</div></div>
-            <div className="field"><label>Address <span className="req">*</span></label><input name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
-            <div className="grid g2">
-              <div className="field"><label>City <span className="req">*</span></label><input name="city" required autoComplete="address-level2" placeholder="e.g. Chattogram" /></div>
-              <div className="field"><label>Postal code <span className="req">*</span></label><input name="postalCode" required autoComplete="postal-code" inputMode="numeric" placeholder="e.g. 4100" /></div>
-            </div>
-          </fieldset>}
-          <fieldset className="fs"><legend>{num(3)}Payment method</legend>
-            <div className="field"><label>Preferred payment method <span className="req">*</span></label>
-              <select required value={pm} onChange={e => setPm(e.target.value)}>
-                <option value="">— Select —</option>
-                {(CFG.methods || []).map(m => <option key={m.name} value={m.name}>{m.label || m.name}</option>)}
-              </select></div>
-            <Html as="div" html={feeWarning(pm)} />
-          </fieldset>
-          <fieldset className="fs"><legend>{num(4)}Policy &amp; Rules</legend>
+          <fieldset className="fs"><legend>2. Policy &amp; Rules</legend>
             <Button type="button" size="md" onClick={() => { setPolicyOpen(true); setPolicyRead(true); }}>Read Policy &amp; Rules</Button>
             <label className="check"><input type="checkbox" required disabled={!policyRead} checked={agree} onChange={e => setAgree(e.target.checked)} />
               <span>I have read and agree to the Orbix Policy &amp; Rules. {!policyRead && <span className="muted">(open it first)</span>}</span></label>
+            <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
           </fieldset>
-          <label className="check"><input type="checkbox" required /> I confirm that the information above is correct.</label>
           <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit &amp; get my CID</Button>
           <Msg err={err} />
-          {existing && <div className="msg err">This WhatsApp number is already registered. Use <a href="#" onClick={e => { e.preventDefault(); onMyOrders(); }}>My Orders</a> with your CID, or message us on WhatsApp if you forgot it.</div>}
+          {existing && <div className="msg err">This phone number is already registered. Use <a href="#" onClick={e => { e.preventDefault(); onMyOrders(); }}>My Orders</a> with your phone number or CID, or <a target="_blank" rel="noopener" href={MESSENGER}>message us on Messenger</a>.</div>}
         </form>
       </div>}
       <Modal open={policyOpen} onOpenChange={setPolicyOpen} title="Orbix Policy & Rules" size="lg"

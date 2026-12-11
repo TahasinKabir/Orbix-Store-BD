@@ -60,7 +60,13 @@
     html[data-theme="light"]{--lg-surface:#FAFAFC} html[data-theme="dark"]{--lg-surface:#1C1C1E}
     .lg-sheet-panel.lg-glass,.lg-modal-card,.lg-dialog-card{background-color:var(--card)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
     .mform .lg-input,.dsheet .lg-input{max-width:none}
-    .mform .lookup-by{width:100%;margin:4px 0 14px}
+    .mform .lookup-by{margin:4px 0 14px;align-self:flex-start}
+  .regdone h2{margin:6px 0 14px}
+  .regdone .cidrow{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:4px 0 10px}
+  .regdone .cidrow .cid-big{margin:0}
+  .regdone .cidcopy{display:inline-flex;align-items:center;gap:6px}
+  .mform .tin{width:100%;box-sizing:border-box;margin:0 0 10px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:16px}
+  .mform .grid.g2{gap:10px}
     /* 120fps: no live blur anywhere. Glass controls sit on solid backgrounds, so blurring them looked the same and cost a
        repaint every frame; the floating nav gets a near-solid fill instead of a backdrop blur. */
     .lg-glass,.lg-glass *,.lg-tab-bar-glass{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
