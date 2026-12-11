@@ -8,6 +8,7 @@
 /* global CUST_AV_IDS, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { HI, HI_STAR } from './heroicons.js';
 import { Button, Glass, Input, Modal, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
 
 /* ------------------------------ helpers ------------------------------ */
@@ -38,21 +39,10 @@ const Ico = ({ d, size = 24, sw = 1.5 }) => (
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {d.map((x, i) => typeof x === 'string' ? <path key={i} d={x} /> : x)}
   </svg>);
-const I = {
-  shield: ['M12 3 4.5 6v5.5c0 4.3 3.2 8.2 7.5 9.5 4.3-1.3 7.5-5.2 7.5-9.5V6L12 3z', 'm9 12 2 2 4-4'],
-  invoice: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5M9 13h6M9 17h4'],
-  tag: ['M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z', <circle key="c" cx="7.5" cy="7.5" r="1.5" />],
-  chat: ['M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z'],
-  userPlus: [<circle key="c" cx="9" cy="8" r="4" />, 'M2.5 21c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5', 'M19 8v6M16 11h6'],
-  card: [<rect key="r" x="3" y="5" width="18" height="14" rx="2.5" />, <circle key="c" cx="9" cy="11" r="2" />, 'M5.8 16c.6-1.5 1.8-2.3 3.2-2.3s2.6.8 3.2 2.3M15 10h3M15 13h3'],
-  lock: [<rect key="r" x="5" y="11" width="14" height="10" rx="2" />, 'M8 11V8a4 4 0 0 1 8 0v3'],
-  arrow: ['m9 6 6 6-6 6'],
-  back: ['m15 6-6 6 6 6'],
-  pin: ['M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z', <circle key="c" cx="12" cy="9.5" r="2.5" />],
-};
+const I = HI;
 const Star = ({ on, size = 16 }) => (
   <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" className={on ? 'star on' : 'star'}>
-    <path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z" fill="currentColor" />
+    {HI_STAR.map((d, i) => <path key={i} d={d} fill="currentColor" fillRule="evenodd" clipRule="evenodd" />)}
   </svg>);
 const Stars = ({ n, size }) => <span className="stars" aria-label={`${n} of 5 stars`}>{[1, 2, 3, 4, 5].map(i => <Star key={i} on={i <= n} size={size} />)}</span>;
 
@@ -211,8 +201,8 @@ function useTheme() {
   const toggle = () => { const t = theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem(THEME_KEY, t); } catch (x) {} apply(t); };
   return [theme, toggle];
 }
-const SUN = [<circle key="c" cx="12" cy="12" r="4" />, 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'];
-const MOON = ['M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z'];
+const SUN = HI.sun;
+const MOON = HI.moon;
 
 /* ------------------------------ nav (floating Liquid Glass) ------------------------------ */
 const Nav = memo(function Nav({ onLink, onMyOrders, onRegister }) {
@@ -229,7 +219,7 @@ const Nav = memo(function Nav({ onLink, onMyOrders, onRegister }) {
         </nav>
         <div className="nav-cta">
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}><Ico d={theme === 'dark' ? SUN : MOON} size={19} sw={1.6} /></button>
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}><Ico d={theme === 'dark' ? SUN : MOON} size={20} /></button>
           <Button size="md" className="nav-orders" onClick={onMyOrders}>My Orders</Button>
           <Button variant="filled" size="md" onClick={onRegister}>New User</Button>
         </div>
@@ -247,7 +237,7 @@ const Hero = memo(function Hero({ catalog, onBrowse, onMyOrders, onRegister }) {
     <section className="hero shell" id="top">
       <span className="badge-line fade d1"><Ico d={I.shield} size={15} />100% Official AI &amp; OTT Subscriptions</span>
       <h1 className="fade d2">Official AI &amp; OTT subscriptions, delivered in minutes.</h1>
-      <p className="sub fade d3">ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more, in Taka, with EBL or bKash.</p>
+      <p className="sub fade d3">ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more, in Taka, with bank transfer or bKash.</p>
       <div className="actions fade d4">
         <Button variant="filled" size="lg" onClick={onBrowse}>Browse Plans</Button>
         <Button size="lg" onClick={onMyOrders}>Existing Customer Login</Button>
@@ -277,7 +267,7 @@ function SelectBox({ children, className = '', ...rest }) {
   </div>);
 }
 function Chev() {
-  return <svg className="selchev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>;
+  return <svg className="selchev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{HI.chevDown.map((d, i) => <path key={i} d={d} />)}</svg>;
 }
 
 /* ------------------------------ products ------------------------------ */
@@ -394,7 +384,7 @@ const Reviews = memo(function Reviews({ data, onWrite }) {
 const Why = memo(function Why() {
   const cards = [
     [I.shield, 'Genuine accounts', '100% official subscriptions for the AI tools and streaming services you rely on. No cracked or shared-risk logins.'],
-    [I.invoice, 'Instant EBL & bKash invoicing', 'Pay by EBL bank transfer with no extra charge, or bKash. Every order gets an automated invoice.'],
+    [I.invoice, 'Instant bank & bKash invoicing', 'Pay by bank transfer with no extra charge, or bKash. Every order gets an automated invoice.'],
     [I.tag, 'Transparent pricing', 'The price you see in BDT is the price you pay. Any bKash charge is shown before you order.'],
     [I.chat, 'Direct human support', 'Talk to the founder on WhatsApp or Messenger, before you buy and at every renewal.'],
   ];
@@ -434,6 +424,19 @@ const About = memo(function About() {
     </section>);
 });
 
+/* Payment marks for the footer. Bank: Heroicons building-library (MIT).
+ * bKash: bird from Arcticons by Donnnno (CC BY-SA 4.0, github.com/Arcticons-Team/Arcticons) on bKash pink. */
+const PAY_MARKS = {
+  bank: { bg: '#00539b', vb: '0 0 24 24', sw: 1.6, d: ["M12 21v-8.25M15.75 21v-8.25M8.25 21v-8.25M3 9l9-6 9 6m-1.5 12V10.332A48.36 48.36 0 0 0 12 9.75c-2.551 0-5.056.2-7.5.582V21M3 21h18M12 6.75h.008v.008H12V6.75Z"] },
+  bkash: { bg: '#e2136e', vb: '0 0 48 48', sw: 2.6, d: ["M22.981 8.632s-4.163 14.704-3.809 14.704s16.476 2.923 16.476 2.923Z", "M22.981 8.632L6.329 6.152l12.843 17.184l2.215 10.186l14.261-7.263l3.72-8.814l-8.975 1.501m7.536 1.909H43l-3.632-3.41", "m21.387 33.522l.354 1.905l-8.016 6.421l5.447-18.512m16.476 2.923l-.531 2.879l-12.269 3.64M8.455 8.997H5L16.044 19.15"] },
+};
+function PayMark({ kind }) {
+  const m = PAY_MARKS[kind];
+  return (<span className="pmark" style={{ background: m.bg }} aria-hidden="true">
+    <svg viewBox={m.vb} fill="none" stroke="#fff" strokeWidth={m.sw} strokeLinecap="round" strokeLinejoin="round">{m.d.map((d, i) => <path key={i} d={d} />)}</svg>
+  </span>);
+}
+
 /* ------------------------------ footer ------------------------------ */
 const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
   const pd = fn => e => { e.preventDefault(); fn(); };
@@ -464,8 +467,8 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
             <a href="#" onClick={pd(onMyOrders)}>My Orders</a>
             <a href="#" onClick={pd(onRegister)}>Create account</a></div>
           <div className="fcol"><h4>We accept</h4>
-            <span className="fpay"><i style={{ background: '#00539b' }} />Eastern Bank (EBL)</span>
-            <span className="fpay"><i style={{ background: '#e2136e' }} />bKash</span>
+            <span className="fpay"><PayMark kind="bank" />Bank</span>
+            <span className="fpay"><PayMark kind="bkash" />bKash</span>
             <span className="fnote">QR code on every invoice</span></div>
         </div>
         <div className="fbot">
@@ -478,7 +481,7 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
 
 /* ------------------------------ modals ------------------------------ */
 const Msg = ({ err, ok }) => err ? <div className="msg err">{err}</div> : ok ? <div className="msg ok">{ok}</div> : null;
-const methodItems = () => (CFG.methods || []).map(m => ({ value: m.name, label: m.label || m.name }));
+const methodItems = () => (CFG.methods || []).map(m => ({ value: m.name, label: m.type === 'Bank' ? 'Bank' : (m.label || m.name) }));
 
 const MESSENGER = 'https://m.me/tahasinkabir86';
 const LOOKUP_BY = {
@@ -548,7 +551,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister }) {
   return (
     <Modal open onOpenChange={o => { if (!o) onClose(); }} title={done ? 'Request sent' : 'Order'} size="lg">
       {done ? <div className="mform center">
-        <div className="okmark"><Ico d={['m6 12.5 4 4 8-9']} size={28} sw={2} /></div>
+        <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
         <p>Your request <b className="mono">{done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you shortly.</p>
         <div className="mrow">
           <Button size="lg" onClick={onClose}>Close</Button>
@@ -610,7 +613,7 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={done ? 'Thank you' : 'Share your experience'} size="lg">
       {done ? <div className="mform center">
-        <div className="okmark"><Ico d={['m6 12.5 4 4 8-9']} size={28} sw={2} /></div>
+        <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
         <p>{done.updated ? 'Your review is updated.' : 'Your review is received.'} It will show on the store after a quick check by our team.</p>
         <div className="mrow"><Button variant="filled" size="lg" onClick={() => onOpenChange(false)}>Done</Button></div>
       </div>
@@ -681,7 +684,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
         <h2>Welcome, {done.name}!</h2>
         <div className="muted">Your Customer ID</div>
         <div className="cidrow"><span className="cid-big">{done.cid}</span>
-          <Button size="md" className="cidcopy" onClick={copy} aria-label="Copy CID"><Ico d={['M9 9h10v10H9z', 'M5 15V5h10']} size={16} sw={1.8} />Copy</Button></div>
+          <Button size="md" className="cidcopy" onClick={copy} aria-label="Copy CID"><Ico d={I.copy} size={16} />Copy</Button></div>
         <p className="muted">Save it. You'll use this CID (or your phone number) to order and to check My Orders. We've also emailed it to you.</p>
         <div className="mrow center">
           {pp ? <Button variant="filled" size="lg" onClick={() => onContinue(preset)}>Continue to order {pp.name}</Button>
@@ -739,7 +742,7 @@ function Account({ acc, onBack, onShop, onReview, onSwitch, onAvatar }) {
       <div className="card acc-head">
         <div className="acc-who">{avatarSrc(c)
             ? <button type="button" className="av av-btn" disabled={!canPick} onClick={() => { setAvSel(c.avatar); setAvErr(''); setAvOpen(true); }} title={canPick ? 'Change avatar' : ''} aria-label="Change avatar">
-                <img src={avatarSrc(c)} alt="" />{canPick && <span className="av-edit"><Ico d={['M4 20h4l10-10-4-4L4 16z', 'M13 7l4 4']} size={12} sw={2} /></span>}</button>
+                <img src={avatarSrc(c)} alt="" />{canPick && <span className="av-edit"><Ico d={I.pencil} size={12} sw={2} /></span>}</button>
             : <span className="av">{initials(c.name)}</span>}
           <div><div className="muted small">Welcome back</div><div className="acc-name">{c.name}</div>
             <div className="muted"><span className="mono">{c.cid}</span> · Member since {c.registeredAt} {c.status && c.status !== 'Active' && <Html html={badge(c.status)} />}</div>
