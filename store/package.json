@@ -1,0 +1,14 @@
+{
+  "name": "orbix-store-page",
+  "private": true,
+  "description": "React + Glisse source of the customer store page. Build output is committed to legacy/store/ (Vercel has no build step).",
+  "scripts": {
+    "build": "esbuild src/main.jsx --bundle --minify --format=iife --target=es2020 --jsx=automatic --define:process.env.NODE_ENV=\\\"production\\\" --legal-comments=none --outfile=../legacy/store/store.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "glisse": "1.0.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

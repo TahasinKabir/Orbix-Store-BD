@@ -2,6 +2,8 @@
 process.env.TZ = process.env.APP_TIMEZONE || 'Asia/Dhaka';   // Code.gs uses local dates (new Date(y, m, d))
 const express = require('express');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { call, ALLOWED, file, CONFIG } = require('./lib/runtime');
 const { ensureSchema, withStore, getPool } = require('./lib/db');
 
@@ -20,12 +22,30 @@ async function readBody(req, limit) {
 const baseUrl = req => process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
 
 /* ------------------------------ pages ------------------------------ */
+/* The store page's React + Glisse bundle (built from store/, committed to legacy/store/). Cached for a year; the ?v= hash changes with it. */
+const STORE_JS = path.join(__dirname, 'legacy', 'store', 'store.js');
+let storeJs = null;
+function storeBundle() {
+  if (!storeJs) { const body = fs.readFileSync(STORE_JS); storeJs = { body, gz: require('zlib').gzipSync(body, { level: 9 }), v: crypto.createHash('md5').update(body).digest('hex').slice(0, 10) }; }
+  return storeJs;
+}
+app.get('/assets/store.js', (req, res) => {
+  try {
+    const b = storeBundle();
+    res.set('Cache-Control', req.query.v === b.v ? 'public, max-age=31536000, immutable' : 'no-cache').type('application/javascript').set('Vary', 'Accept-Encoding');
+    if (/\bgzip\b/.test(req.get('accept-encoding') || '')) res.set('Content-Encoding', 'gzip').send(b.gz); else res.send(b.body);
+  } catch (e) { console.error('[store.js] ' + e.message); res.status(404).type('text').send('// not built'); }
+});
+
+app.get('/assets/founder.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, 'legacy', 'store', 'founder.jpg')));
+
 function render(page, config) {
   const json = JSON.stringify(config).replace(/</g, '\\u003c');
   return file(page + '.html')
+    .replace(/<\?!=\s*STORE_V\s*\?>/g, () => { try { return storeBundle().v; } catch (e) { return '0'; } })
     .replace(/<\?!=\s*include\('(\w+)'\)\s*\?>/g, (_, n) => file(n + '.html'))
     .replace(/<\?!=\s*JSON\.stringify\(config\)\s*\?>/g, json)
-    .replace('<head>', `<head>\n  <title>${page === 'Admin' ? CONFIG.BRAND + ' — Admin' : CONFIG.BRAND + ' Store · Premium AI & OTT Subscriptions'}</title>\n  <meta name="description" content="Genuine ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more in Bangladesh. BDT prices, EBL & bKash payments, fast activation.">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="mobile-web-app-capable" content="yes">`);
+    .replace('<head>', `<head>\n  <title>${page === 'Admin' ? CONFIG.BRAND + ' — Admin' : CONFIG.BRAND + ' · Official AI & OTT Subscriptions'}</title>\n  <meta name="description" content="Genuine ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more in Bangladesh. BDT prices, EBL & bKash payments, fast activation.">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="mobile-web-app-capable" content="yes">`);
 }
 async function page(req, res, name) {
   try {
@@ -72,6 +92,7 @@ app.post(['/api', '/exec'], async (req, res) => {
  */
 const LIVE_SQL = `SELECT
   (SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t.product_id), '')) FROM products t) AS products,
+  (SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t.review_id), '')) FROM reviews t WHERE t.status = 'Approved') AS reviews,
   CASE WHEN $1 = '' THEN NULL ELSE md5(concat_ws('#',
     (SELECT string_agg(t::text, '|' ORDER BY t.cid) FROM customers t WHERE t.cid = $1),
     (SELECT string_agg(t::text, '|' ORDER BY t.invoice_id) FROM invoices t WHERE t.cid = $1),
@@ -86,7 +107,7 @@ app.get('/api/live', async (req, res) => {
     const cid = String(req.query.cid || '').trim().toUpperCase().slice(0, 40);
     const d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();   // TZ = Asia/Dhaka
     const { rows } = await getPool().query(LIVE_SQL, [cid, today]);
-    res.json({ ok: true, products: rows[0].products, account: rows[0].account });
+    res.json({ ok: true, products: rows[0].products, reviews: rows[0].reviews, account: rows[0].account });
   } catch (e) { console.error('[live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 

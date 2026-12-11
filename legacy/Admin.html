@@ -72,6 +72,7 @@
       <button class="tab" data-tab="invoices">Invoices</button>
       <button class="tab" data-tab="subs">Subscriptions</button>
       <button class="tab" data-tab="mails">Ready Mails</button>
+      <button class="tab" data-tab="reviews">Reviews <span id="revCount"></span></button>
       <button class="tab" data-tab="products">Products</button>
       <button class="tab" data-tab="reports">Report</button>
       <button class="tab" data-tab="settings">Settings</button>
@@ -83,6 +84,7 @@
     <section id="tab-subs" class="hidden"></section>
     <section id="tab-mails" class="hidden"></section>
     <section id="tab-requests" class="hidden"></section>
+    <section id="tab-reviews" class="hidden"></section>
     <section id="tab-products" class="hidden"></section>
     <section id="tab-reports" class="hidden"></section>
     <section id="tab-settings" class="hidden"></section>
@@ -202,6 +204,8 @@
     REQUEST:    { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
     EMAIL_FAIL: { ico: NF_ICO.warn, cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
     AUTO_RELEASE_READY_MAIL: { ico: NF_ICO.mail, cls: 'sys', tab: 'mails', t: () => 'Ready mail auto-released' },
+    REVIEW:     { ico: NF_ICO.edit, cls: 'order', tab: 'reviews', t: () => 'New customer review' },
+    REVIEW_STATUS: { tab: 'reviews' }, DELETE_REVIEW: { tab: 'reviews' },
     MARK_INACTIVE: { ico: NF_ICO.sleep, cls: 'sys', tab: 'customers', t: () => 'Customers marked inactive' },
     ADD_CUSTOMER: { tab: 'customers' }, UPDATE_CUSTOMER: { tab: 'customers' }, CREATE_INVOICE: { tab: 'invoices' }, UPDATE_INVOICE: { tab: 'invoices' },
     DELETE_INVOICE: { tab: 'invoices' }, PAYMENT: { tab: 'invoices' }, EMAIL_INVOICE: { tab: 'invoices' }, SUB_STATUS: { tab: 'subs' },
@@ -214,7 +218,7 @@
     SUB_STATUS: 'changed a subscription', ADD_PRODUCT: 'added a product', UPDATE_PRODUCT: 'edited a product', DELETE_PRODUCT: 'deleted a product',
     DELETE_REQUEST: 'removed a request', ADD_READY_MAIL: 'added a ready mail', UPDATE_READY_MAIL: 'updated a ready mail',
     ASSIGN_READY_MAIL: 'assigned a ready mail', RENEW_READY_MAIL: 'renewed a ready mail', DELETE_READY_MAIL: 'deleted a ready mail',
-    ADD_EXPENSE: 'added an expense', DELETE_EXPENSE: 'deleted an expense', UPDATE_SETTINGS: 'changed settings', UPDATE_CONTACT: 'changed contact settings',
+    REVIEW_STATUS: 'updated a review', DELETE_REVIEW: 'deleted a review', ADD_EXPENSE: 'added an expense', DELETE_EXPENSE: 'deleted an expense', UPDATE_SETTINGS: 'changed settings', UPDATE_CONTACT: 'changed contact settings',
     UPDATE_POLICY: 'edited the policy', ADD_ADMIN: 'added an admin', UPDATE_ADMIN: 'edited an admin', REMOVE_ADMIN: 'removed an admin',
     EMAIL_CUSTOMER: 'emailed a customer', REMINDER_MANUAL: 'sent a reminder', REMINDER_ALL: 'sent all reminders', EMAIL_REPORT: 'emailed the report' };
   const nfWords = a => NF_VERB[a] || a.toLowerCase().replace(/_/g, ' ');
@@ -352,7 +356,7 @@
     const nNew = D.requests.filter(r => r.status === 'Processing').length;
     $('#reqCount').innerHTML = nNew ? `<span class="badge b-Unpaid">${nNew}</span>` : '';
     tabInd(true);
-    renderOverview(); renderRequests(); renderCustomers(); renderNewInvoice(); renderInvoices(); renderSubs(); renderMails(); renderProducts(); renderReports(); renderSettings();
+    renderOverview(); renderRequests(); renderCustomers(); renderNewInvoice(); renderInvoices(); renderSubs(); renderMails(); renderReviews(); renderProducts(); renderReports(); renderSettings();
   }
   const allServices = extra => [...new Set([...(D ? D.products.map(p => p.name) : []), ...CFG.services, ...(extra ? [extra] : [])])];
 
@@ -1518,6 +1522,47 @@
     $$('#mailRows [data-mdel]').forEach(b => b.onclick = () => { const x = byId(b.dataset.mdel);
       confirm(`Delete ${x.email} from Ready Mails?${x.status === 'Assigned' ? ' It is still assigned to ' + (x.name || x.cid) + '.' : ''}`) &&
         busy(b, () => api('adminDeleteReadyMail', x.mailId).then(() => { toast('Deleted ' + x.email); return load(); }, e => toast(errMsg(e)))); });
+  }
+
+  /* ---------------- Reviews: customers post from the store; they show there only once approved ---------------- */
+  let REV_F = null;
+  const REV_FILTERS = [['Pending', 'Waiting for approval'], ['Approved', 'Approved (on the store)'], ['Hidden', 'Hidden'], ['all', 'All reviews']];
+  const rvStars = n => `<span class="rv-stars" aria-label="${n} of 5 stars">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
+  function renderReviews(){
+    const all = D.reviews || [];
+    const nPend = all.filter(x => x.status === 'Pending').length;
+    $('#revCount').innerHTML = nPend ? `<span class="badge b-Unpaid">${nPend}</span>` : '';
+    if (!REV_F) REV_F = nPend || !all.length ? 'Pending' : 'all';
+    const list = all.filter(x => REV_F === 'all' || x.status === REV_F);
+    const appr = all.filter(x => x.status === 'Approved'), avg = appr.length ? appr.reduce((a, x) => a + x.rating, 0) / appr.length : 0;
+    $('#tab-reviews').innerHTML = `
+      <div class="card">
+        <div class="row between" style="margin-bottom:14px;gap:12px">
+          <div><h3 style="margin:0">Customer reviews</h3>
+            <div class="muted" style="font-size:13px">New reviews wait here until you approve them. Approved ones show on the store page, with first name + last initial only.</div></div>
+          <div class="row"><span class="muted">On the store:</span> <b>${appr.length}</b>${appr.length ? ` <span class="muted">· average</span> <b>${avg.toFixed(1)}★</b>` : ''}</div>
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <select id="revF" aria-label="Status" style="width:auto;min-width:220px">${REV_FILTERS.map(([v, l]) => `<option value="${v}" ${REV_F === v ? 'selected' : ''}>${l} (${all.filter(x => v === 'all' || x.status === v).length})</option>`).join('')}</select>
+        </div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Rating</th><th>Review</th><th>Status</th><th class="right">Actions</th></tr></thead><tbody>
+        ${list.map(x => `<tr>
+          <td><b>${esc(x.name)}</b><div class="muted mono">${esc(x.cid)}</div><div class="muted" style="font-size:12px">${esc(fmtDate(x.date))}</div></td>
+          <td class="nowrap">${rvStars(x.rating)}</td>
+          <td style="max-width:420px">${x.product ? `<div class="muted" style="font-size:12px">${esc(x.product)}</div>` : ''}${esc(x.comment)}</td>
+          <td><span class="badge rv-${esc(x.status)}">${esc(x.status)}</span></td>
+          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+            ${x.status !== 'Approved' ? `<button class="btn ok sm" data-rvs="${esc(x.reviewId)}" data-st="Approved">Approve</button>` : ''}
+            ${x.status !== 'Hidden' ? `<button class="btn ghost sm" data-rvs="${esc(x.reviewId)}" data-st="Hidden">Hide</button>` : ''}
+            <button class="btn ghost sm icon-only rm-del" data-rvdel="${esc(x.reviewId)}" title="Delete" aria-label="Delete review">${ICON_BIN}</button>
+          </div></td></tr>`).join('') || `<tr><td colspan="5" class="muted">${all.length ? 'No reviews here.' : 'No reviews yet. Customers can leave one from the store page with their CID.'}</td></tr>`}
+        </tbody></table></div>
+      </div>`;
+    $('#revF').onchange = e => { REV_F = e.target.value; renderReviews(); };
+    $$('#tab-reviews [data-rvs]').forEach(b => b.onclick = () => busy(b, () => api('adminSetReviewStatus', b.dataset.rvs, b.dataset.st)
+      .then(() => { toast(b.dataset.st === 'Approved' ? 'Approved: it shows on the store now' : 'Review hidden'); return load(); }, e => toast(errMsg(e)))));
+    $$('#tab-reviews [data-rvdel]').forEach(b => b.onclick = () => confirm('Delete this review for good?') &&
+      busy(b, () => api('adminDeleteReview', b.dataset.rvdel).then(() => { toast('Review deleted'); return load(); }, e => toast(errMsg(e)))));
   }
 
   /** Dark date-picker field bound to obj[key]; onChange runs after a pick */

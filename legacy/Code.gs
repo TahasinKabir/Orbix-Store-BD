@@ -30,14 +30,14 @@ const CONFIG = {
   },
   // Store homepage "About me" card. photo = https:// image URL of your photo ('' shows your initials).
   FOUNDER: {
-    title: 'Founder, Orbix Store',
-    photo: '',
-    bio: 'Hi, I\'m Tahasin. I started Orbix Store to make premium AI tools and streaming services easy to buy in Bangladesh: ' +
+    title: 'Founder, Orbix',
+    photo: '/assets/founder.jpg',   // served by app.js from legacy/store/
+    bio: 'Hi, I\'m Tahasin. I started Orbix to make premium AI tools and streaming services easy to buy in Bangladesh: ' +
          'genuine subscriptions, fair BDT prices, and payment by EBL bank transfer or bKash. I handle every order myself, ' +
          'so you always talk to a real person on WhatsApp or Messenger, from your first question to each renewal.',
     location: 'Dhaka, Bangladesh',
   },
-  OWNER_FACEBOOK: 'https://www.facebook.com/YOUR.PROFILE', // ← paste your official Facebook profile link
+  OWNER_FACEBOOK: 'https://www.facebook.com/tahasinkabir86',   // owner's Facebook profile (Settings can override)
   WHATSAPP_BUSINESS: '8801766968514',   // WhatsApp 01766968514 (country code, no + or spaces)
   ADMIN_EMAIL: '',                      // daily digest goes here (blank = your Google account)
   CURRENCY: '৳',
@@ -115,7 +115,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.4';
+const SERVER_VERSION = '3.5';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -186,6 +186,12 @@ const SHEETS = {
     keys:    ['mailId', 'email', 'password', 'notes', 'status', 'cid', 'name', 'startDate', 'expiryDate',
               'assignedBy', 'createdAt', 'historyJson'],
     textCols: [1, 2, 3, 4, 6],
+  },
+  REVIEWS: {
+    name: 'Reviews',               // customer reviews for the store page; shown only once an admin approves them
+    headers: ['Review ID', 'Date', 'CID', 'Customer Name', 'Product', 'Rating', 'Comment', 'Status', 'Handled By'],
+    keys:    ['reviewId', 'date', 'cid', 'name', 'product', 'rating', 'comment', 'status', 'handledBy'],
+    textCols: [2, 4, 6],
   },
   LOG: {
     name: 'Log',
@@ -497,6 +503,8 @@ function adminDashboard(token) {
       ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(byDesc_('requestId')),
     expenses: expenses.sort(byDesc_('date')),
     readyMails: readyMailsView_(today),
+    reviews: reviewRows_().map(function (r) { r.rating = num_(r.rating); r.date = String(r.date).slice(0, 10); r.status = reviewStatus_(r.status); return r; })
+      .sort(byDesc_('reviewId')),
     trend: buildTrend_(invoices, today, 12),
     stats: {
       totalCustomers: customers.length,
@@ -1500,6 +1508,80 @@ function requestProduct(r) {
   const res = createRequest_(c, p, plan, method ? method.name : '', r.note);
   // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
   return { requestId: res.requestId, product: res.product, plan: res.plan, price: res.price, months: res.months };
+}
+
+/* ============================== REVIEWS ==============================
+ * Customers with a valid CID can leave one review (star rating + short comment).
+ * It starts Pending and shows on the store only after an admin approves it. Posting again replaces your review
+ * and sends it back for approval.
+ */
+const REVIEW_STATUSES_ = ['Pending', 'Approved', 'Hidden'];
+function reviewStatus_(s) { return REVIEW_STATUSES_.indexOf(s) >= 0 ? s : 'Pending'; }
+function reviewRows_() { try { return readRows_(SHEETS.REVIEWS); } catch (e) { return []; } }   // older sheets without the tab
+/** "Karim Hasan" → "Karim H." so full names never go public */
+function reviewName_(name) {
+  const w = String(name || '').trim().split(/\s+/).filter(String);
+  if (!w.length) return 'Customer';
+  return w[0] + (w.length > 1 ? ' ' + w[w.length - 1][0].toUpperCase() + '.' : '');
+}
+
+/** Approved reviews for the store page, newest first, with the average rating */
+function getReviews() {
+  const list = reviewRows_().filter(function (r) { return reviewStatus_(r.status) === 'Approved'; }).sort(byDesc_('reviewId'));
+  const avg = list.length ? round2_(list.reduce(function (a, r) { return a + num_(r.rating); }, 0) / list.length) : 0;
+  return {
+    count: list.length, average: avg,
+    items: list.slice(0, 30).map(function (r) {
+      return { reviewId: r.reviewId, date: String(r.date).slice(0, 10), name: reviewName_(r.name), product: r.product,
+        rating: Math.max(1, Math.min(5, Math.round(num_(r.rating)))), comment: r.comment };
+    }),
+  };
+}
+
+/** Store page: leave or replace your review. r = { cid, rating 1-5, comment, product? } */
+function submitReview(r) {
+  r = r || {};
+  const cid = normCid_(r.cid);
+  const c = cid && findBy_(SHEETS.CUSTOMERS, 'cid', cid);
+  if (!c) throw new Error('Enter a valid CID. Only Orbix customers can leave a review.');
+  const rating = Math.round(Number(r.rating));
+  if (!(rating >= 1 && rating <= 5)) throw new Error('Pick a rating from 1 to 5 stars.');
+  const comment = clean_(String(r.comment || '').replace(/\s+/g, ' ')).slice(0, 400);
+  if (comment.length < 5) throw new Error('Write a few words about your experience.');
+  const product = clean_(r.product).slice(0, 80);
+  const cache = CacheService.getScriptCache();
+  const rl = 'REV_' + cid, n = Number(cache.get(rl) || 0);
+  if (n >= 3) throw new Error('Too many tries. Please wait a few minutes.');
+  cache.put(rl, String(n + 1), 600);
+  return withLock_(function () {
+    const rows = reviewRows_();
+    const mine = rows.filter(function (x) { return x.cid === c.cid; })[0];
+    const row = { date: new Date(), cid: c.cid, name: c.name, product: product, rating: rating, comment: comment, status: 'Pending', handledBy: '' };
+    let id;
+    if (mine) { id = mine.reviewId; updateRow_(SHEETS.REVIEWS, id, row); }
+    else { id = nextId_(rows, 'reviewId', 'REV-', 4); appendRow_(SHEETS.REVIEWS, Object.assign({ reviewId: id }, row)); }
+    log_(c.cid, 'REVIEW', id + ' · ' + c.name + ' (' + c.cid + ') · ' + rating + '★' + (product ? ' · ' + product : '') + ' · ' + comment.slice(0, 80));
+    return { reviewId: id, updated: !!mine };
+  });
+}
+
+/** Admin: Approve (show on the store), Hide, or set back to Pending */
+function adminSetReviewStatus(token, id, status) {
+  const admin = requireAdmin_(token);
+  if (REVIEW_STATUSES_.indexOf(status) < 0) throw new Error('Unknown review status.');
+  return withLock_(function () {
+    const r = findBy_(SHEETS.REVIEWS, 'reviewId', String(id || '')) || fail_('Review not found. Refresh and try again.');
+    updateRow_(SHEETS.REVIEWS, r.reviewId, { status: status, handledBy: admin });
+    log_(admin, 'REVIEW_STATUS', r.reviewId + ' → ' + status);
+    return { reviewId: r.reviewId, status: status };
+  });
+}
+function adminDeleteReview(token, id) {
+  const admin = requireAdmin_(token);
+  id = String(id || '');
+  withLock_(function () { deleteWhere_(SHEETS.REVIEWS, function (r) { return r[0] === id; }); });
+  log_(admin, 'DELETE_REVIEW', id);
+  return true;
 }
 
 /**

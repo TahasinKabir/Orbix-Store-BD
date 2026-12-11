@@ -1,0 +1,722 @@
+/* Orbix customer store page — React + Glisse.
+ * Build: cd store && npm install && npm run build  →  legacy/store/store.js (committed; Vercel has no build step).
+ * Runs after legacy/Shared.html, so its helpers are globals here: CFG, run, esc, money, waUrl, badge, errMsg, toast,
+ * BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal.
+ * Rules: solid surfaces, no gradients, only transform/opacity animate, Glisse used for nav glass, segmented control,
+ * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
+ */
+/* global CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal */
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Button, Glass, Input, Modal, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
+
+/* ------------------------------ helpers ------------------------------ */
+const BRAND = 'Orbix';
+const CONTACTS = Object.assign({}, INV_CONTACTS_DEFAULT, CFG.contacts || {});
+const FOUNDER = Object.assign({ title: 'Founder, Orbix', photo: '', bio: '', location: '' }, CFG.founder || {});
+const OWNER = CFG.owner || 'Tahasin Kabir';
+const ADMIN_URL = location.pathname.indexOf('/exec') >= 0 || /script\.google/.test(location.host) ? '?page=admin' : '/admin';
+const catKey = c => String(c || '').toUpperCase() === 'AI' ? 'AI' : 'OTT';   // Music, Video etc. count as OTT
+const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
+const durText = m => { m = Number(m) || 1; return m % 12 === 0 ? (m / 12 === 1 ? '1 year' : m / 12 + ' years') : m + (m === 1 ? ' month' : ' months'); };
+const initials = n => String(n || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const wa = text => waUrl(CFG.whatsapp, text);
+const hasBrand = p => p.image || BRAND_ICONS.some(x => new RegExp(x[0], 'i').test(p.name || ''));
+const brandKey = p => { const i = BRAND_ICONS.findIndex(x => new RegExp(x[0], 'i').test(p.name || '')); return i >= 0 ? 'b' + i : p.image || String(p.name).toLowerCase(); };
+
+/** Raw HTML from the shared helpers (brand logos, badges, contact icons) */
+const Html = ({ html, className, as: Tag = 'span' }) => <Tag className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+/** Official brand mark, the product's own image, else a plain monogram */
+const StoreIcon = ({ p }) => hasBrand(p)
+  ? <Html as="div" className="iconwrap" html={brandIcon(p)} />
+  : <div className="bicon mono" title={p.name}>{(String(p.name || '?').trim()[0] || '?').toUpperCase()}</div>;
+
+/* 1.5px Lucide-style line icons */
+const Ico = ({ d, size = 24, sw = 1.5 }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {d.map((x, i) => typeof x === 'string' ? <path key={i} d={x} /> : x)}
+  </svg>);
+const I = {
+  shield: ['M12 3 4.5 6v5.5c0 4.3 3.2 8.2 7.5 9.5 4.3-1.3 7.5-5.2 7.5-9.5V6L12 3z', 'm9 12 2 2 4-4'],
+  invoice: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5M9 13h6M9 17h4'],
+  tag: ['M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z', <circle key="c" cx="7.5" cy="7.5" r="1.5" />],
+  chat: ['M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z'],
+  userPlus: [<circle key="c" cx="9" cy="8" r="4" />, 'M2.5 21c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5', 'M19 8v6M16 11h6'],
+  card: [<rect key="r" x="3" y="5" width="18" height="14" rx="2.5" />, <circle key="c" cx="9" cy="11" r="2" />, 'M5.8 16c.6-1.5 1.8-2.3 3.2-2.3s2.6.8 3.2 2.3M15 10h3M15 13h3'],
+  lock: [<rect key="r" x="5" y="11" width="14" height="10" rx="2" />, 'M8 11V8a4 4 0 0 1 8 0v3'],
+  arrow: ['m9 6 6 6-6 6'],
+  back: ['m15 6-6 6 6 6'],
+  pin: ['M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z', <circle key="c" cx="12" cy="9.5" r="2.5" />],
+};
+const Star = ({ on, size = 16 }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" className={on ? 'star on' : 'star'}>
+    <path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z" fill="currentColor" />
+  </svg>);
+const Stars = ({ n, size }) => <span className="stars" aria-label={`${n} of 5 stars`}>{[1, 2, 3, 4, 5].map(i => <Star key={i} on={i <= n} size={size} />)}</span>;
+
+/* ------------------------------ scroll reveal ------------------------------
+ * Apple-style: things fade and rise once as they come into view. One IntersectionObserver for the page,
+ * opacity/transform only, no scroll listeners. Off for people who ask for reduced motion. */
+function useReveal() {
+  useEffect(() => {
+    if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.documentElement.classList.add('rv-on');
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
+      const el = e.target; io.unobserve(el); el.classList.add('in');
+      setTimeout(() => { el.removeAttribute('data-reveal'); el.classList.remove('in'); el.style.removeProperty('--rd'); }, 1100);   // hand back to its own hover transitions
+    }), { rootMargin: '0px 0px -6% 0px', threshold: 0.06 });
+    const scan = () => document.querySelectorAll('[data-reveal]:not([data-rv])').forEach(el => {
+      el.setAttribute('data-rv', '');
+      const sib = el.parentElement ? Array.prototype.indexOf.call(el.parentElement.children, el) : 0;
+      if (el.hasAttribute('data-stagger')) el.style.setProperty('--rd', (sib % 4) * 70 + 'ms');
+      io.observe(el);
+    });
+    scan();
+    const mo = new MutationObserver(scan);
+    mo.observe(document.getElementById('root'), { childList: true, subtree: true });
+    return () => { io.disconnect(); mo.disconnect(); };
+  }, []);
+}
+
+/* ------------------------------ app ------------------------------ */
+function App() {
+  const [catalog, setCatalog] = useState(null);
+  const [catErr, setCatErr] = useState('');
+  const [cat, setCat] = useState('all');
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState({});                 // productId → chosen plan index
+  const [view, setView] = useState('home');
+  const [acc, setAcc] = useState(null);
+  const [myCid, setMyCid] = useState('');
+  const [reviews, setReviews] = useState({ count: 0, average: 0, items: [] });
+  const [cidOpen, setCidOpen] = useState(false);
+  const [order, setOrder] = useState(null);           // { p, plan }
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [regPreset, setRegPreset] = useState(null);   // { productId, plan } when coming from an order
+  const [detail, setDetail] = useState(null);         // product shown in the details sheet
+
+  useReveal();
+  const loadCatalog = useCallback(() => run('getCatalog').then(setCatalog, e => setCatErr(errMsg(e))), []);
+  const loadReviews = useCallback(() => run('getReviews').then(setReviews, () => {}), []);
+  useEffect(() => { loadCatalog(); loadReviews(); }, [loadCatalog, loadReviews]);
+
+  /* Views. Links to #sections go back to the store first. */
+  const goHome = useCallback((hash) => {
+    setView('home');
+    requestAnimationFrame(() => {
+      const el = hash && hash.length > 1 ? document.querySelector(hash) : null;
+      if (el) el.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }, []);
+  const showView = useCallback(v => { setView(v); window.scrollTo(0, 0); }, []);
+  const accOpen = useRef(false); accOpen.current = !!acc;
+  const openMyOrders = useCallback(() => accOpen.current ? showView('account') : setCidOpen(true), [showView]);
+  const openRegister = useCallback(preset => { setRegPreset(preset && preset.productId ? preset : null); setOrder(null); setDetail(null); setCidOpen(false); showView('new'); }, [showView]);
+  const onOrder = useCallback((p, plan) => { setDetail(null); setOrder({ p, plan }); }, []);
+  const onPick = useCallback((id, k) => setSel(s => ({ ...s, [id]: k })), []);
+  const onWrite = useCallback(() => setReviewOpen(true), []);
+
+  const loadAccount = useCallback(async cid => {
+    const a = await run('lookupCustomer', cid);
+    setAcc(a); setMyCid(a.customer.cid); showView('account');
+    return a;
+  }, []);
+
+  /* WhatsApp button follows the CID once we know it */
+  const waText = myCid ? `Hi ${BRAND}, my CID is ${myCid}.` : `Hi ${BRAND}, I need help with a subscription.`;
+
+  /* Live refresh: a tiny fingerprint every second; data is fetched again only when it changed. Paused while hidden. */
+  const accRef = useRef(acc); accRef.current = acc;
+  useEffect(() => {
+    let last = { products: null, reviews: null, account: null }, busyNow = false;
+    const tick = async () => {
+      if (busyNow || document.hidden) return;
+      busyNow = true;
+      try {
+        const cid = accRef.current ? accRef.current.customer.cid : '';
+        const v = await fetch('/api/live?cid=' + encodeURIComponent(cid), { cache: 'no-store' }).then(r => r.json());
+        if (!v || !v.ok) return;
+        if (last.products !== null && v.products !== last.products) setCatalog(await run('getCatalog'));
+        if (last.reviews !== null && v.reviews !== last.reviews) setReviews(await run('getReviews'));
+        const same = accRef.current && accRef.current.customer.cid === cid;
+        if (same && v.account && last.account !== null && v.account !== last.account) setAcc(await run('lookupCustomer', cid));
+        last = { products: v.products, reviews: v.reviews, account: same ? v.account : null };
+      } catch (e) { /* offline for a moment: next second */ }
+      finally { busyNow = false; }
+    };
+    const t = setInterval(tick, 1000);
+    const vis = () => { if (!document.hidden) tick(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+
+  const navLink = useCallback(hash => e => { e.preventDefault(); goHome(hash); }, [goHome]);
+  const toProducts = useMemo(() => navLink('#products'), [navLink]);
+
+  return (<>
+    <Nav onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
+    {view === 'home' && <main key="home" className="viewfade">
+      <Hero catalog={catalog} onBrowse={toProducts} onMyOrders={openMyOrders} onRegister={openRegister} />
+      <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
+        onOrder={onOrder} onDetail={setDetail} />
+      <Reviews data={reviews} onWrite={onWrite} />
+      <Why />
+      <About />
+    </main>}
+    {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => setCidOpen(true)}
+      onDone={r => setMyCid(r.cid)} onOpenAccount={cid => loadAccount(cid).catch(e => toast(errMsg(e)))} />}
+    {view === 'account' && acc && <Account acc={acc} onBack={navLink('')} onShop={navLink('#products')}
+      onReview={() => setReviewOpen(true)}
+      onSwitch={() => { setAcc(null); setMyCid(''); goHome(''); setCidOpen(true); }} />}
+    <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
+    <a className="wa-fab" href={wa(waText)} target="_blank" rel="noopener" title="Chat on WhatsApp" aria-label="Chat on WhatsApp" dangerouslySetInnerHTML={{ __html: WA_SVG }} />
+
+    <CidModal open={cidOpen} onOpenChange={setCidOpen} onLookup={loadAccount} onRegister={openRegister} />
+    <DetailSheet p={detail} k={detail ? sel[detail.productId] || 0 : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
+    {order && <OrderModal key={order.p.productId + order.plan.name} order={order} cid={myCid} acc={acc}
+      onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
+    <ReviewModal open={reviewOpen} onOpenChange={setReviewOpen} cid={myCid} catalog={catalog || []} />
+  </>);
+}
+
+/* ------------------------------ light / dark ------------------------------
+ * Same key as the admin panel. Follows the device until the person picks one. */
+const THEME_KEY = 'orbix_theme';
+function useTheme() {
+  const [theme, setTheme] = useState(() => document.documentElement.getAttribute('data-theme') || 'light');
+  const apply = t => {
+    document.documentElement.setAttribute('data-theme', t);
+    const m = document.getElementById('themeColor'); if (m) m.content = t === 'dark' ? '#000000' : '#ffffff';
+    setTheme(t);
+  };
+  useEffect(() => {
+    const mq = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const on = e => { let saved = null; try { saved = localStorage.getItem(THEME_KEY); } catch (x) {} if (!saved) apply(e.matches ? 'dark' : 'light'); };
+    mq.addEventListener ? mq.addEventListener('change', on) : mq.addListener(on);
+    return () => { mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on); };
+  }, []);
+  const toggle = () => { const t = theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem(THEME_KEY, t); } catch (x) {} apply(t); };
+  return [theme, toggle];
+}
+const SUN = [<circle key="c" cx="12" cy="12" r="4" />, 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'];
+const MOON = ['M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z'];
+
+/* ------------------------------ nav (floating Liquid Glass) ------------------------------ */
+const Nav = memo(function Nav({ onLink, onMyOrders, onRegister }) {
+  const [theme, toggleTheme] = useTheme();
+  return (
+    <header className="navwrap">
+      <Glass className="nav" variant="regular">
+        <a className="brand" href="#top" onClick={onLink('')} aria-label="Orbix home"><span className="brandlogo" role="img" aria-label="Orbix" /></a>
+        <nav className="nav-links" aria-label="Main">
+          <a href="#products" onClick={onLink('#products')}>Products</a>
+          <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
+          <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
+          <a href="#about" onClick={onLink('#about')}>About</a>
+        </nav>
+        <div className="nav-cta">
+          <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}><Ico d={theme === 'dark' ? SUN : MOON} size={19} sw={1.6} /></button>
+          <a className="nav-admin" href={ADMIN_URL}>Admin</a>
+          <Button size="md" className="nav-orders" onClick={onMyOrders}>My Orders</Button>
+          <Button variant="filled" size="md" onClick={onRegister}>New User</Button>
+        </div>
+      </Glass>
+    </header>);
+});
+
+/* ------------------------------ hero ------------------------------ */
+const Hero = memo(function Hero({ catalog, onBrowse, onMyOrders, onRegister }) {
+  const icons = useMemo(() => {
+    const seen = new Set();
+    return (catalog || []).filter(p => { const k = brandKey(p); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
+  }, [catalog]);
+  return (
+    <section className="hero shell" id="top">
+      <span className="badge-line fade d1"><Ico d={I.shield} size={15} />100% Official AI &amp; OTT Subscriptions</span>
+      <h1 className="fade d2">Official AI &amp; OTT subscriptions, delivered in minutes.</h1>
+      <p className="sub fade d3">ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more, in Taka, with EBL or bKash.</p>
+      <div className="actions fade d4">
+        <Button variant="filled" size="lg" onClick={onBrowse}>Browse Plans</Button>
+        <Button size="lg" onClick={onMyOrders}>Existing Customer Login</Button>
+      </div>
+      <div className="newline fade d4">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account and get your CID ›</a></div>
+      {icons.length > 0 && <div className="logos" aria-hidden="true">
+        {icons.map((p, i) => <span key={p.productId} className="logo-in" style={{ animationDelay: 0.35 + i * 0.05 + 's' }}><StoreIcon p={p} /></span>)}
+      </div>}
+      <div className="portals" data-reveal="">
+        <button className="portal" type="button" onClick={onRegister}>
+          <span className="pi"><Ico d={I.userPlus} size={28} /></span><span className="pt">New User</span>
+          <span className="pd">Register once, get your Customer ID (CID) instantly and send your first request.</span>
+          <span className="go">Register <Ico d={I.arrow} size={14} sw={2} /></span></button>
+        <button className="portal" type="button" onClick={onMyOrders}>
+          <span className="pi"><Ico d={I.card} size={28} /></span><span className="pt">Existing User</span>
+          <span className="pd">Check active subscriptions, expiry dates, invoices and request status with your CID.</span>
+          <span className="go">Check my account <Ico d={I.arrow} size={14} sw={2} /></span></button>
+        <a className="portal" href={ADMIN_URL}>
+          <span className="pi"><Ico d={I.lock} size={28} /></span><span className="pt">Admin</span>
+          <span className="pd">For the Orbix team. Sign in to manage requests, invoices and products.</span>
+          <span className="go">Admin login <Ico d={I.arrow} size={14} sw={2} /></span></a>
+      </div>
+    </section>);
+});
+
+/* ------------------------------ products ------------------------------ */
+const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, sel, onPick, onOrder, onDetail }) {
+  const all = catalog || [];
+  const n = k => all.filter(p => k === 'all' || catKey(p.category) === k).length;
+  const ql = q.trim().toLowerCase();
+  const list = all.filter(p => (cat === 'all' || catKey(p.category) === cat) &&
+    (!ql || (p.name + ' ' + (p.description || '') + ' ' + (p.category || '')).toLowerCase().includes(ql)));
+  return (
+    <section className="sec gray" id="products">
+      <div className="shell">
+        <div data-reveal=""><p className="kicker">Products</p>
+        <h2 className="h">Plans &amp; pricing <span className="live" title="Prices and products update automatically"><i />Live</span></h2>
+        <p className="lead">Exact prices in BDT. Pick a plan and tap Order. We confirm on WhatsApp and send your invoice.</p></div>
+        <div className="toolbar" data-reveal="">
+          <SegmentedControl className="segs" aria-label="Category" value={cat} onValueChange={setCat} size="lg"
+            items={[['all', 'All'], ['AI', 'AI'], ['OTT', 'OTT']].map(([v, l]) => ({ value: v, label: <span className="seglabel">{l}<small>{n(v)}</small></span> }))} />
+          <SearchField className="searchf" size="lg" placeholder="Search products" aria-label="Search products" value={q} onValueChange={setQ} />
+        </div>
+        <div className="pgrid">
+          {err ? <div className="empty">{err}</div>
+            : !catalog ? [0, 1, 2].map(i => <div key={i} className="ph-card" />)
+            : list.length ? list.map(p => <ProductCard key={p.productId} p={p} k={Math.min(sel[p.productId] || 0, Math.max(0, p.plans.length - 1))}
+                onPick={onPick} onOrder={onOrder} onDetail={onDetail} />)
+            : <div className="empty">No products match. <a href="#" onClick={e => { e.preventDefault(); setQ(''); setCat('all'); }}>Show all products</a> or message us on WhatsApp.</div>}
+        </div>
+      </div>
+    </section>);
+});
+const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail }) {
+  const head = (<>
+    <button type="button" className="ph" onClick={() => onDetail(p)} aria-label={'Details of ' + p.name}><StoreIcon p={p} /><span><span className="pname">{p.name}</span>
+      <span className="catx">{catKey(p.category) === 'AI' ? 'AI' : (p.category || 'OTT')} · Details</span></span></button>
+    <div className="pdesc">{p.description || ''}</div></>);
+  if (!p.plans.length) return (
+    <article className="pcard" data-reveal="" data-stagger="">{head}
+      <div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
+      <div className="pfoot"><div className="sum"><div className="k">Plans</div><div className="v sm">Ask us</div></div>
+        <a className="btn line" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, what is the price of ${p.name}?`)}>Ask for price</a></div>
+    </article>);
+  const pl = p.plans[k];
+  return (
+    <article className="pcard" data-reveal="" data-stagger="">{head}
+      <div className="plans" role="radiogroup" aria-label={'Plans for ' + p.name}>
+        {p.plans.map((x, i) => (
+          <button key={i} type="button" className={'plan' + (i === k ? ' on' : '')} role="radio" aria-checked={i === k} onClick={() => onPick(p.productId, i)}>
+            <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
+            <span className="pp">{money(x.price)}</span></button>))}
+      </div>
+      <div className="pfoot"><div className="sum"><div className="k">{planType(pl)} · {durText(pl.months)}</div><div className="v">{money(pl.price)}</div></div>
+        <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(p, pl)}>Order</Button></div>
+    </article>);
+});
+
+/* Product details: a Glisse sheet with the description, every plan and Order */
+function DetailSheet({ p, k, onClose, onPick, onOrder }) {
+  const last = useRef(p); if (p) last.current = p;
+  const x = p || last.current;
+  if (!x) return null;
+  const kk = Math.min(k, Math.max(0, x.plans.length - 1)), pl = x.plans[kk];
+  return (
+    <Sheet open={!!p} onOpenChange={o => { if (!o) onClose(); }} title={x.name} closeButton handle>
+      <div className="dsheet">
+        <div className="osum"><StoreIcon p={x} /><div><b>{x.name}</b><div className="muted small">{catKey(x.category) === 'AI' ? 'AI' : (x.category || 'OTT')}</div></div>
+          {pl && <div className="oprice">{money(pl.price)}</div>}</div>
+        {x.description && <p className="dtext">{x.description}</p>}
+        {x.plans.length ? <>
+          <div className="flabel">Plans</div>
+          <div className="plans" role="radiogroup" aria-label={'Plans for ' + x.name}>
+            {x.plans.map((y, i) => (
+              <button key={i} type="button" className={'plan' + (i === kk ? ' on' : '')} role="radio" aria-checked={i === kk} onClick={() => onPick(x.productId, i)}>
+                <span className="pl"><span className={'ptype ' + planType(y)}>{planType(y)}</span>{durText(y.months)}</span><span className="pp">{money(y.price)}</span></button>))}
+          </div>
+          <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(x, pl)}>Order · {money(pl.price)}</Button>
+        </> : <><div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
+          <a className="btn lg" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, what is the price of ${x.name}?`)}>Ask for price on WhatsApp</a></>}
+        {x.url && <a className="small" href={x.url} target="_blank" rel="noopener">Official website ↗</a>}
+      </div>
+    </Sheet>);
+}
+
+/* ------------------------------ reviews ------------------------------ */
+const Reviews = memo(function Reviews({ data, onWrite }) {
+  const items = data.items || [];
+  return (
+    <section className="sec" id="reviews">
+      <div className="shell">
+        <div className="rv-head" data-reveal="">
+          <div><p className="kicker">Customer reviews</p>
+            <h2 className="h">What customers say.</h2>
+            {data.count > 0 && <div className="rv-avg"><b>{Number(data.average).toFixed(1)}</b><Stars n={Math.round(data.average)} size={18} />
+              <span className="muted">from {data.count} review{data.count === 1 ? '' : 's'}</span></div>}
+          </div>
+          <Button variant="filled" size="lg" onClick={onWrite}>Share your experience</Button>
+        </div>
+        {items.length ? <div className="rv-grid">
+          {items.map(r => (
+            <figure className="rv-card" key={r.reviewId} data-reveal="" data-stagger="">
+              <Stars n={r.rating} />
+              <blockquote>{r.comment}</blockquote>
+              <figcaption><span className="rv-av">{initials(r.name)}</span>
+                <span><b>{r.name}</b><small>{[r.product, r.date].filter(Boolean).join(' · ')}</small></span></figcaption>
+            </figure>))}
+        </div> : <div className="rv-empty" data-reveal="">
+          <Stars n={5} size={22} />
+          <p>Be the first to share your experience. Reviews from Orbix customers show here after a quick check.</p>
+        </div>}
+      </div>
+    </section>);
+});
+
+/* ------------------------------ why + about ------------------------------ */
+const Why = memo(function Why() {
+  const cards = [
+    [I.shield, 'Genuine accounts', '100% official subscriptions for the AI tools and streaming services you rely on. No cracked or shared-risk logins.'],
+    [I.invoice, 'Instant EBL & bKash invoicing', 'Pay by EBL bank transfer with no extra charge, or bKash. Every order gets an automated invoice.'],
+    [I.tag, 'Transparent pricing', 'The price you see in BDT is the price you pay. Any bKash charge is shown before you order.'],
+    [I.chat, 'Direct human support', 'Talk to the founder on WhatsApp or Messenger, before you buy and at every renewal.'],
+  ];
+  return (
+    <section className="sec gray" id="why">
+      <div className="shell">
+        <div data-reveal=""><p className="kicker">Why Orbix</p>
+        <h2 className="h">Built on trust, not tricks.</h2></div>
+        <div className="why">{cards.map(([d, t, x]) => <div key={t} data-reveal="" data-stagger=""><Ico d={d} size={28} /><h3>{t}</h3><p>{x}</p></div>)}</div>
+      </div>
+    </section>);
+});
+const About = memo(function About() {
+  const photo = /^(https:\/\/|\/assets\/)/i.test(FOUNDER.photo || '');
+  const links = [
+    ['WhatsApp', wa(`Hi ${BRAND}, I have a question.`), INV_ICONS.wa],
+    ['LinkedIn', CONTACTS.linkedin, INV_ICONS.in],
+    ['Facebook', CONTACTS.facebook, INV_ICONS.fb],
+    ['Messenger', CONTACTS.messenger, INV_ICONS.ms],
+  ].filter(x => x[1]);
+  return (
+    <section className="sec" id="about">
+      <div className="shell">
+        <div data-reveal=""><p className="kicker">About</p>
+        <h2 className="h">A real person behind every order.</h2></div>
+        <div className="about" data-reveal="">
+          <div className="avatar-slot">{photo ? <img src={FOUNDER.photo} alt={OWNER} referrerPolicy="no-referrer" /> : <span className="ini">{initials(OWNER)}</span>}</div>
+          <div>
+            <h3>{OWNER}</h3>
+            <div className="role">{FOUNDER.title}</div>
+            {FOUNDER.location && <div className="loc"><Ico d={I.pin} size={14} />{FOUNDER.location}</div>}
+            <p className="bio">{FOUNDER.bio}</p>
+            <div className="social">{links.map(([l, h, svg]) => <a key={l} className="soc" href={h} target="_blank" rel="noopener"><Html html={svg} className="si" />{l}</a>)}</div>
+          </div>
+        </div>
+      </div>
+    </section>);
+});
+
+/* ------------------------------ footer ------------------------------ */
+const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
+  const pd = fn => e => { e.preventDefault(); fn(); };
+  return (
+    <footer className="sfoot">
+      <div className="shell">
+        <div className="ftop">
+          <div className="made">{BRAND} by <a href={CONTACTS.facebook || '#'} target="_blank" rel="noopener">{OWNER}</a></div>
+          <div className="links">
+            <a href="#products" onClick={onLink('#products')}>Products</a><a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
+            <a href="#why" onClick={onLink('#why')}>Why Orbix</a><a href="#about" onClick={onLink('#about')}>About</a>
+            <a href="#" onClick={pd(onMyOrders)}>My Orders</a><a href="#" onClick={pd(onRegister)}>Register</a><a href={ADMIN_URL}>Admin Portal</a>
+          </div>
+        </div>
+        <div className="copy">© {new Date().getFullYear()} {BRAND} by {OWNER}. Official AI &amp; OTT subscriptions in Bangladesh.</div>
+      </div>
+    </footer>);
+});
+
+/* ------------------------------ modals ------------------------------ */
+const Msg = ({ err, ok }) => err ? <div className="msg err">{err}</div> : ok ? <div className="msg ok">{ok}</div> : null;
+const methodItems = () => (CFG.methods || []).map(m => ({ value: m.name, label: m.label || m.name }));
+
+function CidModal({ open, onOpenChange, onLookup, onRegister }) {
+  const ref = useRef(null);
+  const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
+  useEffect(() => { if (open) { setErr(''); setTimeout(() => ref.current && ref.current.focus(), 60); } }, [open]);
+  const submit = async e => {
+    e.preventDefault();
+    const cid = cidVal(ref.current);
+    if (!cid) { setErr('Type your CID after CID- (for example 2601J).'); return; }
+    setErr(''); setBusy(true);
+    try { await onLookup(cid); onOpenChange(false); } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="My Orders" size="lg">
+      <form className="mform" onSubmit={submit}>
+        <p className="muted">Enter the Customer ID (CID) you received to see your subscriptions, expiry dates and invoices.</p>
+        <label className="flabel" htmlFor="cidIn">Customer ID (CID)</label>
+        <SearchField id="cidIn" ref={ref} data-cid="" required placeholder="CID-2601J" autoComplete="off" clearable={false} size="lg" />
+        <Msg err={err} />
+        <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Check my account</Button>
+        <p className="muted small center">Forgot your CID? <a target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, I forgot my CID.`)}>Ask us on WhatsApp</a> · New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Register</a></p>
+      </form>
+    </Modal>);
+}
+
+function OrderModal({ order, cid, acc, onClose, onRegister }) {
+  const { p, plan } = order;
+  const total = Number(plan.price) || 0;
+  const ref = useRef(null);
+  const [method, setMethod] = useState((acc && acc.customer.paymentMethod) || (CFG.methods[0] && CFG.methods[0].name) || '');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+  const mm = methodOf(method), fee = methodCharge(mm, total);
+  const submit = async e => {
+    e.preventDefault();
+    const c = cidVal(ref.current);
+    if (!c) { setErr('Type your CID after CID- (for example 2601J).'); return; }
+    setErr(''); setBusy(true);
+    try {
+      const r = await run('requestProduct', { cid: c, productId: p.productId, plan: plan.name, months: plan.months, method, note });
+      setDone({ ...r, cid: c });
+    } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onOpenChange={o => { if (!o) onClose(); }} title={done ? 'Request sent' : 'Order'} size="lg">
+      {done ? <div className="mform center">
+        <div className="okmark"><Ico d={['m6 12.5 4 4 8-9']} size={28} sw={2} /></div>
+        <p>Your request <b className="mono">{done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you on WhatsApp shortly.</p>
+        <div className="mrow">
+          <Button size="lg" onClick={onClose}>Close</Button>
+          <a className="btn lg" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, I requested ${done.product} (${done.plan}). Request ${done.requestId}, CID ${done.cid}.`)}>Message on WhatsApp</a>
+        </div></div>
+      : <form className="mform" onSubmit={submit}>
+        <div className="osum"><StoreIcon p={p} /><div><b>{p.name}</b>
+          <div className="muted"><span className={'ptype ' + planType(plan)}>{planType(plan)}</span> {durText(plan.months)}</div></div>
+          <div className="oprice">{money(total)}</div></div>
+        <label className="flabel" htmlFor="ordCid">Your CID</label>
+        <Input id="ordCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} autoComplete="off" clearable={false} />
+        <p className="muted small">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Register to get your CID</a> (this plan will be pre-selected).</p>
+        <label className="flabel">How will you pay?</label>
+        <Select items={methodItems()} value={method} onValueChange={setMethod} aria-label="Payment method" style={{ width: '100%' }} />
+        <Html as="div" html={feeWarning(method)} />
+        <label className="flabel" htmlFor="ordNote">Note (optional)</label>
+        <Input id="ordNote" value={note} onValueChange={setNote} placeholder="e.g. email for the account, preferred start date" />
+        <div className="ototal">{mm && (mm.fee || mm.flat)
+          ? <>{mm.label} adds {chargeText(mm.fee, mm.flat)} {mm.note || 'charge'}. Total about <b>{money(total + fee)}</b></>
+          : <>No extra charge. Total <b>{money(total)}</b></>}</div>
+        <Msg err={err} />
+        <div className="mrow"><Button type="button" size="lg" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="filled" size="lg" loading={busyNow}>Send request</Button></div>
+      </form>}
+    </Modal>);
+}
+
+function ReviewModal({ open, onOpenChange, cid, catalog }) {
+  const ref = useRef(null);
+  const [rating, setRating] = useState(5);
+  const [hover, setHover] = useState(0);
+  const [product, setProduct] = useState('');
+  const [comment, setComment] = useState('');
+  const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
+  useEffect(() => { if (open) { setErr(''); setDone(null); } }, [open]);
+  const products = [{ value: '', label: 'General / not product-specific' }].concat(
+    Array.from(new Set(catalog.map(p => p.name))).map(n => ({ value: n, label: n })));
+  const submit = async e => {
+    e.preventDefault();
+    const c = cidVal(ref.current);
+    if (!c) { setErr('Type your CID after CID- (for example 2601J).'); return; }
+    setErr(''); setBusy(true);
+    try { setDone(await run('submitReview', { cid: c, rating, product, comment })); setComment(''); }
+    catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+  };
+  const words = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title={done ? 'Thank you' : 'Share your experience'} size="lg">
+      {done ? <div className="mform center">
+        <div className="okmark"><Ico d={['m6 12.5 4 4 8-9']} size={28} sw={2} /></div>
+        <p>{done.updated ? 'Your review is updated.' : 'Your review is received.'} It will show on the store after a quick check by our team.</p>
+        <div className="mrow"><Button variant="filled" size="lg" onClick={() => onOpenChange(false)}>Done</Button></div>
+      </div>
+      : <form className="mform" onSubmit={submit}>
+        <label className="flabel">Your rating</label>
+        <div className="rate" role="radiogroup" aria-label="Rating" onMouseLeave={() => setHover(0)}>
+          {[1, 2, 3, 4, 5].map(i => (
+            <button key={i} type="button" role="radio" aria-checked={rating === i} aria-label={i + ' star' + (i > 1 ? 's' : '')}
+              onClick={() => setRating(i)} onMouseEnter={() => setHover(i)}><Star on={i <= (hover || rating)} size={30} /></button>))}
+          <span className="rate-word">{words[hover || rating]}</span>
+        </div>
+        <label className="flabel" htmlFor="revCid">Your CID</label>
+        <Input id="revCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} autoComplete="off" clearable={false} />
+        <label className="flabel">Product (optional)</label>
+        <Select items={products} value={product} onValueChange={setProduct} aria-label="Product" style={{ width: '100%' }} />
+        <label className="flabel" htmlFor="revTxt">Your experience</label>
+        <textarea id="revTxt" className="rtext" rows={4} maxLength={400} required value={comment} onChange={e => setComment(e.target.value)}
+          placeholder="How was ordering, activation and support?" />
+        <div className="muted small right">{comment.length}/400</div>
+        <Msg err={err} />
+        <div className="mrow"><Button type="button" size="lg" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button type="submit" variant="filled" size="lg" loading={busyNow}>Post review</Button></div>
+        <p className="muted small center">Only Orbix customers can post. Your first name and last initial are shown, never your CID.</p>
+      </form>}
+    </Modal>);
+}
+
+/* ------------------------------ register ------------------------------ */
+function Register({ catalog, preset, onBack, onMyOrders, onDone, onOpenAccount }) {
+  const orderable = catalog.filter(p => p.plans.length);
+  const [productId, setProductId] = useState(preset ? preset.productId : '');
+  const [planName, setPlanName] = useState(preset ? preset.plan : '');
+  const [pm, setPm] = useState('');
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [policyRead, setPolicyRead] = useState(false);
+  const [agree, setAgree] = useState(false);
+  const [err, setErr] = useState(''); const [existing, setExisting] = useState(false);
+  const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
+  const p = catalog.find(x => x.productId === productId);
+  const pl = p && (p.plans.find(x => x.name === planName) || p.plans[0]);
+  useEffect(() => { if (p && !p.plans.some(x => x.name === planName) && p.plans[0]) setPlanName(p.plans[0].name); }, [p, planName]);
+  const needAddr = p && (CFG.addressProducts || []).some(k => String(p.name || '').toLowerCase().includes(String(k).toLowerCase()));
+  const num = n => (needAddr ? n + 1 : n) + '. ';
+
+  const submit = async e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target));
+    data.productId = productId; data.plan = pl ? pl.name : ''; data.paymentMethod = pm; data.agreePolicy = agree ? '1' : '';
+    setErr(''); setExisting(false); setBusy(true);
+    try {
+      const r = await run('registerCustomer', data);
+      if (r.existing) { setExisting(true); return; }
+      setDone(r); onDone(r); window.scrollTo(0, 0);
+    } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+  };
+
+  return (
+    <main className="shell page narrowpage viewfade">
+      <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
+      {done ? <div className="card center">
+        <div className="muted">Welcome, {done.name}! Your Customer ID is</div>
+        <div className="cid-big">{done.cid}</div>
+        <p className="muted">Save it. You'll use only this CID next time. We've also emailed it to you.</p>
+        {done.requestId && <p>Your request <b className="mono">{done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you on WhatsApp.</p>}
+        <div className="mrow center">
+          <Button size="lg" onClick={() => { navigator.clipboard && navigator.clipboard.writeText(done.cid); toast('CID copied'); }}>Copy CID</Button>
+          <a className="btn line lg" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, I just registered. My CID is ${done.cid}.`)}>Message us on WhatsApp</a>
+          <Button variant="filled" size="lg" onClick={() => onOpenAccount(done.cid)}>Open my account</Button>
+        </div>
+      </div>
+      : <div className="card">
+        <div className="form-head"><h2>Create your account</h2>
+          <p>Fill in the fields marked <span className="req">*</span>. You get your Customer ID (CID) right after you submit.</p></div>
+        <form onSubmit={submit} autoComplete="on">
+          <fieldset className="fs"><legend>1. Personal information</legend>
+            <div className="field"><label>Full name <span className="req">*</span></label><input name="name" required autoComplete="name" placeholder="e.g. Tahasin Kabir" /></div>
+            <div className="grid g2">
+              <div className="field"><label>Email address <span className="req">*</span></label><input name="email" type="email" required autoComplete="email" placeholder="e.g. you@gmail.com" /></div>
+              <div className="field"><label>Phone number (WhatsApp) <span className="req">*</span></label><input name="whatsapp" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" /></div>
+            </div>
+          </fieldset>
+          <fieldset className="fs"><legend>2. Product you want</legend>
+            <div className="grid g2">
+              <div className="field"><label>Product <span className="req">*</span></label>
+                <select required value={productId} onChange={e => setProductId(e.target.value)}>
+                  <option value="">{orderable.length ? '— Select a product —' : 'Loading available products…'}</option>
+                  {orderable.map(x => <option key={x.productId} value={x.productId}>{x.name}{x.category ? ' · ' + x.category : ''}</option>)}
+                </select></div>
+              <div className="field"><label>Plan <span className="req">*</span></label>
+                <select required value={pl ? pl.name : ''} onChange={e => setPlanName(e.target.value)} disabled={!p}>
+                  {p ? p.plans.map(x => <option key={x.name} value={x.name}>{planType(x)} · {durText(x.months)} — {money(x.price)}</option>)
+                    : <option value="">— Select a product first —</option>}
+                </select></div>
+            </div>
+            {pl && <div className="muted small">Price: <b>{money(pl.price)}</b> · {planType(pl)} · {durText(pl.months)}{p.url && <> · <a href={p.url} target="_blank" rel="noopener">Website ↗</a></>}</div>}
+          </fieldset>
+          {needAddr && <fieldset className="fs"><legend>3. Billing address <span className="muted">(ChatGPT / Claude only)</span></legend>
+            <div className="warn info"><div>{CFG.addressWarning || ''}</div></div>
+            <div className="field"><label>Address <span className="req">*</span></label><input name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+            <div className="grid g2">
+              <div className="field"><label>City <span className="req">*</span></label><input name="city" required autoComplete="address-level2" placeholder="e.g. Chattogram" /></div>
+              <div className="field"><label>Postal code <span className="req">*</span></label><input name="postalCode" required autoComplete="postal-code" inputMode="numeric" placeholder="e.g. 4100" /></div>
+            </div>
+          </fieldset>}
+          <fieldset className="fs"><legend>{num(3)}Payment method</legend>
+            <div className="field"><label>Preferred payment method <span className="req">*</span></label>
+              <select required value={pm} onChange={e => setPm(e.target.value)}>
+                <option value="">— Select —</option>
+                {(CFG.methods || []).map(m => <option key={m.name} value={m.name}>{m.label || m.name}</option>)}
+              </select></div>
+            <Html as="div" html={feeWarning(pm)} />
+          </fieldset>
+          <fieldset className="fs"><legend>{num(4)}Policy &amp; Rules</legend>
+            <Button type="button" size="md" onClick={() => { setPolicyOpen(true); setPolicyRead(true); }}>Read Policy &amp; Rules</Button>
+            <label className="check"><input type="checkbox" required disabled={!policyRead} checked={agree} onChange={e => setAgree(e.target.checked)} />
+              <span>I have read and agree to the Orbix Policy &amp; Rules. {!policyRead && <span className="muted">(open it first)</span>}</span></label>
+          </fieldset>
+          <label className="check"><input type="checkbox" required /> I confirm that the information above is correct.</label>
+          <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit &amp; get my CID</Button>
+          <Msg err={err} />
+          {existing && <div className="msg err">This WhatsApp number is already registered. Use <a href="#" onClick={e => { e.preventDefault(); onMyOrders(); }}>My Orders</a> with your CID, or message us on WhatsApp if you forgot it.</div>}
+        </form>
+      </div>}
+      <Modal open={policyOpen} onOpenChange={setPolicyOpen} title="Orbix Policy & Rules" size="lg"
+        footer={<><Button size="lg" onClick={() => setPolicyOpen(false)}>Close</Button><Button variant="filled" size="lg" onClick={() => { setAgree(true); setPolicyOpen(false); }}>I agree</Button></>}>
+        <div className="policy">{CFG.policy || ''}</div>
+      </Modal>
+    </main>);
+}
+
+/* ------------------------------ account ------------------------------ */
+function Account({ acc, onBack, onShop, onReview, onSwitch }) {
+  const { customer: c, purchases, subscriptions: subs, requests, summary: s } = acc;
+  const [tab, setTab] = useState('subs');
+  const invs = {};
+  purchases.forEach(p => { const i = invs[p.invoiceId] = invs[p.invoiceId] || { id: p.invoiceId, date: p.date, status: p.paymentStatus, items: [] }; i.items.push(p); });
+  const invList = Object.values(invs).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+  const left = x => x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago';
+  return (
+    <main className="shell page widepage viewfade">
+      <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
+      <div className="card acc-head">
+        <div className="acc-who"><span className="av">{initials(c.name)}</span>
+          <div><div className="muted small">Welcome back</div><div className="acc-name">{c.name}</div>
+            <div className="muted"><span className="mono">{c.cid}</span> · Member since {c.registeredAt} {c.status && c.status !== 'Active' && <Html html={badge(c.status)} />}</div></div></div>
+        <div className="mrow"><Button variant="filled" onClick={onShop}>Order a product</Button><Button onClick={onReview}>Write a review</Button><Button onClick={onSwitch}>Switch CID</Button></div>
+      </div>
+      <div className="stats3">
+        <div className="stat"><div className="k">Active subscriptions</div><div className="v">{s.active}</div></div>
+        <div className="stat"><div className="k">Expiring soon</div><div className="v" style={{ color: s.expiring ? 'var(--amber)' : 'inherit' }}>{s.expiring}</div></div>
+        <div className="stat"><div className="k">Invoices</div><div className="v">{invList.length}</div></div>
+      </div>
+      <SegmentedControl className="acc-tabs" aria-label="Account sections" value={tab} onValueChange={setTab} size="lg"
+        items={[{ value: 'subs', label: 'Subscriptions' }, { value: 'inv', label: 'Invoices' }, { value: 'req', label: 'Requests' }]} />
+      {tab === 'subs' && <div className="card tabfade">
+        <h3>My subscriptions</h3>
+        {subs.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Service</th><th className="hide-sm">Started</th><th>Expiry date</th><th>Status</th><th /></tr></thead><tbody>
+          {subs.map((x, i) => <tr key={i}><td><b>{x.service}</b>{x.plan && <div className="muted">{x.plan}</div>}</td>
+            <td className="hide-sm">{x.startDate || '—'}</td><td><b>{x.expiryDate}</b><div className="muted">{left(x)}</div></td>
+            <td><Html html={badge(x.state)} /></td>
+            <td className="right">{!['Renewed', 'Cancelled'].includes(x.state) && <a className="btn line sm" target="_blank" rel="noopener"
+              href={wa(`Hi ${BRAND}, I want to renew ${x.service}${x.plan ? ' (' + x.plan + ')' : ''}. My CID is ${c.cid}.`)}>Renew</a>}</td></tr>)}
+        </tbody></table></div> : <p className="muted">No subscriptions yet.</p>}
+      </div>}
+      {tab === 'inv' && <div className="card tabfade">
+        <h3>My invoices</h3>
+        {invList.length ? <div className="inv-list">{invList.map(i => <div className="inv-row" key={i.id}>
+          <div><div className="mono b">{i.id}</div><div className="muted small">{i.date}</div></div>
+          <div className="inv-items">{i.items.map((p, k) => <div key={k}><b>{p.service}</b>{p.plan && <span className="muted"> · {p.plan}</span>}{p.expiryDate && <span className="muted small"> · until {p.expiryDate}</span>}</div>)}</div>
+          <div className="mrow"><Html html={badge(i.status)} /><a className="btn line sm" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, please send me invoice ${i.id}. My CID is ${c.cid}.`)}>Get PDF</a></div>
+        </div>)}</div> : <p className="muted">No invoices yet.</p>}
+      </div>}
+      {tab === 'req' && <div className="card tabfade">
+        <h3>My product requests</h3>
+        {requests.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Request</th><th>Product / plan</th><th className="hide-sm">Date</th><th>Status</th></tr></thead><tbody>
+          {requests.map(r => <tr key={r.requestId}><td className="mono">{r.requestId}</td><td><b>{r.product}</b><div className="muted">{r.plan}</div></td>
+            <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>)}
+        </tbody></table></div> : <p className="muted">No requests yet. <a href="#products" onClick={onShop}>Browse products</a></p>}
+      </div>}
+    </main>);
+}
+
+createRoot(document.getElementById('root')).render(<App />);
