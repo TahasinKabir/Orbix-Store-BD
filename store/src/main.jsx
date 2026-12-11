@@ -123,8 +123,6 @@ function App() {
     return a;
   }, []);
 
-  /* WhatsApp button follows the CID once we know it */
-  const waText = myCid ? `Hi ${BRAND}, my CID is ${myCid}.` : `Hi ${BRAND}, I need help with a subscription.`;
 
   /* Live refresh: a tiny fingerprint every second; data is fetched again only when it changed. Paused while hidden. */
   const accRef = useRef(acc); accRef.current = acc;
@@ -170,7 +168,6 @@ function App() {
       onReview={() => setReviewOpen(true)}
       onSwitch={() => { setAcc(null); setMyCid(''); goHome(''); setCidOpen(true); }} />}
     <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
-    <a className="wa-fab" href={wa(waText)} target="_blank" rel="noopener" title="Chat on WhatsApp" aria-label="Chat on WhatsApp" dangerouslySetInnerHTML={{ __html: WA_SVG }} />
 
     <CidModal open={cidOpen} onOpenChange={setCidOpen} onLookup={loadAccount} onRegister={openRegister} />
     <DetailSheet p={detail} k={detail ? sel[detail.productId] || 0 : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
@@ -295,7 +292,7 @@ const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail 
   const head = (<>
     <button type="button" className="ph" onClick={() => onDetail(p)} aria-label={'Details of ' + p.name}><StoreIcon p={p} /><span><span className="pname">{p.name}</span>
       <span className="catx">{catKey(p.category) === 'AI' ? 'AI' : (p.category || 'OTT')} · Details</span></span></button>
-    <div className="pdesc">{p.description || ''}</div></>);
+    {p.description ? <div className="pdesc">{p.description}</div> : null}</>);
   if (!p.plans.length) return (
     <article className="pcard" data-reveal="" data-stagger="">{head}
       <div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
