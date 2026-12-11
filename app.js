@@ -85,6 +85,9 @@ app.post(['/api', '/exec'], async (req, res) => {
   res.set('Cache-Control', 'no-store').json(out);
 });
 
+/* Fingerprint / Face ID sign-in for admins (passkeys) */
+app.use('/api/passkey', require('./lib/passkeys').router);
+
 /* ------------------------ live refresh check ------------------------
  * GET /api/live?cid=CID-2601D  →  {"ok":true,"products":"<hash>","account":"<hash>|null"}
  * The store page polls this every second. It is one small read-only query (no lock, no full data load),

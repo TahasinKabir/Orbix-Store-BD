@@ -59,6 +59,10 @@
       <div class="field"><label>Password</label><input name="pw" type="password" autocomplete="current-password" required></div>
       <button class="btn block" type="submit">Log in</button>
     </form>
+    <div id="pkLoginWrap" class="hidden">
+      <div class="or-line"><span>or</span></div>
+      <button class="btn ghost block" type="button" id="pkLoginBtn"><svg class="fp-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 11v3.5c0 2-.6 3.9-1.7 5.5"/><path d="M8.6 7.5A5 5 0 0 1 17 11v1.5c0 1.6-.2 3.2-.6 4.7"/><path d="M7 11a5 5 0 0 1 .5-2.2"/><path d="M7 14v-3"/><path d="M5.2 17.5c.5-1.1.8-2.3.8-3.5"/><path d="M4.2 9.5A8 8 0 0 1 19.6 8.5"/><path d="M20 12c0 2.6-.4 5-1.2 7"/><path d="M14.5 14c0 2.6-.5 5-1.6 7"/></svg><span>Sign in with fingerprint</span></button>
+    </div>
     <div id="loginMsg"></div>
   </div>
 
@@ -162,6 +166,82 @@
       e.target.reset(); showApp(true); await load(); nfStart();
     } catch (err) { $('#loginMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
   };
+
+  /* ---------------- fingerprint / Face ID sign-in (passkeys) ---------------- */
+  const b64u = {
+    dec: s => { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); const b = atob(s + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)).buffer; },
+    enc: buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  };
+  const PK_OK = !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+  async function pkApi(path, body, method){
+    const r = await fetch('/api/passkey/' + path, { method: method || 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': TOKEN || '' },
+      body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
+    const d = await r.json().catch(() => ({ ok: false, error: 'The server did not answer. Please try again.' }));
+    if (!d.ok) { if (d.error === 'SESSION_EXPIRED') { logout(); throw new Error('Session expired. Please log in again.'); } throw new Error(d.error || 'Something went wrong.'); }
+    return d;
+  }
+  const pkCancelled = e => e && (e.name === 'NotAllowedError' || e.name === 'AbortError');
+  const credJSON = c => {
+    const r = c.response, out = { id: c.id, rawId: b64u.enc(c.rawId), type: c.type, clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {},
+      authenticatorAttachment: c.authenticatorAttachment || undefined, response: { clientDataJSON: b64u.enc(r.clientDataJSON) } };
+    if (r.attestationObject) { out.response.attestationObject = b64u.enc(r.attestationObject); out.response.transports = r.getTransports ? r.getTransports() : []; }
+    if (r.authenticatorData) { out.response.authenticatorData = b64u.enc(r.authenticatorData); out.response.signature = b64u.enc(r.signature);
+      if (r.userHandle) out.response.userHandle = b64u.enc(r.userHandle); }
+    return out;
+  };
+  async function pkSignIn(btn){
+    $('#loginMsg').innerHTML = '';
+    try {
+      const r = await busy(btn, async () => {
+        const o = await pkApi('login-options');
+        const opt = o.options;
+        const cred = await navigator.credentials.get({ publicKey: { challenge: b64u.dec(opt.challenge), rpId: opt.rpId, timeout: opt.timeout,
+          userVerification: opt.userVerification, allowCredentials: [] } });
+        return (await pkApi('login', { id: o.id, response: credJSON(cred) })).result;
+      });
+      TOKEN = r.token; ADMIN = r.id; store.set('orbix_t', TOKEN); store.set('orbix_a', ADMIN); store.set('orbix_n', r.name || r.id); store.set('orbix_r', r.role || ''); store.set('orbix_av', r.avatar || ''); TEAM = null;
+      showApp(true); await load(); nfStart();
+    } catch (err) {
+      if (pkCancelled(err)) return;
+      $('#loginMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`;
+    }
+  }
+  if (PK_OK) { $('#pkLoginWrap').classList.remove('hidden'); $('#pkLoginBtn').onclick = e => pkSignIn(e.currentTarget); }
+
+  async function pkAddDevice(){
+    const o = (await pkApi('register-options')).options;
+    let cred;
+    try {
+      cred = await navigator.credentials.create({ publicKey: {
+        challenge: b64u.dec(o.challenge), rp: o.rp, timeout: o.timeout, attestation: o.attestation,
+        user: { id: b64u.dec(o.user.id), name: o.user.name, displayName: o.user.displayName },
+        pubKeyCredParams: o.pubKeyCredParams, authenticatorSelection: o.authenticatorSelection,
+        excludeCredentials: (o.excludeCredentials || []).map(c => ({ type: 'public-key', id: b64u.dec(c.id), transports: c.transports })) } });
+    } catch (e) {
+      if (e && e.name === 'InvalidStateError') throw new Error('This device is already added.');
+      if (pkCancelled(e)) return null;
+      throw e;
+    }
+    return pkApi('register', { response: credJSON(cred) });
+  }
+  const FP_ICO = `<svg class="fp-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 11v3.5c0 2-.6 3.9-1.7 5.5"/><path d="M8.6 7.5A5 5 0 0 1 17 11v1.5c0 1.6-.2 3.2-.6 4.7"/><path d="M7 11a5 5 0 0 1 .5-2.2"/><path d="M7 14v-3"/><path d="M5.2 17.5c.5-1.1.8-2.3.8-3.5"/><path d="M4.2 9.5A8 8 0 0 1 19.6 8.5"/><path d="M20 12c0 2.6-.4 5-1.2 7"/><path d="M14.5 14c0 2.6-.5 5-1.6 7"/></svg>`;
+  const fmtDay = iso => { const d = new Date(String(iso).replace(' ', 'T')); return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+  async function pkCard(){
+    const el = $('#pkCard'); if (!el) return;
+    const body = $('#pkList');
+    if (!PK_OK) { body.innerHTML = '<div class="muted">This browser cannot use fingerprint sign-in. Open the admin panel in Safari, Chrome or Edge.</div>'; $('#pkAdd').classList.add('hidden'); return; }
+    try {
+      const d = await pkApi('list', null, 'GET');
+      const here = d.items.filter(i => i.rp_id === d.here), other = d.items.filter(i => i.rp_id !== d.here);
+      const row = i => `<div class="pk-row"><span class="pk-ico">${FP_ICO}</span><span class="pk-txt"><b>${esc(i.name)}</b>
+          <small>Added ${esc(fmtDay(i.created))}${i.used ? ' · last used ' + esc(nfAgo(i.used)) : ' · not used yet'}${i.rp_id !== d.here ? ' · works on ' + esc(i.rp_id) : ''}</small></span>
+          <button class="btn sm ghost" data-pkdel="${esc(i.id)}" title="Remove this device">Remove</button></div>`;
+      body.innerHTML = d.items.length ? [...here, ...other].map(row).join('')
+        : '<div class="muted">No devices yet. Add this phone or computer, then log in with its fingerprint, Face ID or Windows Hello.</div>';
+      $$('#pkList [data-pkdel]').forEach(b => b.onclick = () => confirm('Remove this device? It will no longer sign in with fingerprint.') &&
+        busy(b, () => pkApi('delete', { id: b.dataset.pkdel }).then(() => { toast('Device removed'); pkCard(); }, e => toast(errMsg(e)))));
+    } catch (e) { body.innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }
+  }
   $('#refreshBtn').onclick = async e => {
     const b = e.currentTarget; if (b.classList.contains('loading')) return;
     b.classList.add('loading'); b.setAttribute('aria-busy', 'true');           // only the inner icon spins (see .icon-btn.loading .ico)
@@ -2082,6 +2162,10 @@
               <div class="field"><label>New password (min 8)</label><input name="nw" type="password" minlength="8" required></div>
               <button class="btn" type="submit">Update password</button><div id="pwMsg"></div>
             </form></div>
+          <div class="card" id="pkCard"><div class="row between"><h3 style="margin:0">Fingerprint sign-in</h3>
+              <button class="btn sm" id="pkAdd" type="button">Add this device</button></div>
+            <div class="muted" style="font-size:13px;margin:6px 0 10px">Log in with your fingerprint, Face ID or Windows Hello instead of typing your password. Your password still works.</div>
+            <div id="pkList"><div class="muted">Loading…</div></div><div id="pkMsg"></div></div>
           <div class="card" id="setMsg"><div class="row between"><h3 style="margin:0">Messages to customers</h3>${isMain ? '<button class="btn sm" id="msgEdit">Change sender</button>' : ''}</div>
             <div style="margin-top:10px">
               <div class="sumrow"><span class="muted">Emails sent from</span><b>${esc(ct.sendFrom || ct.defaults?.notifyEmails || '—')}</b></div>
@@ -2172,6 +2256,10 @@
     $('#polForm').onsubmit = async e => { e.preventDefault(); const t = $('#polText').value;
       try { await busy(e.submitter, () => api('adminSavePolicy', t)); CFG.policy = t.trim(); msg('#polMsg', 1, 'Saved. Customers will see the new Policy & Rules.'); }
       catch (err) { msg('#polMsg', 0, errMsg(err)); } };
+    pkCard();
+    $('#pkAdd').onclick = async e => { $('#pkMsg').innerHTML = '';
+      try { const r = await busy(e.currentTarget, pkAddDevice); if (r) { toast('Added ' + r.name); pkCard(); } }
+      catch (err) { msg('#pkMsg', 0, errMsg(err)); } };
     $('#pwForm').onsubmit = async e => { e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
       try { await busy(e.submitter, () => api('adminChangePassword', fd.old, fd.nw)); e.target.reset(); msg('#pwMsg', 1, 'Password updated.'); }
       catch (err) { msg('#pwMsg', 0, errMsg(err)); } };

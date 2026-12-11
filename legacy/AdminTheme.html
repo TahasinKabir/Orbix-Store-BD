@@ -369,6 +369,16 @@
     .tbl tr:hover td{background:transparent}
   }
   @media(prefers-reduced-motion:reduce){ .modal .card,.modal-out > .card{animation:none!important} }
+  /* fingerprint sign-in */
+  .or-line{display:flex;align-items:center;gap:10px;margin:14px 0 12px;color:var(--muted);font-size:12px}
+  .or-line::before,.or-line::after{content:"";flex:1;height:1px;background:var(--line)}
+  #pkLoginBtn{display:flex;align-items:center;justify-content:center;gap:8px}
+  .fp-ico{width:20px;height:20px;flex:none}
+  .pk-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+  .pk-row:first-child{border-top:0}
+  .pk-ico{width:36px;height:36px;border-radius:10px;background:var(--hover);display:grid;place-items:center;flex:none}
+  .pk-txt{flex:1;min-width:0;display:flex;flex-direction:column}
+  .pk-txt small{color:var(--muted);font-size:12px}
 </style>
 
 

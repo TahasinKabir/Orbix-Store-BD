@@ -469,6 +469,17 @@ function adminLogin(id, password) {
   return { token: token, id: id, name: me.name || id, role: me.role || 'Admin', avatar: me.avatar || '' };
 }
 
+/** Website only: start a session after the server has checked the admin's passkey (fingerprint / Face ID).
+ *  Ends in _ so pages cannot call it directly. */
+function passkeyLogin_(id) {
+  const me = findBy_(SHEETS.ADMINS, 'id', String(id || ''));
+  if (!me) throw new Error('This admin no longer exists. Log in with an ID and password.');
+  const token = Utilities.getUuid();
+  CacheService.getScriptCache().put('S_' + token, me.id, CONFIG.SESSION_SECONDS);
+  log_(me.id, 'LOGIN', 'fingerprint');
+  return { token: token, id: me.id, name: me.name || me.id, role: me.role || 'Admin', avatar: me.avatar || '' };
+}
+
 function adminLogout(token) {
   if (token) CacheService.getScriptCache().remove('S_' + token);
   return true;
