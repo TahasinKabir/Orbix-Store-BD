@@ -4,11 +4,21 @@
   <base target="_top">
   <meta charset="utf-8">
   <?!= include('Styles') ?>
+  <script>/* theme before first paint: saved choice, else the system setting */
+    (function(){ var t = null; try { t = localStorage.getItem('orbix_theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t); })();</script>
+  <?!= include('AdminTheme') ?>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
     <div class="logo"><div class="brandlogo" role="img" aria-label="Orbix"></div><div class="tag">Admin Panel</div></div>
+    <div class="row" style="gap:12px;flex-wrap:nowrap">
+    <button class="icon-btn theme-btn" id="themeBtn" title="Switch light / dark" aria-label="Switch light or dark mode">
+      <svg class="ico i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      <svg class="ico i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+    </button>
     <div class="row hidden" id="topActions" style="gap:12px">
       <div class="nf-wrap">
         <button class="icon-btn" id="bellBtn" title="Notifications" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">
@@ -31,12 +41,13 @@
         </button>
         <div class="av-menu hidden" id="avMenu">
           <div class="av-head"><span id="avInit2"><span class="av">A</span></span><div><b id="whoami2">admin</b><div class="muted" style="font-size:12px">Signed in</div></div></div>
-          <button data-am="settings">⚙ Settings</button>
-          <button data-am="password">🔑 Change password</button>
-          <button data-am="admins">👥 Admin team</button>
-          <button data-am="logout" class="danger">⎋ Log out</button>
+          <button data-am="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</button>
+          <button data-am="password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Change password</button>
+          <button data-am="admins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Admin team</button>
+          <button data-am="logout" class="danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button>
         </div>
       </div>
+    </div>
     </div>
   </div>
 
@@ -80,6 +91,18 @@
 </div>
 
 <script>const CFG = <?!= JSON.stringify(config) ?>;</script>
+<script>
+  /* light / dark toggle: remembers the choice; with no saved choice it follows the system */
+  (function(){
+    var root = document.documentElement, mq = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
+    var saved = function(){ try { return localStorage.getItem('orbix_theme'); } catch (e) { return null; } };
+    document.getElementById('themeBtn').onclick = function(){
+      var t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', t); try { localStorage.setItem('orbix_theme', t); } catch (e) {}
+    };
+    if (mq && mq.addEventListener) mq.addEventListener('change', function(e){ if (!saved()) root.setAttribute('data-theme', e.matches ? 'dark' : 'light'); });
+  })();
+</script>
 <?!= include('Shared') ?>
 <script>
   /* ---------------- session ---------------- */
@@ -135,12 +158,21 @@
    */
   const NF = { v: null, items: [], known: null, seen: 0, timer: null, busy: false, stale: false, last: 0, title: document.title };
   const NF_MS = 2000, NF_HIDDEN_MS = 15000;
+  const NF_SVG = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const NF_ICO = {
+    order: NF_SVG('<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>'),
+    warn: NF_SVG('<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>'),
+    mail: NF_SVG('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'),
+    sleep: NF_SVG('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'),
+    sys: NF_SVG('<circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M1 12h3M20 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/>'),
+    edit: NF_SVG('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+  };
   const NF_KIND = {
-    NEW_ORDER:  { ico: '🆕', cls: 'order', tab: 'requests',  t: () => 'New customer order' },
-    REQUEST:    { ico: '🛒', cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
-    EMAIL_FAIL: { ico: '⚠️', cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
-    AUTO_RELEASE_READY_MAIL: { ico: '📭', cls: 'sys', tab: 'mails', t: () => 'Ready mail auto-released' },
-    MARK_INACTIVE: { ico: '💤', cls: 'sys', tab: 'customers', t: () => 'Customers marked inactive' },
+    NEW_ORDER:  { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: () => 'New customer order' },
+    REQUEST:    { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
+    EMAIL_FAIL: { ico: NF_ICO.warn, cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
+    AUTO_RELEASE_READY_MAIL: { ico: NF_ICO.mail, cls: 'sys', tab: 'mails', t: () => 'Ready mail auto-released' },
+    MARK_INACTIVE: { ico: NF_ICO.sleep, cls: 'sys', tab: 'customers', t: () => 'Customers marked inactive' },
     ADD_CUSTOMER: { tab: 'customers' }, UPDATE_CUSTOMER: { tab: 'customers' }, CREATE_INVOICE: { tab: 'invoices' }, UPDATE_INVOICE: { tab: 'invoices' },
     DELETE_INVOICE: { tab: 'invoices' }, PAYMENT: { tab: 'invoices' }, EMAIL_INVOICE: { tab: 'invoices' }, SUB_STATUS: { tab: 'subs' },
     ADD_PRODUCT: { tab: 'products' }, UPDATE_PRODUCT: { tab: 'products' }, DELETE_PRODUCT: { tab: 'products' }, DELETE_REQUEST: { tab: 'requests' },
@@ -159,7 +191,7 @@
   function nfInfo(a){
     const k = NF_KIND[a.action] || {};
     const sys = a.actor === 'system';
-    return { ico: k.ico || (sys ? '⚙️' : '✏️'), cls: k.cls || (sys ? (/FAIL/.test(a.action) ? 'warn' : 'sys') : 'change'), tab: k.tab || '',
+    return { ico: k.ico || (sys ? NF_ICO.sys : NF_ICO.edit), cls: k.cls || (sys ? (/FAIL/.test(a.action) ? 'warn' : 'sys') : 'change'), tab: k.tab || '',
              title: k.t ? k.t(a) : (sys ? 'System: ' + nfWords(a.action) : a.actor + ' ' + nfWords(a.action)) };
   }
   /** Notifications worth showing: everything except your own actions. */
@@ -348,7 +380,7 @@
       const v = Math.max(0, Number(x.value) || 0); if (!v) return '';
       const len = v / total * C, dash = Math.max(len - gap, 0.01);
       const pct = Math.round(v / total * 100);
-      const el = `<circle class="dn-seg" r="${r}" cx="60" cy="60" fill="none" stroke="${x.color}" stroke-width="14" stroke-dasharray="${dash} ${C - dash}" stroke-dashoffset="${-off}"><title>${esc(x.label)}: ${esc(money(v))} (${pct}%)</title></circle>`;
+      const el = `<circle class="dn-seg" r="${r}" cx="60" cy="60" fill="none" style="stroke:${x.color}" stroke-width="14" stroke-dasharray="${dash} ${C - dash}" stroke-dashoffset="${-off}"><title>${esc(x.label)}: ${esc(money(v))} (${pct}%)</title></circle>`;
       off += len; return el;
     }).join('') : '';
     return `<div class="donut">
@@ -388,29 +420,29 @@
       </div>
 
       <div class="card" style="margin-bottom:14px">
-        <h3 style="margin-top:0">📊 This month at a glance</h3>
+        <h3 style="margin-top:0">This month at a glance</h3>
         <div class="grid g2">
           ${donut('Sales: this month vs last month', [
-              { label: 'This month · ' + monthName(D.today.slice(0, 7)), value: s.monthSales || 0, color: '#0891b2' },
-              { label: 'Last month · ' + LM, value: s.lastMonthSales || 0, color: '#6366f1' }],
+              { label: 'This month · ' + monthName(D.today.slice(0, 7)), value: s.monthSales || 0, color: 'var(--text)' },
+              { label: 'Last month · ' + LM, value: s.lastMonthSales || 0, color: 'var(--faint)' }],
             salesChange, 'vs last month')}
           ${donut('Profit vs expenses vs due (this month)', [
-              { label: 'Profit', value: s.monthProfit || 0, color: '#10b981' },
-              { label: 'Expenses', value: s.monthExpenses || 0, color: '#6366f1' },
-              { label: 'Due (unpaid)', value: s.monthDue || 0, color: '#ef4444' }],
+              { label: 'Profit', value: s.monthProfit || 0, color: '#34C759' },
+              { label: 'Expenses', value: s.monthExpenses || 0, color: '#8E8E93' },
+              { label: 'Due (unpaid)', value: s.monthDue || 0, color: '#FF3B30' }],
             moneyPct(s.monthProfit, (s.monthProfit || 0) + (s.monthExpenses || 0) + (s.monthDue || 0)), 'is profit')}
         </div>
       </div>
 
       <div class="card" style="margin-bottom:14px">
         <div class="row between" style="margin-bottom:10px">
-          <h3 style="margin:0">🔔 Today's reminders <span class="muted" style="font-weight:500">· ${esc(D.today)}</span></h3>
+          <h3 style="margin:0">Today's reminders <span class="muted" style="font-weight:500">· ${esc(D.today)}</span></h3>
           <div class="row">
             <button class="btn sm" id="sendAll" ${R.pending ? '' : 'disabled'}>Send all pending emails (${R.pending})</button>
             <button class="btn ghost sm" id="sendDigest">Email me this list</button>
           </div>
         </div>
-        <p class="muted" style="margin-top:0">Automatic: every day at ~${CFG.dailyHour}:00 a reminder email goes from your Gmail to each customer whose subscription ends in ${CFG.remindDays.join(' / ')} day(s). <b>✉ Email</b> opens the same formal renewal email so you can edit and send it now. <b>WhatsApp</b> sends a short message from your WhatsApp.</p>
+        <p class="muted" style="margin-top:0">Automatic: every day at ~${CFG.dailyHour}:00 a reminder email goes from your Gmail to each customer whose subscription ends in ${CFG.remindDays.join(' / ')} day(s). <b>Email</b> opens the same formal renewal email so you can edit and send it now. <b>WhatsApp</b> sends a short message from your WhatsApp.</p>
         ${R.due.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Service</th><th>Expiry</th><th>Email</th><th></th></tr></thead><tbody>
           ${R.due.map(r => `<tr><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
             <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
@@ -418,28 +450,28 @@
             <td>${r.sentToday ? '<span class="badge b-Paid">Sent</span>' : r.email ? '<span class="badge b-Partial">Pending</span>' : '<span class="badge b-Unpaid">No email</span>'}</td>
             <td class="right"><div class="row" style="justify-content:flex-end">
               ${contactBtns(r, r.waText || renewMsg(r))}
-              ${r.email ? `<button class="btn ghost sm" data-rmail="${esc(r.subId)}">✉ Email</button>` : ''}
+              ${r.email ? `<button class="btn ghost sm" data-rmail="${esc(r.subId)}">Email</button>` : ''}
               <button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted">No renewals due today 🎉</p>'}
+          </tbody></table></div>` : '<p class="muted">No renewals due today.</p>'}
       </div>
 
       <div class="grid g2">
         <div class="card">
-          <h3>⏰ Expired, not renewed (last ${CFG.expiredDays} days)</h3>
+          <h3>Expired, not renewed (last ${CFG.expiredDays} days)</h3>
           ${R.expired.length ? `<table class="tbl"><tbody>${R.expired.map(r => `<tr>
             <td><b>${esc(r.name)}</b><div class="muted">${esc(r.service)} · ${esc(r.expiryDate)}</div></td>
             <td class="right"><div class="row" style="justify-content:flex-end">${contactBtns(r, r.waText || renewMsg(r))}
-            ${r.email ? `<button class="btn ghost sm" data-rmail="${esc(r.subId)}">✉ Email</button>` : ''}
+            ${r.email ? `<button class="btn ghost sm" data-rmail="${esc(r.subId)}">Email</button>` : ''}
             <button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">None</p>'}
         </div>
         <div class="card">
-          <h3>💳 Unpaid invoices · ${money(R.unpaidTotal)}</h3>
+          <h3>Unpaid invoices · ${money(R.unpaidTotal)}</h3>
           ${R.unpaid.length ? `<table class="tbl"><tbody>${R.unpaid.map(b => `<tr>
             <td><b>${esc(b.name)}</b><div class="muted mono">${esc(b.invoiceId)} · due ${money(b.due)}</div></td>
             <td class="right"><div class="row" style="justify-content:flex-end">
               ${contactBtns(b, payMsg(b))}
-              <button class="btn ghost sm" data-mail="${esc(b.cid)}" data-subj="${esc(CFG.brand + ': payment reminder for ' + b.invoiceId)}" data-msg="${esc(`Hi ${b.name},\n\nThis is a gentle reminder that invoice ${b.invoiceId} has ${money(b.due)} due.\n\n${CFG.paymentInfo.join('\n')}\n\nThank you,\n${CFG.owner || CFG.brand}`)}">✉ Email</button>
-              <button class="btn ghost sm" data-view="${esc(b.invoiceId)}">Open</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">All paid 👍</p>'}
+              <button class="btn ghost sm" data-mail="${esc(b.cid)}" data-subj="${esc(CFG.brand + ': payment reminder for ' + b.invoiceId)}" data-msg="${esc(`Hi ${b.name},\n\nThis is a gentle reminder that invoice ${b.invoiceId} has ${money(b.due)} due.\n\n${CFG.paymentInfo.join('\n')}\n\nThank you,\n${CFG.owner || CFG.brand}`)}">Email</button>
+              <button class="btn ghost sm" data-view="${esc(b.invoiceId)}">Open</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">All paid.</p>'}
         </div>
       </div>`;
     $('#sendAll').onclick = e => busy(e.currentTarget, async () => {
@@ -576,7 +608,7 @@
           <b style="color:${q.net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(q.net)}</b></div>
         <div class="sumrow total"><span>Customer pays</span><span>${money(q.pays)}</span></div>`;
     };
-    const who = () => { const c = findCust(cidVal($('[name=cid]', m))); $('#rqWho', m).innerHTML = c ? '✅ ' + esc(c.name) : ''; };
+    const who = () => { const c = findCust(cidVal($('[name=cid]', m))); $('#rqWho', m).innerHTML = c ? '<span style="color:var(--pos)">✓</span> ' + esc(c.name) : ''; };
     $('[name=cid]', m).oninput = who; who();
     $('#rqProd', m).onchange = fillPlans; $('#rqPlan', m).onchange = autoFill;
     $('#rqSell', m).oninput = sum; $('#rqCost', m).oninput = sum;
@@ -632,7 +664,7 @@
         <div class="scroll"><table class="tbl"><thead><tr><th>CID</th><th>Name</th><th>Contact</th><th class="hide-sm">Email</th><th class="hide-sm">Last order</th><th class="right">Total purchased</th><th class="right">Due</th><th></th></tr></thead><tbody>
         ${list.map(c => `<tr><td class="mono nowrap"><div class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</div></td>
           <td><b>${esc(c.name)}</b>
-            ${c.type === 'Company' ? `<div class="muted" style="font-size:11px">🏢 Company · ${esc(c.repName || '')}</div>` : ''}
+            ${c.type === 'Company' ? `<div class="muted" style="font-size:11px">Company · ${esc(c.repName || '')}</div>` : ''}
             ${!isActive(c) ? '<span class="badge b-Expired">Inactive</span>' : ''}</td>
           <td>${contactIcons(c)}</td>
           <td class="hide-sm"><div class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</div>${c.type === 'Company' && c.emails ? `<div class="muted" style="font-size:11px">${String(c.emails).split(',').length} emails</div>` : ''}</td>
@@ -668,7 +700,7 @@
     const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
     const m = modal(`<div class="row between"><div><h3 style="margin:0">${esc(c.name)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${badge(c.status || 'Active')}</h3>
         <div class="muted"><span class="mono">${esc(c.cid)}</span>${copyBtn(c.cid, 'CID')} · customer since ${esc(fmtWhen(c.registeredAt))}</div></div>
-        <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">✉ Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn ghost sm" data-close>Close</button></div></div>
+        <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn ghost sm" data-close>Close</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
           ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender))}
@@ -755,12 +787,12 @@
     const mainCid = c.cid || nextCidPreview();
     const m = modal(`<h3>${isNew ? 'Add customer' : 'Edit ' + esc(c.cid)}</h3>
       <form id="custForm" novalidate>
-        <div class="seg seg-2" id="cType" style="margin-bottom:12px"><button type="button" data-t="Individual">👤 Individual</button><button type="button" data-t="Company">🏢 Company</button></div>
+        <div class="seg seg-2" id="cType" style="margin-bottom:12px"><button type="button" data-t="Individual">Individual</button><button type="button" data-t="Company">Company</button></div>
         <div class="field" id="indPlan"><label>Plan the customer wants ${isNew ? '*' : ''}</label>
           <select name="product" id="cProd"><option value="">— Select plan —</option>${prodNames.map(n => `<option ${!isCo && prodStr.startsWith(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="Others">Others</option></select></div>
         <div id="indWrap">
           <div class="field"><label>Full name *</label><input name="name" value="${esc(isCo ? '' : c.name)}" placeholder="Tahasin Kabir"></div>
-          <div class="field"><label>Gender</label><div class="seg" id="cGender">${['Male','Female','Other'].map(g => `<button type="button" data-g="${g}" class="${gender === g ? 'on' : ''}">${g === 'Male' ? '♂ ' : g === 'Female' ? '♀ ' : ''}${g}</button>`).join('')}</div></div>
+          <div class="field"><label>Gender</label><div class="seg" id="cGender">${['Male','Female','Other'].map(g => `<button type="button" data-g="${g}" class="${gender === g ? 'on' : ''}">${g}</button>`).join('')}</div></div>
           <div class="grid g2">
             <div class="field"><label>WhatsApp <span class="muted">(optional)</span></label><input name="whatsapp" value="${esc(isCo ? '' : c.whatsapp)}" placeholder="01766968514" inputmode="tel"></div>
             <div class="field"><label>Email *</label><input name="email" type="email" value="${esc(isCo ? '' : c.email)}" placeholder="tahasinkabir@gmail.com"></div>
@@ -1026,7 +1058,7 @@
   function invWarn(methodName){
     const m = methodOf(methodName); if (!m || !(Number(m.fee) || Number(m.flat))) return '';
     const share = r2c((Number(m.fee) || 0) - (Number(m.costPct) || 0));
-    return `<div class="warn">⚠️ <div><b>Extra charge:</b> ${esc(m.label)} adds a ${esc(chargeText(m.fee, m.flat))} charge on the bill. ${esc(m.costPct)}% is the cash-out cost you pay and ${esc(share)}% goes to your profit. Pay with EBL (Eastern Bank) to avoid extra charges.</div></div>`;
+    return `<div class="warn"><div><b>Extra charge:</b> ${esc(m.label)} adds a ${esc(chargeText(m.fee, m.flat))} charge on the bill. ${esc(m.costPct)}% is the cash-out cost you pay and ${esc(share)}% goes to your profit. Pay with EBL (Eastern Bank) to avoid extra charges.</div></div>`;
   }
 
   function findCust(id){
@@ -1035,9 +1067,9 @@
   }
   function showCust(){
     const id = cidKey(INV.cid) ? INV.cid.trim().toUpperCase() : '', c = findCust(id);
-    $('#iCust').innerHTML = c ? `✅ <b>${esc(c.name)}</b>${c.type === 'Company' ? ' 🏢' : ''}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''} · ${esc(c.email)}${c.due > 0 ? ` · <span style="color:var(--neg)">previous due ${money(c.due)}</span>` : ''}` : (id ? '⚠️ Customer not found' : '');
+    $('#iCust').innerHTML = c ? `<span style="color:var(--pos)">✓</span> <b>${esc(c.name)}</b>${c.type === 'Company' ? ' · Company' : ''}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''} · ${esc(c.email)}${c.due > 0 ? ` · <span style="color:var(--neg)">previous due ${money(c.due)}</span>` : ''}` : (id ? '⚠️ Customer not found' : '');
     const emails = c && c.type === 'Company' ? String(c.emails || '').split(',').map(x => x.trim()).filter(Boolean) : [];
-    $('#bulkWrap').innerHTML = emails.length > 1 ? `<button class="btn sm" id="bulkBtn">🏢 Bulk: one item per company email (${emails.length})</button>` : '';
+    $('#bulkWrap').innerHTML = emails.length > 1 ? `<button class="btn sm" id="bulkBtn">Bulk: one item per company email (${emails.length})</button>` : '';
     if ($('#bulkBtn')) $('#bulkBtn').onclick = () => {
       const base = INV.items[0] || blankItem();
       INV.items = emails.map(e => Object.assign({}, base, { accountEmail: e }));
@@ -1553,7 +1585,7 @@
       const hits = D.customers.filter(c => !q || String(c.name).toLowerCase().includes(q) || (k && cidKey(c.cid).includes(k)))
         .sort((a, b) => (b.cid === st.cid) - (a.cid === st.cid) || lastAct(b).localeCompare(lastAct(a))).slice(0, 6);
       $('#asgList', m).innerHTML = hits.map(c => `<button type="button" class="rm-opt${c.cid === st.cid ? ' on' : ''}" data-pick="${esc(c.cid)}">
-          <span><b>${esc(c.name)}</b>${c.type === 'Company' ? ' <span class="muted" style="font-size:11px">🏢 Company</span>' : ''}<span class="mono muted" style="margin-left:8px">${esc(c.cid)}</span></span>
+          <span><b>${esc(c.name)}</b>${c.type === 'Company' ? ' <span class="muted" style="font-size:11px">Company</span>' : ''}<span class="mono muted" style="margin-left:8px">${esc(c.cid)}</span></span>
           <span class="rm-ct">${c.whatsapp ? `<span class="icon-chat wa sm">${ICON_WA}</span>` : ''}${msgrUrl(c.messenger) ? `<span class="icon-chat ms sm">${ICON_MS}</span>` : ''}${c.cid === st.cid ? '<span class="badge b-rm-Available">Selected</span>' : ''}</span></button>`).join('')
         || '<div class="muted" style="padding:8px 4px">No customer matches.</div>';
       $$('[data-pick]', m).forEach(b => b.onclick = () => { st.cid = b.dataset.pick; drawList(); });
@@ -1809,8 +1841,8 @@
         <div class="card"><h3>Last 12 months</h3>
           <table class="tbl"><thead><tr><th>Month</th><th>Net sales</th><th>Net profit</th></tr></thead><tbody>
           ${D.trend.slice().reverse().map(t => `<tr><td>${esc(t.label)}</td>
-            <td><div style="display:flex;align-items:center;gap:8px"><div style="height:8px;border-radius:4px;background:#6366f1;width:${Math.round(t.netSales / trendMax * 120)}px"></div>${money(t.netSales)}</div></td>
-            <td><div style="display:flex;align-items:center;gap:8px"><div style="height:8px;border-radius:4px;background:${t.netProfit >= 0 ? '#10b981' : '#ef4444'};width:${Math.round(Math.abs(t.netProfit) / trendMax * 120)}px"></div><span style="color:${t.netProfit >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(t.netProfit)}</span></div></td></tr>`).join('')}
+            <td><div style="display:flex;align-items:center;gap:8px"><div style="height:8px;border-radius:4px;background:var(--text);width:${Math.round(t.netSales / trendMax * 120)}px"></div>${money(t.netSales)}</div></td>
+            <td><div style="display:flex;align-items:center;gap:8px"><div style="height:8px;border-radius:4px;background:${t.netProfit >= 0 ? '#34C759' : '#FF3B30'};width:${Math.round(Math.abs(t.netProfit) / trendMax * 120)}px"></div><span style="color:${t.netProfit >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(t.netProfit)}</span></div></td></tr>`).join('')}
           </tbody></table></div>
         <div class="card"><h3>Add expense</h3>
           <form id="expForm">
@@ -1919,7 +1951,7 @@
           <form id="meForm">
             <div class="row" style="gap:14px;margin-bottom:6px;flex-wrap:nowrap">
               <span id="meAv">${avatarHTML(me, 72)}</span>
-              <div><div class="row"><label class="btn ghost sm" style="margin:0;cursor:pointer">📷 Upload photo<input type="file" id="avFile" accept="image/*" hidden></label>
+              <div><div class="row"><label class="btn ghost sm" style="margin:0;cursor:pointer">Upload photo<input type="file" id="avFile" accept="image/*" hidden></label>
                 <button type="button" class="btn ghost sm" id="avClear">Remove</button></div>
                 <div class="muted" style="font-size:12px;margin-top:4px">Or pick an avatar below, then Save profile.</div></div>
             </div>
