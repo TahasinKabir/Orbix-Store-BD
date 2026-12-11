@@ -12,6 +12,9 @@ import { Button, Glass, Input, Modal, SearchField, SegmentedControl, Select, She
 
 /* ------------------------------ helpers ------------------------------ */
 const BRAND = 'Orbix';
+/* The bundle's own version (?v= on its script tag). When the server reports a newer one, the page updates itself. */
+const BUILD = (() => { try { const s = document.querySelector('script[src*="/assets/store.js"]'); return s ? new URL(s.src).searchParams.get('v') || '' : ''; } catch (e) { return ''; } })();
+const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
 const CONTACTS = Object.assign({}, INV_CONTACTS_DEFAULT, CFG.contacts || {});
 const FOUNDER = Object.assign({ title: 'Founder, Orbix', photo: '', bio: '', location: '' }, CFG.founder || {});
 const OWNER = CFG.owner || 'Tahasin Kabir';
@@ -95,6 +98,8 @@ function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [regPreset, setRegPreset] = useState(null);   // { productId, plan } when coming from an order
   const [detail, setDetail] = useState(null);         // product shown in the details sheet
+  const [stale, setStale] = useState(false);          // a newer version of the store is live
+  const viewRef = useRef(view); viewRef.current = view;
 
   useReveal();
   const loadCatalog = useCallback(() => run('getCatalog').then(setCatalog, e => setCatErr(errMsg(e))), []);
@@ -135,6 +140,11 @@ function App() {
         const cid = accRef.current ? accRef.current.customer.cid : '';
         const v = await fetch('/api/live?cid=' + encodeURIComponent(cid), { cache: 'no-store' }).then(r => r.json());
         if (!v || !v.ok) return;
+        if (v.build && BUILD && v.build !== BUILD) {
+          // Reload straight away unless the person is filling in a form; then offer a Reload button instead.
+          if (viewRef.current !== 'new' && !typing() && !document.querySelector('[role=dialog]')) { location.reload(); return; }
+          setStale(true);
+        }
         if (last.products !== null && v.products !== last.products) setCatalog(await run('getCatalog'));
         if (last.reviews !== null && v.reviews !== last.reviews) setReviews(await run('getReviews'));
         const same = accRef.current && accRef.current.customer.cid === cid;
@@ -170,6 +180,8 @@ function App() {
       onReview={() => setReviewOpen(true)}
       onSwitch={() => { setAcc(null); setMyCid(''); goHome(''); setCidOpen(true); }} />}
     <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
+    {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
+      <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
     <CidModal open={cidOpen} onOpenChange={setCidOpen} onLookup={loadAccount} onRegister={openRegister} />
     <DetailSheet p={detail} k={detail ? sel[detail.productId] || 0 : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />

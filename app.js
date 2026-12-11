@@ -110,7 +110,8 @@ app.get('/api/live', async (req, res) => {
     const cid = String(req.query.cid || '').trim().toUpperCase().slice(0, 40);
     const d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();   // TZ = Asia/Dhaka
     const { rows } = await getPool().query(LIVE_SQL, [cid, today]);
-    res.json({ ok: true, products: rows[0].products, reviews: rows[0].reviews, account: rows[0].account });
+    let build = ''; try { build = storeBundle().v; } catch (e) {}   // open pages reload themselves when this changes
+    res.json({ ok: true, products: rows[0].products, reviews: rows[0].reviews, account: rows[0].account, build });
   } catch (e) { console.error('[live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 

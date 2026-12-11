@@ -60,7 +60,12 @@
     html[data-theme="light"]{--lg-surface:#FAFAFC} html[data-theme="dark"]{--lg-surface:#1C1C1E}
     .lg-sheet-panel.lg-glass,.lg-modal-card,.lg-dialog-card{background-color:var(--card)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
     .mform .lg-input,.dsheet .lg-input{max-width:none}
-    .mform .lookup-by{margin:4px 0 14px;align-self:flex-start}
+    .mform .lookup-by{margin:4px 0 14px;align-self:flex-start;--lg-tab-width:96px}
+    /* Glisse places the selection pill at index x --lg-tab-width, so a segmented control must never be stretched with width/min-width:
+       size it with --lg-tab-width only. No focus ring on a tapped tab; keyboard focus still shows one. */
+    .lg-segmented .lg-tab:focus{outline:none;box-shadow:none}
+    .lg-segmented:has(.lg-tab:focus-visible){outline:2px solid color-mix(in srgb,var(--text) 35%,transparent);outline-offset:2px}
+  .updbar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 18px;border-radius:999px;background:var(--card);color:var(--text);border:1px solid var(--line);box-shadow:0 8px 30px rgba(0,0,0,.18);font-size:14px;white-space:nowrap}
   .regdone h2{margin:6px 0 14px}
   .regdone .cidrow{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:4px 0 10px}
   .regdone .cidrow .cid-big{margin:0}
@@ -136,7 +141,7 @@
 
     /* products */
     .toolbar{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:44px 0 28px}
-    .segs{min-width:300px}
+    .segs{--lg-tab-width:100px}
     .seglabel{display:inline-flex;align-items:baseline;gap:6px} .seglabel small{font-size:12px;color:var(--muted);font-weight:500}
     .searchf{flex:0 1 320px}
     .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}
@@ -167,7 +172,7 @@
     .pfoot .btn{width:100%} .pfoot .wide{margin-top:0}
     .dsheet{display:flex;flex-direction:column;gap:12px;padding:4px 4px 12px;max-width:560px;margin:0 auto;width:100%}
     .dsheet .dtext{margin:0;color:var(--text2);font-size:15px;line-height:1.55}
-    .acc-tabs{margin:4px 0 14px;min-width:min(420px,100%)}
+    .acc-tabs{margin:4px 0 14px;--lg-tab-width:140px}
     .ask{font-size:14px;color:var(--muted);padding:12px 14px;border-radius:12px;border:1px dashed var(--line2)}
     .ask b{display:block;color:var(--text);font-weight:600}
     .live{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;margin-left:12px;font-size:13px;font-weight:600;letter-spacing:0;color:var(--pos)}
@@ -296,13 +301,13 @@
       .hero{padding-top:56px;padding-bottom:48px}.hero h1{font-size:40px;letter-spacing:-.028em}.hero .sub{font-size:17px}
       .hero .actions .lg-button{width:100%}.logos{margin-top:44px;gap:10px}.logos .bicon{width:46px;height:46px}
       h2.h{font-size:32px}.lead{font-size:17px}.sec{padding:64px 0}.why{grid-template-columns:1fr;gap:32px}
-      .toolbar{flex-direction:column;align-items:stretch}.segs{min-width:0;width:100%}.searchf{flex:1 1 auto;width:100%}
+      .toolbar{flex-direction:column;align-items:stretch}.segs{--lg-tab-width:calc((100vw - 40px) / 3);align-self:flex-start}.searchf{flex:1 1 auto;width:100%}
       .pgrid,.rv-grid{grid-template-columns:1fr}.rv-head .lg-button{width:100%}
       .avatar-slot{width:168px;height:168px}.about h3{font-size:27px}.portal{padding:22px}
       .mrow .lg-button,.mrow .btn{flex:1 1 auto;white-space:nowrap}
       .stats3{gap:8px}.stats3 .stat{padding:14px}.stats3 .stat .k{font-size:12px;line-height:1.3}.stats3 .stat .v{font-size:24px}
       .acc-head .mrow{width:100%}.acc-who .av{width:44px;height:44px;font-size:17px;flex:none}.acc-name{font-size:20px}
-      .acc-tabs{width:100%}.acc-tabs .lg-tab-text{font-size:14px}.page{padding-top:28px}.sfoot .ftop{flex-direction:column}}
+      .acc-tabs{--lg-tab-width:calc((100vw - 40px) / 3)}.acc-tabs .lg-tab-text{font-size:14px}.page{padding-top:28px}.sfoot .ftop{flex-direction:column}}
     @media(max-width:350px){.nav-orders{display:none}}
     @media(prefers-reduced-motion:reduce){.fade,.logo-in,.viewfade,.tabfade{animation:none;opacity:1;transform:none}.pcard,.btn,.portal .go svg,.rate button,.theme-btn{transition:none}}
   </style>
