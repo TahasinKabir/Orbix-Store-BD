@@ -338,6 +338,8 @@
     $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     $$('#app > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
     tabInd();
+    const bar = $('.tabs'), on = $('.tab.on');                // phones: keep the active tab in view in the swipeable bar
+    if (bar && on && bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 

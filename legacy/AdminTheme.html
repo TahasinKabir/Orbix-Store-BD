@@ -321,5 +321,52 @@
     *,*::before,*::after{animation:none!important;transition:none!important}
     ::view-transition-old(root),::view-transition-new(root){animation:none!important}
   }
+
+  /* ===== Phones (≤600px): one-line swipeable tab bar, bottom-sheet pop-ups, full-width menus, no hover lifts on touch ===== */
+  @media(max-width:600px){
+    .tabs{display:flex!important;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:6px;margin:0 -12px 16px;
+      border-radius:0;background:transparent;padding:4px 12px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scroll-padding:0 12px}
+    .tab{flex:0 0 auto;border-radius:980px;padding:8px 14px;scroll-snap-align:center;background:var(--panel2)}
+    .tabs.has-ind .tab{background:var(--panel2)}
+    .tabs.has-ind .tab.on{background:transparent}
+    .tab-ind{z-index:1} .tab{z-index:2}
+    .tabs.has-ind .tab.on{color:var(--on-ink)}
+    .grid>*{min-width:0}
+    .card{padding:16px;border-radius:16px}
+    .card h3{font-size:16px}
+    .stat{padding:14px 16px;border-radius:16px} .stat .v{font-size:21px}
+    .filters input,.filters select{width:100%;flex:1 1 100%}
+    .btn{min-height:36px} .btn.sm{min-height:32px}
+    input,select,textarea{font-size:16px}               /* stops iPhone zooming into fields */
+    .row[style*="nowrap"]{flex-wrap:wrap!important}
+    .av-pick{max-width:100%;grid-template-columns:repeat(6,minmax(0,1fr))}
+    .scroll{margin:0 -16px;padding:0 16px}
+    /* pop-ups slide up from the bottom like an iOS sheet */
+    .modal,.modal-out{align-items:flex-end;padding:0;overflow:hidden}
+    .modal .card,.modal-out > .card{max-width:none;width:100%;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));
+      overscroll-behavior:contain}
+    .modal .card{animation:sheetUp .36s var(--spring) both}
+    .modal-out > .card{animation:sheetDown .22s var(--ease) both}
+    .modal .card::before{content:'';display:block;width:36px;height:5px;border-radius:3px;background:var(--line2);margin:-8px auto 12px}
+    .modal .card:has(.invoice)::before{display:none}
+    /* menus open as full-width cards under the header */
+    .nf-menu,.av-menu{position:fixed;left:12px;right:12px;top:62px;width:auto;max-width:none;min-width:0}
+    .nf-list{max-height:60vh}
+    .av-menu:not(.hidden),.nf-menu:not(.hidden){transform-origin:top center}
+    #nfPops{left:12px;right:12px;width:auto;bottom:12px}
+    .toast{bottom:calc(16px + env(safe-area-inset-bottom));max-width:calc(100vw - 32px)}
+    .dp-pop{width:min(320px,calc(100vw - 24px))}
+    .dp-day{height:38px}
+  }
+  @keyframes sheetUp{from{transform:translateY(100%)}to{transform:none}}
+  @keyframes sheetDown{to{transform:translateY(100%)}}
+  /* touch screens: no hover lifts (they stick after a tap); a light press instead */
+  @media(hover:none){
+    .product:hover,.choice:hover,.stat.click:hover{transform:none}
+    .product:active,.choice:active,.stat.click:active{transform:scale(.98)}
+    .tbl tr:hover td{background:transparent}
+  }
+  @media(prefers-reduced-motion:reduce){ .modal .card,.modal-out > .card{animation:none!important} }
 </style>
+
 
