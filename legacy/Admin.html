@@ -49,6 +49,7 @@
       <button class="tab" data-tab="newinv">New Invoice</button>
       <button class="tab" data-tab="invoices">Invoices</button>
       <button class="tab" data-tab="subs">Subscriptions</button>
+      <button class="tab" data-tab="mails">Ready Mails</button>
       <button class="tab" data-tab="products">Products</button>
       <button class="tab" data-tab="reports">Report</button>
       <button class="tab" data-tab="settings">Settings</button>
@@ -58,6 +59,7 @@
     <section id="tab-newinv" class="hidden"></section>
     <section id="tab-invoices" class="hidden"></section>
     <section id="tab-subs" class="hidden"></section>
+    <section id="tab-mails" class="hidden"></section>
     <section id="tab-requests" class="hidden"></section>
     <section id="tab-products" class="hidden"></section>
     <section id="tab-reports" class="hidden"></section>
@@ -127,7 +129,7 @@
     $('#foot').innerHTML = footerLine();
     const nNew = D.requests.filter(r => r.status === 'Processing').length;
     $('#reqCount').innerHTML = nNew ? `<span class="badge b-Unpaid">${nNew}</span>` : '';
-    renderOverview(); renderRequests(); renderCustomers(); renderNewInvoice(); renderInvoices(); renderSubs(); renderProducts(); renderReports(); renderSettings();
+    renderOverview(); renderRequests(); renderCustomers(); renderNewInvoice(); renderInvoices(); renderSubs(); renderMails(); renderProducts(); renderReports(); renderSettings();
   }
   const allServices = extra => [...new Set([...(D ? D.products.map(p => p.name) : []), ...CFG.services, ...(extra ? [extra] : [])])];
 
@@ -1204,6 +1206,209 @@
     $$('[data-renew]', m).forEach(b => b.addEventListener('click', () => m.remove()));
     bindCommon('.modal');
     if ($('#svInv', m)) $('#svInv', m).onclick = e => { e.preventDefault(); m.remove(); openInvoice(inv.invoiceId); };
+  }
+
+  /* ---------------- READY MAILS (pre-made accounts for 1-month subscriptions) ---------------- */
+  let MAIL_F = 'all', MAIL_Q = '';
+  const MAIL_FILTERS = [['all', 'All'], ['Available', 'Available'], ['Assigned', 'Assigned'], ['Expired', 'Expired']];
+  const ICON_PEN = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+  const ICON_BIN = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+  const ICON_EYE_OFF = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.4 0-10-7-10-7a18 18 0 0 1 4.1-5M9.9 5.2A9.6 9.6 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-2.2 3.2"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M2 2l20 20"/></svg>';
+  /** Same calendar month next month; the 31st becomes the month's last day (like Code.gs addMonths_) */
+  const plusMonth = iso => { const [y, m, d] = String(iso).split('-').map(Number); if (!y) return '';
+    const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m, Math.min(d, last))).toISOString().slice(0, 10); };
+  const mailMatch = (x, f) => f === 'all' || (f === 'Expired' ? x.view === 'Expired' : f === 'Assigned' ? x.status === 'Assigned' && x.view !== 'Expired' : x.status === f);
+  const mailBadge = x => `<span class="badge b-rm-${esc(x.view)}">${x.view === 'Expired' ? 'Expired (Grace Period)' : esc(x.view)}</span>`;
+  const mailDays = x => x.daysLeft == null ? '' : x.daysLeft > 0 ? `${x.daysLeft} day${x.daysLeft === 1 ? '' : 's'} left` : x.daysLeft === 0 ? 'expires today'
+    : `Day ${x.graceDay} of ${x.graceDays || 7} — awaiting renewal`;
+  const mailNearing = x => x.status === 'Assigned' && x.daysLeft != null && x.daysLeft <= 3;
+  const ICON_HIST = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>';
+  const mailRank = x => x.view === 'Expired' ? 0 : x.status === 'Assigned' ? 1 : 2;
+
+  /** Draws the toolbar once; typing or changing the dropdown only redraws the rows, so the search box keeps focus. */
+  function renderMails(){
+    const all = D.readyMails || [];
+    const n = { avail: all.filter(x => x.status === 'Available').length, asg: all.filter(x => x.status === 'Assigned').length,
+                exp: all.filter(x => x.view === 'Expired').length };
+    $('#tab-mails').innerHTML = `
+      <div class="card">
+        <div class="row between" style="margin-bottom:14px;gap:12px">
+          <div class="row rm-sum">
+            <div class="rm-pill avail"><span class="dot"></span>Available <b>${n.avail}</b></div>
+            <div class="rm-pill asg"><span class="dot"></span>Assigned <b>${n.asg}</b>${n.exp ? `<small>${n.exp} expired</small>` : ''}</div>
+            <div class="rm-pill tot"><span class="dot"></span>Total <b>${all.length}</b></div>
+          </div>
+          <button class="btn" id="addMail">+ Add Ready Mail</button>
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <input id="mailQ" placeholder="Search email, CID or customer name…" value="${esc(MAIL_Q)}" style="width:280px">
+          <select id="mailF" aria-label="Status" style="width:auto;min-width:170px">${MAIL_FILTERS.map(([v, l]) => `<option value="${v}" ${MAIL_F === v ? 'selected' : ''}>${l} (${all.filter(x => mailMatch(x, v)).length})</option>`).join('')}</select>
+          <span class="muted" id="mailCount"></span>
+        </div>
+        <div class="scroll"><table class="tbl rm-tbl"><thead><tr><th>Mail address</th><th>Status</th><th>Assigned client</th><th>1-month period</th><th class="right">Actions</th></tr></thead>
+          <tbody id="mailRows"></tbody></table></div>
+      </div>`;
+    $('#mailQ').oninput = e => { MAIL_Q = e.target.value; renderMailRows(); };
+    $('#mailF').onchange = e => { MAIL_F = e.target.value; renderMailRows(); };
+    $('#addMail').onclick = () => mailModal();
+    renderMailRows();
+  }
+  function renderMailRows(){
+    const q = MAIL_Q.trim().toLowerCase();
+    const list = (D.readyMails || []).filter(x => mailMatch(x, MAIL_F) && (!q || [x.email, x.cid, x.name, custOf(x.cid).name].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => mailRank(a) - mailRank(b) || (a.status === 'Assigned' ? String(a.expiryDate).localeCompare(String(b.expiryDate)) : String(b.mailId).localeCompare(String(a.mailId))));
+    $('#mailCount').textContent = list.length + ' mail(s)';
+    $('#mailRows').innerHTML = list.map(x => { const c = x.cid ? custOf(x.cid) : null; return `<tr>
+      <td><div class="cp"><b>${esc(x.email)}</b>${copyBtn(x.email, 'email')}</div>
+        ${x.password ? `<div class="rm-pw"><span class="muted">Password</span> <span class="mono" data-pw="${esc(x.password)}">••••••••</span>
+          <button class="copy-btn" data-pwt title="Show password" aria-label="Show password">${ICON_EYE}</button>${copyBtn(x.password, 'password')}</div>` : ''}
+        ${x.notes ? `<div class="muted rm-note" title="${esc(x.notes)}">${esc(x.notes)}</div>` : ''}</td>
+      <td>${mailBadge(x)}</td>
+      <td>${c ? `<div class="rm-client"><b>${esc(c.name === '?' ? x.name : c.name)}</b>
+          <div class="row" style="gap:8px;flex-wrap:nowrap"><span class="cp mono nowrap">${esc(x.cid)}${copyBtn(x.cid, 'CID')}</span>${iconBtns(c, `Hi ${c.name === '?' ? x.name : c.name}, `)}</div></div>` : '<span class="muted">—</span>'}</td>
+      <td class="nowrap">${x.status === 'Assigned' ? `<div>${esc(fmtDate(x.startDate))} <span class="muted">→</span> <b>${esc(fmtDate(x.expiryDate))}</b></div>
+          <div class="rm-left ${x.view === 'Expired' ? 'rm-neg' : x.daysLeft <= 3 ? 'rm-warn' : ''}">${mailDays(x)}</div>
+          ${x.view === 'Expired' ? `<div class="rm-grace" title="Released automatically after day ${x.graceDays || 7}">${Array.from({ length: x.graceDays || 7 }, (_, i) => `<i class="${i < x.graceDay ? 'on' : ''}"></i>`).join('')}</div>` : ''}` : '<span class="muted">—</span>'}</td>
+      <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+        ${x.status !== 'Assigned' ? `<button class="btn sm" data-masg="${esc(x.mailId)}">Assign</button>`
+          : mailNearing(x) ? `<button class="btn ok sm" data-mren="${esc(x.mailId)}">Renew</button><button class="btn ghost sm rm-nr" data-mnr="${esc(x.mailId)}">Not Renewing</button>`
+          : `<button class="btn ghost sm" data-mrel="${esc(x.mailId)}">Release</button>`}
+        <button class="btn ghost sm icon-only" data-mhist="${esc(x.mailId)}" title="History${(x.history || []).length ? ' (' + x.history.length + ')' : ''}" aria-label="History of ${esc(x.email)}">${ICON_HIST}${(x.history || []).length ? `<span class="rm-hn">${x.history.length}</span>` : ''}</button>
+        <button class="btn ghost sm icon-only" data-medit="${esc(x.mailId)}" title="Edit" aria-label="Edit ${esc(x.email)}">${ICON_PEN}</button>
+        <button class="btn ghost sm icon-only rm-del" data-mdel="${esc(x.mailId)}" title="Delete" aria-label="Delete ${esc(x.email)}">${ICON_BIN}</button>
+      </div></td></tr>`; }).join('') || `<tr><td colspan="5" class="muted">${(D.readyMails || []).length ? 'No ready mails match.' : 'No ready mails yet. Click “+ Add Ready Mail” to add one.'}</td></tr>`;
+    bindCopy('#mailRows');
+    const byId = id => D.readyMails.find(x => x.mailId === id);
+    $$('#mailRows [data-pwt]').forEach(b => b.onclick = () => { const s = b.previousElementSibling, on = s.textContent.startsWith('•');
+      s.textContent = on ? s.dataset.pw : '••••••••'; b.innerHTML = on ? ICON_EYE_OFF : ICON_EYE; b.title = on ? 'Hide password' : 'Show password'; });
+    $$('#mailRows [data-masg]').forEach(b => b.onclick = () => assignMailModal(byId(b.dataset.masg)));
+    $$('#mailRows [data-medit]').forEach(b => b.onclick = () => mailModal(byId(b.dataset.medit)));
+    $$('#mailRows [data-mrel]').forEach(b => b.onclick = () => { const x = byId(b.dataset.mrel);
+      confirm(`Release ${x.email} from ${x.name || x.cid}? It becomes Available again.`) &&
+        busy(b, () => api('adminReleaseReadyMail', x.mailId).then(() => { toast('Released ' + x.email); return load(); }, e => toast(errMsg(e)))); });
+    $$('#mailRows [data-mren]').forEach(b => b.onclick = () => renewMailModal(byId(b.dataset.mren)));
+    $$('#mailRows [data-mhist]').forEach(b => b.onclick = () => mailHistory(byId(b.dataset.mhist)));
+    $$('#mailRows [data-mnr]').forEach(b => b.onclick = () => { const x = byId(b.dataset.mnr);
+      confirm(`${x.name || x.cid} is not renewing? ${x.email} will be released now and become Available.`) &&
+        busy(b, () => api('adminReleaseReadyMail', x.mailId, 'Not renewing').then(() => { toast(x.email + ' is Available again'); return load(); }, e => toast(errMsg(e)))); });
+    $$('#mailRows [data-mdel]').forEach(b => b.onclick = () => { const x = byId(b.dataset.mdel);
+      confirm(`Delete ${x.email} from Ready Mails?${x.status === 'Assigned' ? ' It is still assigned to ' + (x.name || x.cid) + '.' : ''}`) &&
+        busy(b, () => api('adminDeleteReadyMail', x.mailId).then(() => { toast('Deleted ' + x.email); return load(); }, e => toast(errMsg(e)))); });
+  }
+
+  /** Dark date-picker field bound to obj[key]; onChange runs after a pick */
+  function bindDp(m, obj, key, onChange){
+    const b = $(`[data-dp="${key}"]`, m);
+    b.onclick = () => openDatePicker(b, obj[key], v => { obj[key] = v; $('span', b).textContent = fmtDate(v) || 'Pick a date'; onChange && onChange(v); });
+  }
+  const dpField = (key, label, v) => `<div class="field"><label>${label}</label><button type="button" class="dp-input" data-dp="${key}" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(v) || 'Pick a date')}</span></button></div>`;
+
+  /** Add / edit a ready mail. New mails always start as Available. */
+  function mailModal(x){
+    const isNew = !x; x = x || {};
+    const dates = { startDate: x.startDate || '', expiryDate: x.expiryDate || '' };
+    const m = modal(`<div class="row between"><h3 style="margin:0">${isNew ? 'Add Ready Mail' : 'Edit Ready Mail'}</h3>${isNew ? '<span class="badge b-rm-Available">Available</span>' : mailBadge(x)}</div>
+      <form id="mailForm" style="margin-top:14px" autocomplete="off">
+        <div class="field"><label>Email address</label><input name="email" type="email" required value="${esc(x.email || '')}" placeholder="name@example.com"></div>
+        <div class="field"><label>Password <span class="muted">· optional</span></label>
+          <div class="rm-pwin"><input name="password" type="password" value="${esc(x.password || '')}" autocomplete="new-password" placeholder="Account password">
+          <button type="button" class="copy-btn" id="pwShow" title="Show password" aria-label="Show password">${ICON_EYE}</button></div></div>
+        <div class="field"><label>Notes <span class="muted">· optional</span></label><textarea name="notes" rows="2" placeholder="Recovery email, 2FA, plan…">${esc(x.notes || '')}</textarea></div>
+        ${x.status === 'Assigned' ? `<div class="muted" style="font-size:12px;margin:-2px 0 8px">Assigned to <b>${esc(x.name)}</b> <span class="mono">${esc(x.cid)}</span></div>
+          <div class="grid g2">${dpField('startDate', 'Start date', dates.startDate)}${dpField('expiryDate', 'Expiry date', dates.expiryDate)}</div>` : ''}
+        ${isNew ? '<div class="muted" style="font-size:12px;margin-bottom:10px">New mails are saved as <b>Available</b>. Use Assign to give one to a customer.</div>' : ''}
+        <div id="mailMsg"></div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">${isNew ? 'Add mail' : 'Save'}</button></div>
+      </form>`);
+    $('#pwShow', m).onclick = e => { const i = $('[name=password]', m), on = i.type === 'password'; i.type = on ? 'text' : 'password'; e.currentTarget.innerHTML = on ? ICON_EYE_OFF : ICON_EYE; };
+    if (x.status === 'Assigned') { bindDp(m, dates, 'startDate', v => { if (v) { dates.expiryDate = plusMonth(v); $('[data-dp="expiryDate"] span', m).textContent = fmtDate(dates.expiryDate); } }); bindDp(m, dates, 'expiryDate'); }
+    $('[name=email]', m).focus();
+    $('#mailForm', m).onsubmit = async e => {
+      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+      const data = { email: f.email, password: f.password, notes: f.notes };
+      if (!isNew) Object.assign(data, { mailId: x.mailId }, x.status === 'Assigned' ? dates : {});
+      try { await busy(e.submitter, () => api('adminSaveReadyMail', data)); m.remove(); toast(isNew ? 'Added ' + f.email : 'Saved'); await load(); }
+      catch (err) { $('#mailMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
+  /** Renew: extend the current customer's expiry (+1 month from the current expiry, editable) */
+  function renewMailModal(x){
+    const st = { expiryDate: plusMonth(x.expiryDate || today()) };
+    const c = custOf(x.cid);
+    const m = modal(`<div class="row between"><h3 style="margin:0">Renew Ready Mail</h3>${mailBadge(x)}</div>
+      <div class="item" style="margin-top:14px">
+        <div class="sumrow"><span class="muted">Mail</span><span class="cp"><b>${esc(x.email)}</b>${copyBtn(x.email, 'email')}</span></div>
+        <div class="sumrow"><span class="muted">Customer</span><span><b>${esc(c.name === '?' ? x.name : c.name)}</b> <span class="mono muted">${esc(x.cid)}</span></span></div>
+        <div class="sumrow"><span class="muted">Current period</span><span>${esc(fmtDate(x.startDate))} → ${esc(fmtDate(x.expiryDate))}</span></div>
+        <div class="sumrow"><span class="muted">Status</span><span>${esc(mailDays(x))}</span></div></div>
+      <form id="renForm" style="margin-top:12px">
+        <div class="grid g2">${dpField('expiryDate', 'New expiry date <span class="muted">· +1 month, editable</span>', st.expiryDate)}<div></div></div>
+        <div id="renMsg"></div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn ok" type="submit">Confirm renewal</button></div>
+      </form>`);
+    bindCopy('.modal'); bindDp(m, st, 'expiryDate');
+    $('#renForm', m).onsubmit = async e => {
+      e.preventDefault();
+      if (!st.expiryDate) return $('#renMsg', m).innerHTML = '<div class="msg err">Pick the new expiry date.</div>';
+      try { await busy(e.submitter, () => api('adminRenewReadyMail', x.mailId, st.expiryDate)); m.remove(); toast(`Renewed ${x.email} until ${fmtDate(st.expiryDate)}`); await load(); }
+      catch (err) { $('#renMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
+  /** Previous users of a ready mail (latest first) */
+  function mailHistory(x){
+    const h = x.history || [];
+    const ev = e => `<span class="badge ${{ Renewed: 'b-rm-Assigned', 'Auto-released': 'b-rm-Expired', 'Not renewing': 'b-Partial' }[e.event] || 'b-Cancelled'}">${esc(e.event)}</span>`;
+    modal(`<div class="row between"><div><h3 style="margin:0">History</h3><div class="muted">${esc(x.email)}</div></div><button class="btn ghost sm" data-close>Close</button></div>
+      ${x.status === 'Assigned' ? `<div class="item" style="margin-top:14px"><b>Now</b> ${mailBadge(x)}
+        <div class="sumrow"><span>${esc(x.name)} <span class="mono muted">${esc(x.cid)}</span></span><span>${esc(fmtDate(x.startDate))} → ${esc(fmtDate(x.expiryDate))}</span></div></div>` : ''}
+      <div class="scroll" style="margin-top:12px"><table class="tbl"><thead><tr><th>Customer</th><th>CID</th><th>Period</th><th>What happened</th></tr></thead><tbody>
+      ${h.map(e => `<tr><td><b>${esc(e.name || '—')}</b></td><td class="mono nowrap"><div class="cp">${esc(e.cid)}${copyBtn(e.cid, 'CID')}</div></td>
+        <td class="nowrap">${esc(fmtDate(e.startDate))} → ${esc(fmtDate(e.expiryDate))}${e.newExpiry ? `<div class="muted" style="font-size:11px">extended to ${esc(fmtDate(e.newExpiry))}</div>` : ''}</td>
+        <td>${ev(e)}<div class="muted" style="font-size:11px">${esc(fmtDate(e.at))}${e.by ? ' · ' + esc(e.by) : ''}${e.note ? ' · ' + esc(e.note) : ''}</div></td></tr>`).join('')
+        || '<tr><td colspan="4" class="muted">No previous users yet.</td></tr>'}
+      </tbody></table></div>`);
+    bindCopy('.modal');
+  }
+
+  /** Pick a customer (search by CID or name), start = today, expiry = +1 month (editable) */
+  function assignMailModal(x){
+    const st = { cid: '', startDate: today(), expiryDate: plusMonth(today()) };
+    const m = modal(`<div class="row between"><div><h3 style="margin:0">Assign Ready Mail</h3>
+        <div class="muted"><span class="cp"><b>${esc(x.email)}</b>${copyBtn(x.email, 'email')}</span></div></div><button class="btn ghost sm" data-close>Close</button></div>
+      <form id="asgForm" style="margin-top:14px">
+        <div class="field"><label>Customer</label><input id="asgQ" placeholder="Search by CID or name…" autocomplete="off"></div>
+        <div class="rm-pick" id="asgList"></div>
+        <div class="grid g2" style="margin-top:12px">${dpField('startDate', 'Start date', st.startDate)}${dpField('expiryDate', 'Expiry date <span class="muted">· +1 month, editable</span>', st.expiryDate)}</div>
+        <div class="muted" id="asgSpan" style="font-size:12px;margin:-4px 0 10px"></div>
+        <div id="asgMsg"></div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Assign</button></div>
+      </form>`);
+    bindCopy('.modal');
+    const span = () => { const d = st.startDate && st.expiryDate ? Math.round((new Date(st.expiryDate) - new Date(st.startDate)) / 864e5) : null;
+      $('#asgSpan', m).textContent = d == null ? '' : `${d} day period · status becomes Assigned`; };
+    bindDp(m, st, 'startDate', v => { if (v) { st.expiryDate = plusMonth(v); $('[data-dp="expiryDate"] span', m).textContent = fmtDate(st.expiryDate); } span(); });
+    bindDp(m, st, 'expiryDate', span); span();
+    const drawList = () => {
+      const q = $('#asgQ', m).value.trim().toLowerCase(), k = cidKey(q);
+      const hits = D.customers.filter(c => !q || String(c.name).toLowerCase().includes(q) || (k && cidKey(c.cid).includes(k)))
+        .sort((a, b) => (b.cid === st.cid) - (a.cid === st.cid) || lastAct(b).localeCompare(lastAct(a))).slice(0, 6);
+      $('#asgList', m).innerHTML = hits.map(c => `<button type="button" class="rm-opt${c.cid === st.cid ? ' on' : ''}" data-pick="${esc(c.cid)}">
+          <span><b>${esc(c.name)}</b>${c.type === 'Company' ? ' <span class="muted" style="font-size:11px">🏢 Company</span>' : ''}<span class="mono muted" style="margin-left:8px">${esc(c.cid)}</span></span>
+          <span class="rm-ct">${c.whatsapp ? `<span class="icon-chat wa sm">${ICON_WA}</span>` : ''}${msgrUrl(c.messenger) ? `<span class="icon-chat ms sm">${ICON_MS}</span>` : ''}${c.cid === st.cid ? '<span class="badge b-rm-Available">Selected</span>' : ''}</span></button>`).join('')
+        || '<div class="muted" style="padding:8px 4px">No customer matches.</div>';
+      $$('[data-pick]', m).forEach(b => b.onclick = () => { st.cid = b.dataset.pick; drawList(); });
+    };
+    $('#asgQ', m).oninput = drawList; drawList(); $('#asgQ', m).focus();
+    $('#asgForm', m).onsubmit = async e => {
+      e.preventDefault();
+      if (!st.cid) return $('#asgMsg', m).innerHTML = '<div class="msg err">Select a customer.</div>';
+      if (!st.startDate || !st.expiryDate) return $('#asgMsg', m).innerHTML = '<div class="msg err">Pick the start and expiry dates.</div>';
+      try { await busy(e.submitter, () => api('adminAssignReadyMail', x.mailId, st.cid, st.startDate, st.expiryDate)); m.remove(); toast(`Assigned ${x.email} to ${custOf(st.cid).name}`); await load(); }
+      catch (err) { $('#asgMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
   }
 
   /* ---------------- REQUESTS (from customer website and admin) ---------------- */

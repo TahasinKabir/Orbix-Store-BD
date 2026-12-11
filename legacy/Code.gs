@@ -170,6 +170,14 @@ const SHEETS = {
     keys:    ['id', 'hash', 'salt', 'createdAt', 'name', 'phone', 'email', 'role', 'avatar'],
     textCols: [1, 2, 3, 6],
   },
+  READY_MAILS: {
+    name: 'Ready Mails',           // pre-made email accounts handed out for 1-month subscriptions
+    headers: ['Mail ID', 'Email Address', 'Password', 'Notes', 'Status', 'CID', 'Customer Name', 'Start Date', 'Expiry Date',
+              'Assigned By', 'Created At', 'History (JSON)'],
+    keys:    ['mailId', 'email', 'password', 'notes', 'status', 'cid', 'name', 'startDate', 'expiryDate',
+              'assignedBy', 'createdAt', 'historyJson'],
+    textCols: [1, 2, 3, 4, 6],
+  },
   LOG: {
     name: 'Log',
     headers: ['Time', 'Actor', 'Action', 'Details'],
@@ -214,6 +222,8 @@ function doPost(e) {
     adminUpdateRequest: adminUpdateRequest, adminDeleteRequest: adminDeleteRequest, adminSavePolicy: adminSavePolicy,
     adminSendEmail: adminSendEmail, adminCreateRequest: adminCreateRequest, adminRenewalDraft: adminRenewalDraft, adminGetQr: adminGetQr, adminSaveSettings: adminSaveSettings,
     adminMonthlyReport: adminMonthlyReport, adminEmailMonthlyReport: adminEmailMonthlyReport,
+    adminSaveReadyMail: adminSaveReadyMail, adminAssignReadyMail: adminAssignReadyMail,
+    adminReleaseReadyMail: adminReleaseReadyMail, adminDeleteReadyMail: adminDeleteReadyMail, adminRenewReadyMail: adminRenewReadyMail,
   };
   let out;
   try {
@@ -451,6 +461,7 @@ function adminDashboard(token) {
     requests: readRows_(SHEETS.REQUESTS).map(function (r) {
       ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(byDesc_('requestId')),
     expenses: expenses.sort(byDesc_('date')),
+    readyMails: readyMailsView_(today),
     trend: buildTrend_(invoices, today, 12),
     stats: {
       totalCustomers: customers.length,
@@ -979,6 +990,7 @@ function adminCreateRequest(token, r) {
 
 /** Runs every day (trigger): emails customers, then emails you the digest. */
 function dailyJob() {
+  try { autoReleaseReadyMails_(todayStr_()); } catch (e) { log_('system', 'READY_MAIL_RELEASE_FAIL', e.message); }
   try { markInactiveCustomers_(); } catch (e) { log_('system', 'INACTIVE_FAIL', e.message); }
   const result = sendPendingReminders_();
   sendAdminDigest_(buildReminders_(todayStr_()), result);
@@ -1619,6 +1631,149 @@ function productStats_(products, invoices) {
     p.cur = view(agg[k + '|cur'], cur); p.prev = view(agg[k + '|prev'], prev);
     return p;
   });
+}
+
+/* ===================== READY MAILS (pre-made accounts for 1-month plans) ===================== */
+/*
+ * Stored status is Available or Assigned. After the expiry date an assigned mail is shown as
+ * "Expired" (grace period) for READY_MAIL_GRACE_DAYS days, then it is released automatically
+ * (daily job + every dashboard load). Every release and renewal is kept in the row's history.
+ */
+const READY_MAIL_GRACE_DAYS = 7;
+
+function readyMailHistory_(r) {
+  try { const h = JSON.parse(r.historyJson || '[]'); return Array.isArray(h) ? h : []; } catch (e) { return []; }
+}
+/** History entry for the current assignment. event: Released / Not renewing / Auto-released / Renewed */
+function readyMailHistoryWith_(r, event, by, extra) {
+  const h = readyMailHistory_(r);
+  h.unshift(Object.assign({ cid: r.cid, name: r.name, startDate: String(r.startDate || '').slice(0, 10),
+    expiryDate: String(r.expiryDate || '').slice(0, 10), event: event, at: todayStr_(), by: by }, extra || {}));
+  return JSON.stringify(h.slice(0, 50));
+}
+const READY_MAIL_FREE_ = { status: 'Available', cid: '', name: '', startDate: '', expiryDate: '', assignedBy: '' };
+
+/** Frees every assigned mail whose grace period has ended. Returns how many were released. */
+function autoReleaseReadyMails_(today) {
+  let rows = [];
+  try { rows = readRows_(SHEETS.READY_MAILS); } catch (e) { return 0; }
+  let n = 0;
+  rows.forEach(function (r) {
+    if (r.status !== 'Assigned' || !r.cid || !r.expiryDate) return;
+    const late = daysBetween_(String(r.expiryDate).slice(0, 10), today);
+    if (late <= READY_MAIL_GRACE_DAYS) return;
+    updateRow_(SHEETS.READY_MAILS, r.mailId, Object.assign({}, READY_MAIL_FREE_,
+      { historyJson: readyMailHistoryWith_(r, 'Auto-released', 'system', { note: 'Not renewed within ' + READY_MAIL_GRACE_DAYS + ' days' }) }));
+    log_('system', 'AUTO_RELEASE_READY_MAIL', r.mailId + ' from ' + r.cid);
+    n++;
+  });
+  return n;
+}
+
+function readyMailsView_(today) {
+  let rows = [];
+  try { autoReleaseReadyMails_(today); rows = readRows_(SHEETS.READY_MAILS); } catch (e) { return []; }   // older sheets without the tab
+  return rows.map(function (r) {
+    const assigned = r.status === 'Assigned' && !!r.cid;
+    const o = Object.assign({}, r, { status: assigned ? 'Assigned' : 'Available', history: readyMailHistory_(r) });
+    delete o.historyJson;
+    if (!assigned) { o.cid = ''; o.name = ''; o.startDate = ''; o.expiryDate = ''; o.daysLeft = null; }
+    else o.daysLeft = r.expiryDate ? daysBetween_(today, String(r.expiryDate).slice(0, 10)) : null;
+    o.view = assigned && o.daysLeft !== null && o.daysLeft < 0 ? 'Expired' : o.status;
+    o.graceDay = o.view === 'Expired' ? -o.daysLeft : 0;               // Day N of 7
+    o.graceDays = READY_MAIL_GRACE_DAYS;
+    return o;
+  });
+}
+
+function readyMailOf_(id) {
+  return findBy_(SHEETS.READY_MAILS, 'mailId', String(id || '')) || fail_('Ready mail not found. Refresh and try again.');
+}
+
+/** Add a ready mail (always starts Available) or edit its address, password, notes and (when assigned) dates */
+function adminSaveReadyMail(token, m) {
+  const admin = requireAdmin_(token);
+  m = m || {};
+  const email = clean_(m.email).toLowerCase();
+  if (!EMAIL_RX_.test(email)) throw new Error('Enter a valid email address.');
+  const row = { email: email, password: String(m.password == null ? '' : m.password).trim().slice(0, 200), notes: clean_(m.notes) };
+  return withLock_(function () {
+    const rows = readRows_(SHEETS.READY_MAILS);
+    if (rows.some(function (r) { return r.mailId !== m.mailId && String(r.email).toLowerCase() === email; })) {
+      throw new Error(email + ' is already in Ready Mails.');
+    }
+    if (m.mailId) {
+      const cur = readyMailOf_(m.mailId);
+      if (cur.status === 'Assigned' && (m.startDate || m.expiryDate)) {
+        const start = parseDate_(m.startDate) || fail_('Pick a start date.');
+        const exp = parseDate_(m.expiryDate) || fail_('Pick an expiry date.');
+        if (exp < start) throw new Error('Expiry date must be after the start date.');
+        row.startDate = start; row.expiryDate = exp;
+      }
+      updateRow_(SHEETS.READY_MAILS, m.mailId, row);
+      log_(admin, 'UPDATE_READY_MAIL', m.mailId + ' ' + email);
+      return { mailId: m.mailId };
+    }
+    const id = nextId_(rows, 'mailId', 'RM-', 4);
+    appendRow_(SHEETS.READY_MAILS, Object.assign({ mailId: id, status: 'Available', createdAt: new Date(), historyJson: '[]' }, row));
+    log_(admin, 'ADD_READY_MAIL', id + ' ' + email);
+    return { mailId: id };
+  });
+}
+
+/** Give a ready mail to a customer for a period (default 1 month, set by the admin panel) */
+function adminAssignReadyMail(token, id, cid, startDate, expiryDate) {
+  const admin = requireAdmin_(token);
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', String(cid || '')) || fail_('Select a customer.');
+  const start = parseDate_(startDate) || fail_('Pick a start date.');
+  const exp = parseDate_(expiryDate) || addMonths_(start, 1);
+  if (exp < start) throw new Error('Expiry date must be after the start date.');
+  return withLock_(function () {
+    const m = readyMailOf_(id);
+    if (m.status === 'Assigned' && m.cid) throw new Error(m.email + ' is already assigned to ' + (m.name || m.cid) + '. Release it first.');
+    updateRow_(SHEETS.READY_MAILS, m.mailId, { status: 'Assigned', cid: c.cid, name: c.name, startDate: start, expiryDate: exp, assignedBy: admin });
+    log_(admin, 'ASSIGN_READY_MAIL', m.mailId + ' → ' + c.cid);
+    return { mailId: m.mailId };
+  });
+}
+
+/** Customer renewed: new expiry (default +1 month from the current expiry), status back to Assigned */
+function adminRenewReadyMail(token, id, expiryDate) {
+  const admin = requireAdmin_(token);
+  return withLock_(function () {
+    const m = readyMailOf_(id);
+    if (m.status !== 'Assigned' || !m.cid) throw new Error(m.email + ' is not assigned to anyone.');
+    const oldExp = parseDate_(m.expiryDate);
+    const exp = parseDate_(expiryDate) || addMonths_(oldExp || parseDate_(todayStr_()), 1);
+    if (oldExp && exp <= oldExp) throw new Error('The new expiry date must be after ' + String(m.expiryDate).slice(0, 10) + '.');
+    updateRow_(SHEETS.READY_MAILS, m.mailId, { status: 'Assigned', expiryDate: exp,
+      historyJson: readyMailHistoryWith_(m, 'Renewed', admin, { newExpiry: Utilities.formatDate(exp, tz_(), 'yyyy-MM-dd') }) });
+    log_(admin, 'RENEW_READY_MAIL', m.mailId + ' ' + m.cid);
+    return { mailId: m.mailId };
+  });
+}
+
+/** Free a ready mail again. reason: 'Released' (default) or 'Not renewing'. The assignment goes to the history. */
+function adminReleaseReadyMail(token, id, reason) {
+  const admin = requireAdmin_(token);
+  const event = reason === 'Not renewing' ? 'Not renewing' : 'Released';
+  return withLock_(function () {
+    const m = readyMailOf_(id);
+    const patch = Object.assign({}, READY_MAIL_FREE_);
+    if (m.status === 'Assigned' && m.cid) patch.historyJson = readyMailHistoryWith_(m, event, admin);
+    updateRow_(SHEETS.READY_MAILS, m.mailId, patch);
+    log_(admin, event === 'Released' ? 'RELEASE_READY_MAIL' : 'NOT_RENEWING_READY_MAIL', m.mailId + (m.cid ? ' from ' + m.cid : ''));
+    return true;
+  });
+}
+
+function adminDeleteReadyMail(token, id) {
+  const admin = requireAdmin_(token);
+  id = String(id || '');
+  readyMailOf_(id);
+  withLock_(function () { deleteWhere_(SHEETS.READY_MAILS, function (r) { return r[0] === id; }); });
+  log_(admin, 'DELETE_READY_MAIL', id);
+  return true;
 }
 
 /* ===================== EXPENSES & PROFIT / LOSS ===================== */

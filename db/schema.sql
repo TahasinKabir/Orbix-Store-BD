@@ -243,6 +243,33 @@ ALTER TABLE admins ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT '';
 ALTER TABLE admins ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
 ALTER TABLE admins ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT '';
 ALTER TABLE admins ADD COLUMN IF NOT EXISTS avatar text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS ready_mails (
+  mail_id text NOT NULL DEFAULT '' PRIMARY KEY,
+  email text NOT NULL DEFAULT '',
+  password text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT '',
+  cid text NOT NULL DEFAULT '',
+  name text NOT NULL DEFAULT '',
+  start_date date,
+  expiry_date date,
+  assigned_by text NOT NULL DEFAULT '',
+  created_at timestamp(0),
+  history_json text NOT NULL DEFAULT '',
+  pos bigint NOT NULL DEFAULT 0
+);
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS mail_id text NOT NULL DEFAULT '';
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS password text NOT NULL DEFAULT '';
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT '';
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT '';
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS cid text NOT NULL DEFAULT '';
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS start_date date;
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS expiry_date date;
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS assigned_by text NOT NULL DEFAULT '';
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS created_at timestamp(0);
+ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS history_json text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS activity_log (
   id bigserial PRIMARY KEY,
   time timestamp(0),
