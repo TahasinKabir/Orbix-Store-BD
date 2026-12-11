@@ -112,6 +112,9 @@
     .pfoot .btn{width:100%;padding:12px 16px}
     .pfoot .k{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.6px}
     .pfoot .v{font-size:24px;font-weight:800;line-height:1.1}
+    .live{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;margin-left:8px;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#6ee7b7;background:rgba(52,211,153,.10);border:1px solid rgba(52,211,153,.35)}
+    .live i{width:7px;height:7px;border-radius:50%;background:#34d399;animation:pulse 1.6s ease-out infinite}
+    @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.6)}100%{box-shadow:0 0 0 8px rgba(52,211,153,0)}}
     .empty{padding:36px;text-align:center;color:var(--muted)}
     .skel{height:300px;border-radius:20px;background:linear-gradient(90deg,rgba(19,32,66,.6),rgba(31,45,85,.6),rgba(19,32,66,.6));background-size:200% 100%;animation:sk 1.2s linear infinite}
     @keyframes sk{to{background-position:-200% 0}}
@@ -237,7 +240,7 @@
 
   <section class="sec shell" id="products">
     <div class="sec-head">
-      <div><span class="eyebrow">Store</span><h2>All products</h2>
+      <div><span class="eyebrow">Store</span><h2>All products <span class="live" title="Prices and products update automatically"><i></i>Live</span></h2>
         <p>Pick a plan and tap <b>Request / Order Now</b>. We confirm on WhatsApp and send your invoice.</p></div>
     </div>
     <div class="toolbar">
@@ -441,6 +444,17 @@
     try { CATALOG = await run('getCatalog'); }
     catch (e) { $('#products-grid').innerHTML = `<div class="empty glass">${esc(errMsg(e))}</div>`; return; }
     renderTabs(); renderShop(); fillRegProducts();
+    $('#marquee').innerHTML = CATALOG.slice(0, 12).map(p => brandIcon(p)).join('');
+  }
+  /** Re-draw products after a live update, keeping the chosen plans, search text and the registration form's choice. */
+  function applyCatalog(list){
+    CATALOG = list;
+    CATALOG.forEach(p => { if ((SEL[p.productId] || 0) >= p.plans.length) SEL[p.productId] = 0; });
+    renderTabs(); renderShop();
+    const prod = $('#regProd').value, plan = $('#regPlan').value;
+    fillRegProducts();
+    if (CATALOG.some(p => p.productId === prod)) { $('#regProd').value = prod; onRegProduct(); if ([...$('#regPlan').options].some(o => o.value === plan)) { $('#regPlan').value = plan; onRegPlan(); } }
+    else if (prod) onRegProduct();
     $('#marquee').innerHTML = CATALOG.slice(0, 12).map(p => brandIcon(p)).join('');
   }
   function renderTabs(){
@@ -654,6 +668,29 @@
     if ($('#toShop')) $('#toShop').onclick = e => { e.preventDefault(); toStore(); };
     $('#logout').onclick = () => { ACC = null; myCid = ''; setWa(); show('home'); cidModal(); };
   }
+
+  /* ================= live refresh (every second) =================
+   * Asks the server for a tiny fingerprint of the products and of this customer's account.
+   * Only when one changes does the page load the new data, so it stays light. Pauses while the tab is hidden. */
+  const LIVE_MS = 1000;
+  let liveV = { products: null, account: null }, liveBusy = false;
+  async function liveTick(){
+    if (liveBusy || document.hidden) return;
+    liveBusy = true;
+    try {
+      const cid = ACC ? ACC.customer.cid : '';
+      const v = await fetch('/api/live?cid=' + encodeURIComponent(cid), { cache: 'no-store' }).then(r => r.json());
+      if (!v || !v.ok) return;
+      if (liveV.products !== null && v.products !== liveV.products) applyCatalog(await run('getCatalog'));
+      if (ACC && v.account && liveV.account !== null && v.account !== liveV.account && ACC.customer.cid === cid) {
+        ACC = await run('lookupCustomer', cid); renderAccount();
+      }
+      liveV = { products: v.products, account: ACC && ACC.customer.cid === cid ? v.account : null };
+    } catch (e) { /* offline for a moment: try again next second */ }
+    finally { liveBusy = false; }
+  }
+  setInterval(liveTick, LIVE_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });
 
   loadCatalog();
 </script>

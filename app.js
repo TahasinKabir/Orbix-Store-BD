@@ -65,6 +65,31 @@ app.post(['/api', '/exec'], async (req, res) => {
   res.set('Cache-Control', 'no-store').json(out);
 });
 
+/* ------------------------ live refresh check ------------------------
+ * GET /api/live?cid=CID-2601D  →  {"ok":true,"products":"<hash>","account":"<hash>|null"}
+ * The store page polls this every second. It is one small read-only query (no lock, no full data load),
+ * and the page only calls getCatalog / lookupCustomer again when a hash changes.
+ */
+const LIVE_SQL = `SELECT
+  (SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t.product_id), '')) FROM products t) AS products,
+  CASE WHEN $1 = '' THEN NULL ELSE md5(concat_ws('#',
+    (SELECT string_agg(t::text, '|' ORDER BY t.cid) FROM customers t WHERE t.cid = $1),
+    (SELECT string_agg(t::text, '|' ORDER BY t.invoice_id) FROM invoices t WHERE t.cid = $1),
+    (SELECT string_agg(t::text, '|' ORDER BY t.payment_id) FROM payments t WHERE t.cid = $1),
+    (SELECT string_agg(t::text, '|' ORDER BY t.sub_id) FROM subscriptions t WHERE t.cid = $1),
+    (SELECT string_agg(t::text, '|' ORDER BY t.request_id) FROM requests t WHERE t.cid = $1),
+    $2::text)) END AS account`;
+app.get('/api/live', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await ensureSchema();
+    const cid = String(req.query.cid || '').trim().toUpperCase().slice(0, 40);
+    const d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();   // TZ = Asia/Dhaka
+    const { rows } = await getPool().query(LIVE_SQL, [cid, today]);
+    res.json({ ok: true, products: rows[0].products, account: rows[0].account });
+  } catch (e) { console.error('[live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
+});
+
 /* --------------------------- daily job ---------------------------
  * Runs reminders, inactive customers and the monthly P&L email (Code.gs dailyJob).
  * Vercel Cron calls it with "Authorization: Bearer <CRON_SECRET>".
