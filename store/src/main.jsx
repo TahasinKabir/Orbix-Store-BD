@@ -18,7 +18,6 @@ const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|
 const CONTACTS = Object.assign({}, INV_CONTACTS_DEFAULT, CFG.contacts || {});
 const FOUNDER = Object.assign({ title: 'Founder, Orbix', photo: '', bio: '', location: '' }, CFG.founder || {});
 const OWNER = CFG.owner || 'Tahasin Kabir';
-const ADMIN_URL = location.pathname.indexOf('/exec') >= 0 || /script\.google/.test(location.host) ? '?page=admin' : '/admin';
 const catKey = c => String(c || '').toUpperCase() === 'AI' ? 'AI' : 'OTT';   // Music, Video etc. count as OTT
 const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
 const durText = m => { m = Number(m) || 1; return m % 12 === 0 ? (m / 12 === 1 ? '1 year' : m / 12 + ' years') : m + (m === 1 ? ' month' : ' months'); };
@@ -231,7 +230,6 @@ const Nav = memo(function Nav({ onLink, onMyOrders, onRegister }) {
         <div className="nav-cta">
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light mode' : 'Dark mode'}><Ico d={theme === 'dark' ? SUN : MOON} size={19} sw={1.6} /></button>
-          <a className="nav-admin" href={ADMIN_URL}>Admin</a>
           <Button size="md" className="nav-orders" onClick={onMyOrders}>My Orders</Button>
           <Button variant="filled" size="md" onClick={onRegister}>New User</Button>
         </div>
@@ -267,13 +265,20 @@ const Hero = memo(function Hero({ catalog, onBrowse, onMyOrders, onRegister }) {
           <span className="pi"><Ico d={I.card} size={28} /></span><span className="pt">Existing User</span>
           <span className="pd">Check active subscriptions, expiry dates, invoices and request status with your CID.</span>
           <span className="go">Check my account <Ico d={I.arrow} size={14} sw={2} /></span></button>
-        <a className="portal" href={ADMIN_URL}>
-          <span className="pi"><Ico d={I.lock} size={28} /></span><span className="pt">Admin</span>
-          <span className="pd">For the Orbix team. Sign in to manage requests, invoices and products.</span>
-          <span className="go">Admin login <Ico d={I.arrow} size={14} sw={2} /></span></a>
       </div>
     </section>);
 });
+
+/* Native dropdown: no browser arrow, one ChevronDown 14px inside the right edge, vertically centred, click-through. */
+function SelectBox({ children, className = '', ...rest }) {
+  return (<div className="selbox">
+    <select {...rest} className={className}>{children}</select>
+    <Chev />
+  </div>);
+}
+function Chev() {
+  return <svg className="selchev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>;
+}
 
 /* ------------------------------ products ------------------------------ */
 const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, sel, onPick, onOrder, onDetail }) {
@@ -432,18 +437,41 @@ const About = memo(function About() {
 /* ------------------------------ footer ------------------------------ */
 const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
   const pd = fn => e => { e.preventDefault(); fn(); };
+  const social = [
+    ['Messenger', CONTACTS.messenger, INV_ICONS.ms],
+    ['Facebook', CONTACTS.facebook, INV_ICONS.fb],
+    ['LinkedIn', CONTACTS.linkedin, INV_ICONS.in],
+    ['Email', CONTACTS.email ? 'mailto:' + CONTACTS.email : '', INV_ICONS.em],
+  ].filter(x => x[1]);
+  const year = new Date().getFullYear();
   return (
     <footer className="sfoot">
       <div className="shell">
-        <div className="ftop">
-          <div className="made">{BRAND} by <a href={CONTACTS.facebook || '#'} target="_blank" rel="noopener">{OWNER}</a></div>
-          <div className="links">
-            <a href="#products" onClick={onLink('#products')}>Products</a><a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
-            <a href="#why" onClick={onLink('#why')}>Why Orbix</a><a href="#about" onClick={onLink('#about')}>About</a>
-            <a href="#" onClick={pd(onMyOrders)}>My Orders</a><a href="#" onClick={pd(onRegister)}>Register</a><a href={ADMIN_URL}>Admin Portal</a>
+        <div className="fgrid">
+          <div className="fbrand">
+            <a className="brand" href="#top" onClick={onLink('')} aria-label="Orbix home"><span className="brandlogo" role="img" aria-label="Orbix" /></a>
+            <p>Official AI and OTT subscriptions in Bangladesh, set up by a real person and backed by a proper invoice.</p>
+            <div className="fsoc">{social.map(([l, h, svg]) =>
+              <a key={l} href={h} target={h.startsWith('mailto:') ? undefined : '_blank'} rel="noopener" aria-label={l} title={l}><Html html={svg} className="si" /></a>)}</div>
           </div>
+          <div className="fcol"><h4>Shop</h4>
+            <a href="#products" onClick={onLink('#products')}>Products</a>
+            <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a></div>
+          <div className="fcol"><h4>Orbix</h4>
+            <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
+            <a href="#about" onClick={onLink('#about')}>About</a></div>
+          <div className="fcol"><h4>Account</h4>
+            <a href="#" onClick={pd(onMyOrders)}>My Orders</a>
+            <a href="#" onClick={pd(onRegister)}>Create account</a></div>
+          <div className="fcol"><h4>We accept</h4>
+            <span className="fpay"><i style={{ background: '#00539b' }} />Eastern Bank (EBL)</span>
+            <span className="fpay"><i style={{ background: '#e2136e' }} />bKash</span>
+            <span className="fnote">QR code on every invoice</span></div>
         </div>
-        <div className="copy">© {new Date().getFullYear()} {BRAND} by {OWNER}. Official AI &amp; OTT subscriptions in Bangladesh.</div>
+        <div className="fbot">
+          <span>© {year} {BRAND} by {OWNER}. All rights reserved.</span>
+          <span>Made in Bangladesh</span>
+        </div>
       </div>
     </footer>);
 });
@@ -546,7 +574,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister }) {
             <input className="tin" name="postalCode" required inputMode="numeric" autoComplete="postal-code" placeholder="Postal code, e.g. 4100" />
           </div></>}
         <label className="flabel">How will you pay?</label>
-        <Select items={methodItems()} value={method} onValueChange={setMethod} aria-label="Payment method" style={{ width: '100%' }} />
+        <div className="gsel"><Select items={methodItems()} value={method} onValueChange={setMethod} aria-label="Payment method" style={{ width: '100%' }} /><Chev /></div>
         <Html as="div" html={feeWarning(method)} />
         <label className="flabel" htmlFor="ordNote">Note (optional)</label>
         <Input id="ordNote" value={note} onValueChange={setNote} placeholder="e.g. email for the account, preferred start date" />
@@ -597,7 +625,7 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
         <label className="flabel" htmlFor="revCid">Your CID</label>
         <Input id="revCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} autoComplete="off" clearable={false} />
         <label className="flabel">Product (optional)</label>
-        <Select items={products} value={product} onValueChange={setProduct} aria-label="Product" style={{ width: '100%' }} />
+        <div className="gsel"><Select items={products} value={product} onValueChange={setProduct} aria-label="Product" style={{ width: '100%' }} /><Chev /></div>
         <label className="flabel" htmlFor="revTxt">Your experience</label>
         <textarea id="revTxt" className="rtext" rows={4} maxLength={400} required value={comment} onChange={e => setComment(e.target.value)}
           placeholder="How was ordering, activation and support?" />
@@ -676,7 +704,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
                 <div className="gpick" role="radiogroup" aria-label="Gender">{['Male', 'Female'].map(g =>
                   <button key={g} type="button" role="radio" aria-checked={gender === g} className={gender === g ? 'on' : ''} onClick={() => chooseGender(g)}>{g}</button>)}</div></div>
               <div className="field"><label>Occupation</label>
-                <select name="occupation" defaultValue=""><option value="">— Select —</option>{OCCUPATIONS.map(o => <option key={o}>{o}</option>)}</select></div>
+                <SelectBox name="occupation" defaultValue=""><option value="">— Select —</option>{OCCUPATIONS.map(o => <option key={o}>{o}</option>)}</SelectBox></div>
             </div>
             {gender && <div className="field"><label>Your avatar</label>
               <div className="avrow"><img className="av-now" src={custAvatar(avatar)} alt="" />
