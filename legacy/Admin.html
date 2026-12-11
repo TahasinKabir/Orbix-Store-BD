@@ -558,7 +558,7 @@
     $('#tab-overview').innerHTML = `
       <div class="grid g5" style="margin-bottom:14px">
         <div class="stat click" onclick="go('customers')"><div class="k">Total customers</div><div class="v">${s.totalCustomers ?? D.customers.length}</div><div class="sub">everyone registered</div></div>
-        <div class="stat click" onclick="go('customers')"><div class="k">Active customers</div><div class="v">${s.activeSubs ?? s.customers ?? 0}</div><div class="sub">bought in the last 2 months</div></div>
+        <div class="stat click" onclick="go('customers')"><div class="k">Active customers</div><div class="v">${s.activeSubs ?? s.customers ?? 0}</div><div class="sub">bought in the last ${CFG.activeDays || 40} days</div></div>
         <div class="stat click" onclick="go('customers')"><div class="k">Last month's users</div><div class="v">${s.lastMonthUsers ?? 0}</div><div class="sub">new in ${esc(LM)} · ${s.lastMonthBuyers ?? 0} bought</div></div>
         <div class="stat click" onclick="go('subs')"><div class="k">Expiring soon</div><div class="v" style="color:var(--amber)">${s.expiring ?? 0}</div><div class="sub">2 days or less left</div></div>
         <div class="stat click" onclick="go('requests')"><div class="k">Requests processing</div><div class="v" style="color:var(--cyan)">${s.newRequests ?? 0}</div><div class="sub">from customers and admin</div></div>
@@ -810,7 +810,7 @@
           </div>
           <button class="btn" id="addCust">+ Add customer</button>
         </div>
-        <div class="muted" style="font-size:12px;margin:-4px 0 8px">${list.length} customer(s) · latest order first · Active = bought in the last ${CFG.activeDays || 60} days</div>
+        <div class="muted" style="font-size:12px;margin:-4px 0 8px">${list.length} customer(s) · latest order first · Active = bought in the last ${CFG.activeDays || 40} days, or plan expired ${CFG.graceDays || 10} days ago or less</div>
         <div class="scroll"><table class="tbl"><thead><tr><th>CID</th><th>Name</th><th>Contact</th><th class="hide-sm">Email</th><th class="hide-sm">Last order</th><th class="right">Total purchased</th><th class="right">Due</th><th></th></tr></thead><tbody>
         ${list.map(c => `<tr><td class="mono nowrap"><div class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</div></td>
           <td><b>${esc(c.name)}</b>

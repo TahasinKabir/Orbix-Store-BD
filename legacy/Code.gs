@@ -51,8 +51,9 @@ const CONFIG = {
   // ---- Reminders ----
   REMIND_DAYS_BEFORE: [2, 1, 0],        // email customer 2 days before, 1 day before, and on expiry day
   EXPIRING_DAYS: 2,                     // 'Expiring' = 2 days or less left
-  ACTIVE_BILLING_DAYS: 60,              // active customer = bought within the last 60 days (2 months)
-  CUSTOMER_INACTIVE_DAYS: 60,           // no purchase for 60 days → customer becomes Inactive
+  ACTIVE_BILLING_DAYS: 40,              // active customer = bought within the last 40 days (a monthly plan + 10-day grace)
+  CUSTOMER_INACTIVE_DAYS: 40,           // no purchase for 40 days and no plan in grace → customer becomes Inactive
+  RENEWAL_GRACE_DAYS: 10,               // a plan that expired 10 days ago or less still counts as active
   EXPIRED_WATCH_DAYS: 7,                // show expired-not-renewed subs in your digest for 7 days
   DAILY_HOUR: 9,                        // daily job runs ~9 AM (sheet time zone)
 
@@ -293,7 +294,7 @@ function publicConfig_() {
   try { url = ScriptApp.getService().getUrl(); } catch (err) {}
   return {
     brand: CONFIG.BRAND, tagline: cfg_().TAGLINE, owner: cfg_().OWNER_NAME, storeName: cfg_().STORE_NAME, usdRate: cfg_().USD_RATE,
-    durations: CONFIG.DURATIONS, activeDays: CONFIG.ACTIVE_BILLING_DAYS, whatsapp: whatsapp_(),
+    durations: CONFIG.DURATIONS, activeDays: CONFIG.ACTIVE_BILLING_DAYS, graceDays: CONFIG.RENEWAL_GRACE_DAYS, whatsapp: whatsapp_(),
     currency: CONFIG.CURRENCY, services: CONFIG.SERVICES, methods: cfg_().PAYMENT_METHODS,
     paymentInfo: paymentInfoLines_(), paymentNote: CONFIG.PAYMENT_NOTE, feeWarning: CONFIG.FEE_WARNING,
     showAmounts: CONFIG.SHOW_AMOUNTS_TO_CUSTOMER, addressProducts: CONFIG.ADDRESS_PRODUCTS,
@@ -511,17 +512,18 @@ function adminDashboard(token) {
     const d = String(r.date).slice(0, 10);
     if (!a.last || d > a.last) a.last = d;
   });
+  const lastExp = lastExpiryByCid_();
   customers.forEach(function (c) {
     const a = agg[c.cid] || {};
     c.due = round2_(a.due || 0); c.purchased = round2_(a.purchased || 0); c.paid = round2_(a.paid || 0);
     c.profit = round2_(a.profit || 0); c.invoiceCount = a.invoices || 0; c.itemCount = a.items || 0;
     c.lastPurchase = a.last || '';
+    c.lastExpiry = lastExp[c.cid] || '';
     c.active = isActiveCustomer_(c, today);
   });
-  const billingFrom = addDaysStr_(today, -CONFIG.ACTIVE_BILLING_DAYS);
+  // Active customers card = the same rule as the Customers tab Active filter
   const activeCids = {};
-  invoices.forEach(function (b) { if (String(b.date).slice(0, 10) >= billingFrom) activeCids[b.cid] = 1; });
-  doneReqs.forEach(function (r) { if (String(r.date).slice(0, 10) >= billingFrom) activeCids[r.cid] = 1; });
+  customers.forEach(function (c) { if (c.active) activeCids[c.cid] = 1; });
 
   const month = today.slice(0, 7), year = today.slice(0, 4), lastMonth = prevMonth_(month);
   const monthInv = invoices.filter(function (b) { return String(b.date).slice(0, 7) === month; });
@@ -993,14 +995,24 @@ function adminSaveContact(token, c) {
   return contactSettings_();
 }
 
-/** Customer is active if they bought (or registered) within CUSTOMER_INACTIVE_DAYS. */
+/** Customer is Active if they have a plan that has not expired, or expired RENEWAL_GRACE_DAYS (10) ago or less,
+ *  or they bought within CUSTOMER_INACTIVE_DAYS (40 = a monthly plan + 10-day grace). Otherwise Inactive. */
 function isActiveCustomer_(c, today) {
-  const from = addDaysStr_(today, -CONFIG.CUSTOMER_INACTIVE_DAYS);
-  const last = [String(c.lastPurchase || ''), String(c.registeredAt || '').slice(0, 10)].sort().pop();
-  return last >= from;
+  if (String(c.lastPurchase || '') >= addDaysStr_(today, -CONFIG.CUSTOMER_INACTIVE_DAYS)) return true;
+  return !!c.lastExpiry && String(c.lastExpiry) >= addDaysStr_(today, -CONFIG.RENEWAL_GRACE_DAYS);
+}
+/** Latest expiry date (yyyy-MM-dd) of each customer's plans, ignoring cancelled ones. */
+function lastExpiryByCid_() {
+  const out = {};
+  readRows_(SHEETS.SUBS).forEach(function (x) {
+    if (x.status === 'Cancelled' || !x.expiryDate) return;
+    const e = typeof x.expiryDate === 'string' ? x.expiryDate.slice(0, 10) : (x.expiryDate.getTime ? fmt_(x.expiryDate) : String(x.expiryDate).slice(0, 10));
+    if (!out[x.cid] || e > out[x.cid]) out[x.cid] = e;
+  });
+  return out;
 }
 
-/** Marks customers with no purchase for 6 months as Inactive (their history is kept). */
+/** Marks customers with no purchase in 40 days and no plan in its 10-day grace as Inactive (their history is kept). */
 function markInactiveCustomers_() {
   const today = todayStr_();
   const last = {};
@@ -1010,8 +1022,10 @@ function markInactiveCustomers_() {
     const d = String(r.date).slice(0, 10); if (!last[r.cid] || d > last[r.cid]) last[r.cid] = d;
   });
   let n = 0;
+  const lastExp = lastExpiryByCid_();
   readRows_(SHEETS.CUSTOMERS).forEach(function (c) {
     c.lastPurchase = last[c.cid] || '';
+    c.lastExpiry = lastExp[c.cid] || '';
     const active = isActiveCustomer_(c, today);
     if (!active && c.status === 'Active') { updateRow_(SHEETS.CUSTOMERS, c.cid, { status: 'Inactive' }); n++; }
   });
