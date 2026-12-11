@@ -282,6 +282,23 @@
     .inv-items{flex:1;min-width:180px}
     .acc-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
     .acc-who{display:flex;gap:14px;align-items:center}
+    .acc-who .av-btn{position:relative;padding:0;border:0;overflow:visible;background:none;cursor:pointer;flex:none}
+    .acc-who .av-btn:disabled{cursor:default}
+    .acc-who .av-btn img,.done-av{width:100%;height:100%;border-radius:50%;display:block;object-fit:cover}
+    .acc-who .av-edit{position:absolute;right:-2px;bottom:-2px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--on-ink);display:grid;place-items:center;border:2px solid var(--card)}
+    .acc-tags{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+    .acc-tags span{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--seg);color:var(--text2)}
+    .done-av{width:84px;height:84px;margin:4px auto 10px}
+    .gpick{display:flex;gap:8px}
+    .gpick button{flex:1;height:46px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit;font-size:15px;cursor:pointer;transition:background .15s,border-color .15s}
+    .gpick button.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+    .avrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .avrow .av-now{width:56px;height:56px;border-radius:50%}
+    .avgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px;max-width:360px}
+    .avgrid button{padding:0;border:3px solid transparent;border-radius:50%;background:none;cursor:pointer;aspect-ratio:1;transition:transform .15s,border-color .15s}
+    .avgrid button img{width:100%;height:100%;border-radius:50%;display:block}
+    .avgrid button.on{border-color:var(--ink)}
+    .avgrid button:hover{transform:scale(1.05)}
     .acc-who .av{width:52px;height:52px;font-size:20px;border-radius:50%;background:var(--ink);color:var(--on-ink);display:inline-flex;align-items:center;justify-content:center}
     .acc-name{font-size:22px;font-weight:700;letter-spacing:-.01em}
     .cid-big{background:none;-webkit-background-clip:initial;-webkit-text-fill-color:currentColor;color:var(--text);letter-spacing:1px}

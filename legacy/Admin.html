@@ -473,6 +473,11 @@
   const allServices = extra => [...new Set([...(D ? D.products.map(p => p.name) : []), ...CFG.services, ...(extra ? [extra] : [])])];
 
   const custOf = cid => D.customers.find(c => c.cid === cid) || { cid, name: '?' };
+  /** Customer avatar (saved one, or the default for their gender); initials when there's no gender */
+  function custAvImg(c, size){
+    const src = custAvatar(c.avatar || custAvatarFor(c.gender, c.cid));
+    return src ? `<img class="cav" src="${src}" alt="" style="width:${size}px;height:${size}px">` : avatarHTML({ name: c.name }, size);
+  }
   /* ---- Contact buttons: WhatsApp and Messenger show ONLY when that contact is saved for the customer ---- */
   const ICON_WA = '<svg class="ct-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 2a8 8 0 1 1-4.2 14.8l-.3-.2-2.6.7.7-2.5-.2-.3A8 8 0 0 1 12 4zm-3.1 3.7c-.2 0-.5 0-.7.3-.3.3-.9.9-.9 2.1s.9 2.4 1 2.6c.1.2 1.8 2.8 4.4 3.8 2.2.9 2.6.7 3.1.6.5 0 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.2-.2-.5-.3l-1.7-.8c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-.3-.1-1.1-.4-2-1.2-.8-.7-1.3-1.5-1.4-1.8-.1-.2 0-.4.1-.5l.4-.4.3-.4c.1-.2 0-.3 0-.5l-.8-1.8c-.2-.4-.4-.4-.5-.4h-.6z"/></svg>';
   const ICON_MS = '<svg class="ct-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2C6.4 2 2 6.1 2 11.6c0 2.9 1.2 5.4 3.1 7.1v3.3l3-1.7c1.2.3 2.5.5 3.9.5 5.6 0 10-4.1 10-9.6S17.6 2 12 2zm1 12.9-2.5-2.7-5 2.7 5.5-5.8 2.6 2.7 4.9-2.7-5.5 5.8z"/></svg>';
@@ -813,9 +818,9 @@
         <div class="muted" style="font-size:12px;margin:-4px 0 8px">${list.length} customer(s) · latest order first · Active = bought in the last ${CFG.activeDays || 40} days, or plan expired ${CFG.graceDays || 10} days ago or less</div>
         <div class="scroll"><table class="tbl"><thead><tr><th>CID</th><th>Name</th><th>Contact</th><th class="hide-sm">Email</th><th class="hide-sm">Last order</th><th class="right">Total purchased</th><th class="right">Due</th><th></th></tr></thead><tbody>
         ${list.map(c => `<tr><td class="mono nowrap"><div class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</div></td>
-          <td><b>${esc(c.name)}</b>
+          <td><div class="cname">${custAvImg(c, 30)}<div><b>${esc(c.name)}</b>
             ${c.type === 'Company' ? `<div class="muted" style="font-size:11px">Company · ${esc(c.repName || '')}</div>` : ''}
-            ${!isActive(c) ? '<span class="badge b-Expired">Inactive</span>' : ''}</td>
+            ${!isActive(c) ? '<span class="badge b-Expired">Inactive</span>' : ''}</div></div></td>
           <td>${contactIcons(c)}</td>
           <td class="hide-sm"><div class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</div>${c.type === 'Company' && c.emails ? `<div class="muted" style="font-size:11px">${String(c.emails).split(',').length} emails</div>` : ''}</td>
           <td class="hide-sm">${esc(c.lastPurchase || '—')}</td>
@@ -848,12 +853,12 @@
     const f = (k, v) => `<div><label>${k}</label><div>${v || '—'}</div></div>`;
     const sum = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
-    const m = modal(`<div class="row between"><div><h3 style="margin:0">${esc(c.name)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${badge(c.status || 'Active')}</h3>
-        <div class="muted"><span class="mono">${esc(c.cid)}</span>${copyBtn(c.cid, 'CID')} · customer since ${esc(fmtWhen(c.registeredAt))}</div></div>
+    const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0">${esc(c.name)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${badge(c.status || 'Active')}</h3>
+        <div class="muted"><span class="mono">${esc(c.cid)}</span>${copyBtn(c.cid, 'CID')} · customer since ${esc(fmtWhen(c.registeredAt))}</div></div></div>
         <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn ghost sm" data-close>Close</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
-          ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender))}
+          ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
           ${f('Type', esc(c.type || 'Individual'))}
           ${f('WhatsApp', c.whatsapp ? `<span class="cp">+${esc(c.whatsapp)}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>` : '')}
           ${f('Messenger', msgrUrl(c.messenger) ? `<span class="cp"><a href="${esc(msgrUrl(c.messenger))}" target="_blank" rel="noopener">${esc(msgrHandle(c.messenger))}</a>${copyBtn(msgrUrl(c.messenger), 'Messenger link')}</span>` : '')}
@@ -926,7 +931,7 @@
   /** Add / edit customer: Individual (product + one email) or Company (plan category, account cards with Sub-CIDs, bills) */
   function customerModal(c = {}){
     const isNew = !c.cid;
-    let type = c.type === 'Company' ? 'Company' : 'Individual', gender = c.gender || '';
+    let type = c.type === 'Company' ? 'Company' : 'Individual', gender = c.gender || '', avatar = c.avatar || '';
     const prodNames = D.products.map(p => p.name);
     const needAddr = n => (CFG.addressProducts || []).some(k => String(n || '').toLowerCase().includes(String(k).toLowerCase()));
     const noNeed = v => v === 'No need' ? '' : v;
@@ -942,7 +947,11 @@
           <select name="product" id="cProd"><option value="">— Select plan —</option>${prodNames.map(n => `<option ${!isCo && prodStr.startsWith(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="Others">Others</option></select></div>
         <div id="indWrap">
           <div class="field"><label>Full name *</label><input name="name" value="${esc(isCo ? '' : c.name)}" placeholder="Tahasin Kabir"></div>
-          <div class="field"><label>Gender</label><div class="seg" id="cGender">${['Male','Female','Other'].map(g => `<button type="button" data-g="${g}" class="${gender === g ? 'on' : ''}">${g}</button>`).join('')}</div></div>
+          <div class="grid g2">
+            <div class="field"><label>Gender</label><div class="seg" id="cGender">${['Male','Female'].map(g => `<button type="button" data-g="${g}" class="${gender === g ? 'on' : ''}">${g}</button>`).join('')}</div></div>
+            <div class="field"><label>Occupation</label><select name="occupation"><option value="">— Select —</option>${['Student','Self-Employed','Job Holder'].map(o => `<option ${c.occupation === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+          </div>
+          <div class="field" id="cAvWrap"></div>
           <div class="grid g2">
             <div class="field"><label>WhatsApp <span class="muted">(optional)</span></label><input name="whatsapp" value="${esc(isCo ? '' : c.whatsapp)}" placeholder="01766968514" inputmode="tel"></div>
             <div class="field"><label>Email *</label><input name="email" type="email" value="${esc(isCo ? '' : c.email)}" placeholder="tahasinkabir@gmail.com"></div>
@@ -1026,7 +1035,11 @@
       $('#coCustom', m).classList.toggle('hidden', !coIsCustom());
     };
     $$('#cType [data-t]', m).forEach(b => b.onclick = () => { type = b.dataset.t; sync(); });
-    $$('#cGender [data-g]', m).forEach(b => b.onclick = () => { gender = b.dataset.g; $$('#cGender [data-g]', m).forEach(x => x.classList.toggle('on', x === b)); });
+    const drawAv = () => { const ids = CUST_AV_IDS[gender] || []; if (avatar && !ids.includes(avatar)) avatar = '';
+      $('#cAvWrap', m).innerHTML = ids.length ? `<label>Avatar <span class="muted">(${avatar ? 'chosen' : 'auto from the CID if none is picked'})</span></label><div class="avgrid">${ids.map(id => `<button type="button" data-av="${id}" class="${avatar === id ? 'on' : ''}" title="Avatar ${id.slice(1)}"><img src="${custAvatar(id)}" alt=""></button>`).join('')}</div>` : '';
+      $$('#cAvWrap [data-av]', m).forEach(b => b.onclick = () => { avatar = b.dataset.av; drawAv(); }); };
+    $$('#cGender [data-g]', m).forEach(b => b.onclick = () => { gender = b.dataset.g; $$('#cGender [data-g]', m).forEach(x => x.classList.toggle('on', x === b)); drawAv(); });
+    drawAv();
     $('#cProd', m).onchange = sync;
     $('#coPlan', m).onchange = () => { readAccounts(); sync(); drawAccounts(); };
     $('#coBillOn', m).onchange = e => { readAccounts(); billingOn = e.target.checked; drawAccounts(); };
@@ -1037,7 +1050,7 @@
     $('#custForm', m).onsubmit = async e => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
-      const data = { type, gender, status: f.status, notes: f.notes, messenger: f.messenger };
+      const data = { type, gender, avatar, occupation: f.occupation || '', status: f.status, notes: f.notes, messenger: f.messenger };
       if (type === 'Company') {
         readAccounts();
         const custom = coIsCustom();

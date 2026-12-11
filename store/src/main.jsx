@@ -5,7 +5,7 @@
  * Rules: solid surfaces, no gradients, only transform/opacity animate, Glisse used for nav glass, segmented control,
  * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
  */
-/* global CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal */
+/* global CUST_AV_IDS, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button, Glass, Input, Modal, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
@@ -177,6 +177,7 @@ function App() {
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan) || p.plans[0]);
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && acc && <Account acc={acc} onBack={navLink('')} onShop={navLink('#products')}
+      onAvatar={a => setAcc(x => x && { ...x, customer: { ...x.customer, avatar: a } })}
       onReview={() => setReviewOpen(true)}
       onSwitch={() => { setAcc(null); setMyCid(''); goHome(''); setCidOpen(true); }} />}
     <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
@@ -610,7 +611,22 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
 }
 
 /* ------------------------------ register ------------------------------ */
+const OCCUPATIONS = ['Student', 'Self-Employed', 'Job Holder'];
+const avatarSrc = c => custAvatar(c && (c.avatar || custAvatarFor(c.gender, c.cid)));
+/** Grid of the 8 avatars for a gender */
+function AvatarGrid({ gender, value, onPick }) {
+  const ids = CUST_AV_IDS[gender] || [];
+  return <div className="avgrid" role="radiogroup" aria-label="Avatar">
+    {ids.map(id => <button key={id} type="button" role="radio" aria-checked={value === id} className={value === id ? 'on' : ''}
+      onClick={() => onPick(id)} aria-label={'Avatar ' + id.slice(1)}><img src={custAvatar(id)} alt="" /></button>)}
+  </div>;
+}
+
 function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onContinue }) {
+  const [gender, setGender] = useState('');
+  const [avatar, setAvatar] = useState('');
+  const [pickAv, setPickAv] = useState(false);
+  const chooseGender = g => { setGender(g); const ids = CUST_AV_IDS[g]; setAvatar(ids[Math.floor(Math.random() * ids.length)]); };
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyRead, setPolicyRead] = useState(false);
   const [agree, setAgree] = useState(false);
@@ -622,6 +638,8 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
     data.agreePolicy = agree ? '1' : '';
+    if (!gender) { setErr('Select your gender.'); return; }
+    data.gender = gender; data.avatar = avatar;
     setErr(''); setExisting(false); setBusy(true);
     try {
       const r = await run('registerCustomer', data);
@@ -635,7 +653,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
     <main className="shell page narrowpage viewfade">
       <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
       {done ? <div className="card center regdone">
-        <div className="okmark"><Ico d={['m6 12.5 4 4 8-9']} size={28} sw={2} /></div>
+        <img className="done-av" src={custAvatar(done.avatar)} alt="" />
         <h2>Welcome, {done.name}!</h2>
         <div className="muted">Your Customer ID</div>
         <div className="cidrow"><span className="cid-big">{done.cid}</span>
@@ -657,6 +675,18 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
               <div className="field"><label>Email address <span className="req">*</span></label><input name="email" type="email" required autoComplete="email" placeholder="e.g. you@gmail.com" /></div>
               <div className="field"><label>Phone number (WhatsApp) <span className="req">*</span></label><input name="whatsapp" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" /></div>
             </div>
+            <div className="grid g2">
+              <div className="field"><label>Gender <span className="req">*</span></label>
+                <div className="gpick" role="radiogroup" aria-label="Gender">{['Male', 'Female'].map(g =>
+                  <button key={g} type="button" role="radio" aria-checked={gender === g} className={gender === g ? 'on' : ''} onClick={() => chooseGender(g)}>{g}</button>)}</div></div>
+              <div className="field"><label>Occupation</label>
+                <select name="occupation" defaultValue=""><option value="">— Select —</option>{OCCUPATIONS.map(o => <option key={o}>{o}</option>)}</select></div>
+            </div>
+            {gender && <div className="field"><label>Your avatar</label>
+              <div className="avrow"><img className="av-now" src={custAvatar(avatar)} alt="" />
+                <span className="muted small">We picked this one for you.</span>
+                <Button type="button" size="sm" onClick={() => setPickAv(v => !v)}>{pickAv ? 'Done' : 'Change avatar'}</Button></div>
+              {pickAv && <AvatarGrid gender={gender} value={avatar} onPick={setAvatar} />}</div>}
             <div className="field"><label>Messenger <span className="muted">(optional)</span></label><input name="messenger" autoComplete="off" placeholder="Facebook profile link or username" /></div>
           </fieldset>
           <fieldset className="fs"><legend>2. Policy &amp; Rules</legend>
@@ -678,9 +708,12 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
 }
 
 /* ------------------------------ account ------------------------------ */
-function Account({ acc, onBack, onShop, onReview, onSwitch }) {
+function Account({ acc, onBack, onShop, onReview, onSwitch, onAvatar }) {
   const { customer: c, purchases, subscriptions: subs, requests, summary: s } = acc;
   const [tab, setTab] = useState('subs');
+  const [avOpen, setAvOpen] = useState(false); const [avSel, setAvSel] = useState(''); const [avBusy, setAvBusy] = useState(false); const [avErr, setAvErr] = useState('');
+  const canPick = !!CUST_AV_IDS[c.gender];
+  const saveAv = async () => { setAvBusy(true); setAvErr(''); try { const r = await run('setCustomerAvatar', c.cid, avSel); onAvatar(r.avatar); setAvOpen(false); toast('Avatar updated'); } catch (x) { setAvErr(errMsg(x)); } finally { setAvBusy(false); } };
   const invs = {};
   purchases.forEach(p => { const i = invs[p.invoiceId] = invs[p.invoiceId] || { id: p.invoiceId, date: p.date, status: p.paymentStatus, items: [] }; i.items.push(p); });
   const invList = Object.values(invs).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
@@ -689,9 +722,13 @@ function Account({ acc, onBack, onShop, onReview, onSwitch }) {
     <main className="shell page widepage viewfade">
       <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
       <div className="card acc-head">
-        <div className="acc-who"><span className="av">{initials(c.name)}</span>
+        <div className="acc-who">{avatarSrc(c)
+            ? <button type="button" className="av av-btn" disabled={!canPick} onClick={() => { setAvSel(c.avatar); setAvErr(''); setAvOpen(true); }} title={canPick ? 'Change avatar' : ''} aria-label="Change avatar">
+                <img src={avatarSrc(c)} alt="" />{canPick && <span className="av-edit"><Ico d={['M4 20h4l10-10-4-4L4 16z', 'M13 7l4 4']} size={12} sw={2} /></span>}</button>
+            : <span className="av">{initials(c.name)}</span>}
           <div><div className="muted small">Welcome back</div><div className="acc-name">{c.name}</div>
-            <div className="muted"><span className="mono">{c.cid}</span> · Member since {c.registeredAt} {c.status && c.status !== 'Active' && <Html html={badge(c.status)} />}</div></div></div>
+            <div className="muted"><span className="mono">{c.cid}</span> · Member since {c.registeredAt} {c.status && c.status !== 'Active' && <Html html={badge(c.status)} />}</div>
+            {(c.gender || c.occupation) && <div className="acc-tags">{c.gender && <span>{c.gender}</span>}{c.occupation && <span>{c.occupation}</span>}</div>}</div></div>
         <div className="mrow"><Button variant="filled" onClick={onShop}>Order a product</Button><Button onClick={onReview}>Write a review</Button><Button onClick={onSwitch}>Switch CID</Button></div>
       </div>
       <div className="stats3">
@@ -726,6 +763,10 @@ function Account({ acc, onBack, onShop, onReview, onSwitch }) {
             <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>)}
         </tbody></table></div> : <p className="muted">No requests yet. <a href="#products" onClick={onShop}>Browse products</a></p>}
       </div>}
+      <Modal open={avOpen} onOpenChange={setAvOpen} title="Choose your avatar" size="md"
+        footer={<><Button size="lg" onClick={() => setAvOpen(false)}>Cancel</Button><Button variant="filled" size="lg" loading={avBusy} onClick={saveAv}>Save</Button></>}>
+        {canPick && <AvatarGrid gender={c.gender} value={avSel} onPick={setAvSel} />}<Msg err={avErr} />
+      </Modal>
     </main>);
 }
 

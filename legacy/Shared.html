@@ -70,6 +70,63 @@
       <path d="M53 67c4 4 10 4 14 0" stroke="${beard ? '#f8e7da' : '#0b1530'}" stroke-width="2.4" fill="none" stroke-linecap="round"/>${g}${front}</svg>`;
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
+  /** Customer avatars: 8 male (m1–m8) and 8 female (f1–f8) flat illustrations, original SVG. The id is what's saved. */
+  const CUST_AV_IDS = { Male: ['m1','m2','m3','m4','m5','m6','m7','m8'], Female: ['f1','f2','f3','f4','f5','f6','f7','f8'] };
+  const CUST_AV_CACHE = {};
+  function custAvatar(id){
+    id = String(id || '');
+    if (CUST_AV_CACHE[id]) return CUST_AV_CACHE[id];
+    const m = id.match(/^([mf])([1-8])$/); if (!m) return '';
+    const fem = m[1] === 'f', n = +m[2] - 1;
+    const bg = ['#dbeafe','#fde68a','#d1fae5','#fbcfe8','#e9d5ff','#fed7aa','#cffafe','#e2e8f0'][(n + (fem ? 3 : 0)) % 8];
+    const skin = ['#f6d2b8','#e8b48f','#c98c62','#8d5a3b'][(n * 3 + (fem ? 1 : 0)) % 4];
+    const hair = ['#1c1917','#3f2a1d','#5b3a24','#0f172a','#7c4a2a','#27272a','#4a2c1a','#1c1917'][n];
+    const top = ['#2563eb','#0f766e','#7c3aed','#db2777','#ea580c','#0891b2','#334155','#16a34a'][(n + (fem ? 2 : 5)) % 8];
+    const scarf = ['#0f766e','#7c3aed','#be185d','#1e40af','#92400e','#475569'][n % 6];
+    const ink = '#1f2937', hij = fem && (n === 3 || n === 6);
+    let back = '', hairTop = '', extra = '', face = '';
+    if (!fem) {
+      const crop = `<path d="M38 53c0-18 9-28 22-28s22 10 22 28c-3-7-7-10-11-11-7 3-17 4-25 2-4 2-6 5-8 9z" fill="${hair}"/>`;
+      const side = `<path d="M37 55c-1-21 10-31 24-31 13 0 22 9 22 25-2-5-5-8-9-9-9 1-18-2-24-7-6 5-10 12-13 22z" fill="${hair}"/>`;
+      if (n === 0) hairTop = crop;
+      if (n === 1) hairTop = side;
+      if (n === 2) hairTop = `<path d="M38 53c0-17 8-26 20-27 3-6 12-8 19-4 6 3 8 10 6 17-1 4-2 8-1 13-3-7-7-11-12-12-8 2-18 2-24-1-3 3-6 8-8 14z" fill="${hair}"/>`;
+      if (n === 3) hairTop = `<path d="M39 50c1-15 10-23 21-23s20 8 21 23c-6-4-13-6-21-6s-15 2-21 6z" fill="${hair}" opacity=".85"/>`;
+      if (n === 4) hairTop = `<g fill="${hair}"><circle cx="43" cy="42" r="8"/><circle cx="51" cy="34" r="9"/><circle cx="61" cy="31" r="9"/><circle cx="71" cy="34" r="9"/><circle cx="78" cy="42" r="8"/><circle cx="40" cy="50" r="5"/><circle cx="81" cy="50" r="5"/></g>`;
+      if (n === 5) { hairTop = crop; extra = `<path d="M40 60c1 15 9 23 20 23s19-8 20-23c-4 6-10 9-20 9s-16-3-20-9z" fill="${hair}"/>`; }
+      if (n === 6) { hairTop = side; extra = `<g fill="none" stroke="${ink}" stroke-width="2.2"><rect x="43" y="52" width="14" height="10" rx="4"/><rect x="63" y="52" width="14" height="10" rx="4"/><path d="M57 56h6"/></g>`; }
+      if (n === 7) { hairTop = crop + `<circle cx="60" cy="23" r="7" fill="${hair}"/>`; extra = `<path d="M51 63.5c3 1.6 6 1.8 9 .4 3 1.4 6 1.2 9-.4" stroke="${hair}" stroke-width="3" fill="none" stroke-linecap="round"/>`; }
+    } else {
+      const fringe = `<path d="M37 56c0-19 10-30 23-30s23 11 23 30c-4-8-10-13-17-14-6 6-17 9-29 14z" fill="${hair}"/>`;
+      if (n === 0) { back = `<path d="M33 58c0-22 12-34 27-34s27 12 27 34v42c-5 3-11 3-15 0V60H48v40c-4 3-10 3-15 0z" fill="${hair}"/>`; hairTop = fringe; }
+      if (n === 1) { back = `<path d="M33 60c0-22 12-34 27-34s27 12 27 34v14c-4 4-9 4-12 0V58H45v16c-3 4-8 4-12 0z" fill="${hair}"/>`; hairTop = `<path d="M37 51c2-15 11-24 23-24s21 9 23 24c-7-3-15-4-23-4s-16 1-23 4z" fill="${hair}"/>`; }
+      if (n === 2) { hairTop = `<circle cx="60" cy="24" r="10" fill="${hair}"/><path d="M38 54c0-18 9-27 22-27s22 9 22 27c-5-8-12-12-22-12s-17 4-22 12z" fill="${hair}"/>`; }
+      if (n === 3 || n === 6) { const sc = n === 6 ? top : scarf;
+        back = `<path d="M30 62c0-26 13-38 30-38s30 12 30 38v38H30z" fill="${sc}"/>`;
+        extra = `<path d="M37 60c0-14 10-25 23-25s23 11 23 25c-2-11-11-18-23-18s-21 7-23 18z" fill="${sc}"/><path d="M35 70c5 13 13 19 25 19s20-6 25-19v24H35z" fill="${sc}"/>`; }
+      if (n === 4) { back = `<path d="M84 50c10 6 13 20 8 36-2 7-8 9-12 6 6-12 6-24 0-33z" fill="${hair}"/>`; hairTop = `<path d="M38 55c0-19 9-29 22-29 14 0 24 9 24 26-5-8-11-12-18-13-9 2-19 6-28 16z" fill="${hair}"/>`; }
+      if (n === 5) { back = `<g fill="${hair}"><circle cx="38" cy="50" r="11"/><circle cx="82" cy="50" r="11"/><circle cx="36" cy="68" r="10"/><circle cx="84" cy="68" r="10"/><circle cx="38" cy="84" r="8"/><circle cx="82" cy="84" r="8"/></g>`;
+        hairTop = `<g fill="${hair}"><circle cx="44" cy="38" r="10"/><circle cx="55" cy="31" r="10"/><circle cx="66" cy="31" r="10"/><circle cx="76" cy="38" r="10"/></g>`; }
+      if (n === 7) { back = `<path d="M33 58c0-22 12-34 27-34s27 12 27 34c3 10 0 22 2 32-5 4-12 4-16 0V60H48v30c-4 4-11 4-16 0 2-10-1-22 1-32z" fill="${hair}"/>`; hairTop = fringe;
+        extra = `<g fill="none" stroke="${ink}" stroke-width="2.2"><circle cx="50" cy="57" r="6"/><circle cx="70" cy="57" r="6"/><path d="M56 57h8"/></g>`; }
+      face = `<circle cx="46" cy="65" r="3.4" fill="#f472b6" opacity=".35"/><circle cx="74" cy="65" r="3.4" fill="#f472b6" opacity=".35"/>`;
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="${bg}"/>${back}`
+      + `<path d="M20 120c4-22 20-33 40-33s36 11 40 33z" fill="${top}"/><path d="M50 87h20l-10 9z" fill="${skin}"/>`
+      + `<rect x="52" y="72" width="16" height="17" rx="6" fill="${skin}"/>`
+      + (hij ? '' : `<ellipse cx="38" cy="58" rx="3.5" ry="5" fill="${skin}"/><ellipse cx="82" cy="58" rx="3.5" ry="5" fill="${skin}"/>`)
+      + `<ellipse cx="60" cy="56" rx="21.5" ry="24" fill="${skin}"/>${hairTop}${face}`
+      + `<circle cx="51.5" cy="57" r="2.4" fill="${ink}"/><circle cx="68.5" cy="57" r="2.4" fill="${ink}"/>`
+      + `<path d="M47 50.5c2.5-1.5 5.5-1.5 8 0M65 50.5c2.5-1.5 5.5-1.5 8 0" stroke="${fem ? ink : hair}" stroke-width="1.8" fill="none" stroke-linecap="round" opacity=".7"/>`
+      + `<path d="M54 67c3.5 3 8.5 3 12 0" stroke="${n === 5 && !fem ? '#fde7d9' : ink}" stroke-width="2.2" fill="none" stroke-linecap="round"/>${extra}</svg>`;
+    return (CUST_AV_CACHE[id] = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg));
+  }
+  /** A default avatar for a gender, picked from a seed (the CID) so it never changes on its own */
+  function custAvatarFor(gender, seed){
+    const ids = CUST_AV_IDS[gender]; if (!ids) return '';
+    let h = 0; String(seed || '').split('').forEach(ch => { h = (h * 31 + ch.charCodeAt(0)) >>> 0; });
+    return ids[h % ids.length];
+  }
   /** Avatar circle: picture if set, otherwise initials */
   function avatarHTML(p, size){
     const st = size ? ` style="width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px"` : '';

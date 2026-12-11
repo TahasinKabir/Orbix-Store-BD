@@ -124,10 +124,10 @@ const SHEETS = {
     newestFirst: true,
     headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
               'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
-              'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit'],
+              'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar'],
     keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
               'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
-              'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit'],
+              'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar'],
     textCols: [1, 3, 8],
   },
   BILLS: {
@@ -371,19 +371,49 @@ function registerCustomer(form) {
 
 /** Sign-up without an order: saves the customer and returns the new CID. No product request is made. */
 function registerAccount_(form) {
+  if (form.gender !== 'Male' && form.gender !== 'Female') throw new Error('Select your gender.');
   const data = validateCustomer_(form, {});
   if (!form.agreePolicy) throw new Error('Please read and accept the Policy & Rules.');
   const res = withLock_(function () {
     const rows = readRows_(SHEETS.CUSTOMERS);
     if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
     const cid = nextCid_(rows);
+    if (!data.avatar) data.avatar = avatarFor_(data.gender, cid);
     appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, product: '', registeredAt: new Date(),
       status: 'Active', notes: 'Accepted Policy & Rules on ' + todayStr_() }, data));
     log_('customer', 'REGISTER', cid + ' ' + data.name);
-    return { existing: false, cid: cid, name: data.name };
+    return { existing: false, cid: cid, name: data.name, avatar: data.avatar, gender: data.gender };
   });
   if (!res.existing) { try { sendWelcome_(res.cid, data); } catch (e) {} }
   return res;
+}
+
+const OCCUPATIONS_ = ['Student', 'Self-Employed', 'Job Holder'];
+/** Avatar ids: m1–m8 (male), f1–f8 (female). The pictures are drawn in the pages (Shared.html custAvatar). */
+function validAvatar_(v, gender) {
+  const s = String(v || '').trim();
+  if (!/^[mf][1-8]$/.test(s)) return '';
+  if (gender === 'Male' && s[0] !== 'm') return '';
+  if (gender === 'Female' && s[0] !== 'f') return '';
+  return s;
+}
+/** Default avatar for a gender, picked from the CID (same rule as custAvatarFor in Shared.html) */
+function avatarFor_(gender, seed) {
+  const p = gender === 'Male' ? 'm' : gender === 'Female' ? 'f' : '';
+  if (!p) return '';
+  let h = 0; const s = String(seed || '');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return p + (h % 8 + 1);
+}
+/** Customer portal: change my avatar (CID + an avatar for their gender) */
+function setCustomerAvatar(cidInput, avatar) {
+  const cid = normCid_(cidInput);
+  const c = cid && findBy_(SHEETS.CUSTOMERS, 'cid', cid);
+  if (!c) throw new Error('Customer not found.');
+  const a = validAvatar_(avatar, c.gender);
+  if (!a) throw new Error('Pick one of the avatars shown.');
+  updateRow_(SHEETS.CUSTOMERS, cid, { avatar: a });
+  return { avatar: a };
 }
 
 function needsAddress_(productName) {
@@ -446,7 +476,8 @@ function lookupCustomer(cidInput, by) {
     .sort(byDesc_('expiryDate'));
   const out = {
     customer: { cid: c.cid, name: c.name, whatsapp: c.whatsapp, email: c.email, address: c.address, city: c.city,
-      postalCode: c.postalCode, paymentMethod: c.paymentMethod, product: c.product, registeredAt: String(c.registeredAt).slice(0, 10), status: c.status },
+      postalCode: c.postalCode, paymentMethod: c.paymentMethod, product: c.product, registeredAt: String(c.registeredAt).slice(0, 10), status: c.status,
+      gender: c.gender || '', occupation: c.occupation || '', avatar: c.avatar || avatarFor_(c.gender, c.cid) },
     purchases: purchases,
     subscriptions: subs,
     requests: readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }).map(function (r) {
@@ -661,6 +692,7 @@ function adminSaveCustomer(token, form) {
     if (dup) throw new Error('WhatsApp number already belongs to ' + dup.cid + ' (' + dup.name + ').');
     const extra = { status: clean_(form.status) || 'Active', notes: clean_(form.notes) };
     if (co) extra.accountsJson = JSON.stringify(withSubCids_(co.accounts, cid || nextCid_(rows), data.name));
+    if (!data.avatar && data.gender) data.avatar = avatarFor_(data.gender, cid || nextCid_(rows));
     if (cid) {
       if (!rows.some(function (r) { return r.cid === cid; })) throw new Error('Customer ' + cid + ' not found.');
       updateRow_(SHEETS.CUSTOMERS, cid, Object.assign({}, data, extra));
@@ -2347,7 +2379,9 @@ function validateCustomer_(f, opts) {
   }
   if (pm && !cfg_().PAYMENT_METHODS.some(function (m) { return m.name === pm; })) throw new Error('Select a payment method.');
   const messenger = validMessenger_(f.messenger);
-  return { name: name, whatsapp: whatsapp, email: type === 'Company' ? emails.split(', ')[0] : email, address: address, city: city,
+  const occupation = OCCUPATIONS_.indexOf(f.occupation) >= 0 ? f.occupation : '';
+  const avatar = validAvatar_(f.avatar, gender);
+  return { occupation: occupation, avatar: avatar, name: name, whatsapp: whatsapp, email: type === 'Company' ? emails.split(', ')[0] : email, address: address, city: city,
            postalCode: postalCode, paymentMethod: pm, gender: gender, type: type, repName: repName, emails: emails, messenger: messenger };
 }
 
