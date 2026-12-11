@@ -1,62 +1,308 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <base target="_top">
   <meta charset="utf-8">
   <?!= include('Styles') ?>
+  <style>
+    /* ---------- Orbix Store homepage (customer-facing). Same tokens as the Admin Panel (Styles.html). ---------- */
+    html{scroll-behavior:smooth}
+    body.store{font-size:15px;overflow-x:hidden}
+    .view{overflow-x:clip}
+    .shell{max-width:1180px;margin:0 auto;padding:0 20px}
+    .glass{background:linear-gradient(180deg,rgba(19,32,66,.72),rgba(14,23,51,.62));border:1px solid rgba(91,95,245,.22);
+      border-radius:20px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 10px 40px rgba(2,6,23,.35)}
+    .grad-text{background:linear-gradient(120deg,#c7d2fe 0%,#22d3ee 55%,#5b5ff5 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+    .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase;color:var(--accent)}
+    .eyebrow::before{content:'';width:18px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+    .sec{padding:64px 0 0;scroll-margin-top:80px}
+    .sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+    .sec-head h2{margin:6px 0 0;font-size:32px;line-height:1.15;font-weight:800;letter-spacing:-.5px}
+    .sec-head p{margin:6px 0 0;color:var(--muted);max-width:560px}
+
+    /* nav */
+    .nav{position:sticky;top:0;z-index:60;padding:12px 0;transition:background .2s,box-shadow .2s}
+    .nav.scrolled{background:rgba(7,13,31,.78);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 1px 0 var(--line)}
+    .nav .shell{display:flex;align-items:center;justify-content:space-between;gap:14px}
+    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text)}
+    .brand .brandlogo{width:118px;height:26px}
+    .brand .store-word{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:2.4px;text-transform:uppercase;padding-left:10px;border-left:1px solid var(--line)}
+    .nav-links{display:flex;gap:4px}
+    .nav-links a{color:var(--muted);text-decoration:none;font-weight:700;font-size:14px;padding:8px 12px;border-radius:10px;transition:color .15s,background .15s}
+    .nav-links a:hover{color:var(--text);background:rgba(255,255,255,.04)}
+    .nav-cta{display:flex;gap:8px;align-items:center}
+    .btn{transition:transform .15s,filter .15s,box-shadow .15s}
+    .btn:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(34,211,238,.18)}
+    .btn.wa svg{width:16px;height:16px;fill:#fff}
+    .btn.lg{padding:13px 20px;font-size:15px;border-radius:12px}
+
+    /* hero */
+    .hero{position:relative;padding:44px 0 8px;text-align:center}
+    .hero::before{content:'';position:absolute;left:50%;top:-40px;width:min(720px,100%);height:420px;transform:translateX(-50%);pointer-events:none;
+      background:radial-gradient(closest-side,rgba(34,211,238,.16),transparent 70%),radial-gradient(closest-side at 70% 40%,rgba(91,95,245,.22),transparent 70%)}
+    .hero > *{position:relative}
+    .orb{width:86px;height:86px;margin:0 auto 14px;border-radius:24px;display:flex;align-items:center;justify-content:center;
+      background:linear-gradient(145deg,rgba(91,95,245,.25),rgba(34,211,238,.12));border:1px solid rgba(34,211,238,.35);
+      box-shadow:0 0 0 8px rgba(34,211,238,.05),0 18px 50px rgba(34,211,238,.18);animation:float 6s ease-in-out infinite}
+    .orb img{width:58px;height:58px}
+    @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+    .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:99px;font-size:12.5px;font-weight:700;color:#a5f3fc;
+      background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.28)}
+    .pill i{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 4px rgba(52,211,153,.18)}
+    .hero h1{font-size:60px;line-height:1.04;letter-spacing:-1.6px;margin:16px 0 8px;font-weight:800}
+    .hero .tagline{font-size:22px;font-weight:700;color:var(--text);margin:0}
+    .hero .sub{color:var(--muted);max-width:620px;margin:10px auto 0;font-size:15.5px}
+    .marquee{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:22px auto 0;max-width:760px}
+    .marquee .bicon{width:40px;height:40px;border-radius:12px;transition:transform .2s}
+    .marquee .bicon svg{width:22px;height:22px}
+    .marquee .bicon:hover{transform:translateY(-3px) scale(1.06)}
+
+    /* portal cards */
+    .portals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:34px;text-align:left}
+    .portal{all:unset;box-sizing:border-box;cursor:pointer;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px;padding:24px;
+      border-radius:20px;transition:transform .2s,border-color .2s,box-shadow .2s;
+      background:linear-gradient(180deg,rgba(19,32,66,.72),rgba(14,23,51,.62));border:1px solid rgba(91,95,245,.22);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 10px 40px rgba(2,6,23,.35)}
+    .portal::after{content:'';position:absolute;inset:auto -40% -60% auto;width:220px;height:220px;border-radius:50%;opacity:.0;transition:opacity .25s;
+      background:radial-gradient(closest-side,var(--glow),transparent)}
+    .portal:hover,.portal:focus-visible{transform:translateY(-4px);border-color:var(--glowb);box-shadow:0 18px 50px rgba(2,6,23,.5),0 0 0 1px var(--glowb)}
+    .portal:hover::after,.portal:focus-visible::after{opacity:.55}
+    .portal .pi{width:50px;height:50px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--pbg)}
+    .portal .pi svg{width:24px;height:24px}
+    .portal .pt{font-size:19px;font-weight:800;margin-top:4px}
+    .portal .pd{color:var(--muted);font-size:14px;flex:1}
+    .portal .go{display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:14px;color:var(--glowt)}
+    .portal .go svg{width:16px;height:16px;transition:transform .2s}
+    .portal:hover .go svg{transform:translateX(4px)}
+    .p-new{--pbg:linear-gradient(135deg,#5b5ff5,#0ea5c6);--glow:rgba(34,211,238,.6);--glowb:rgba(34,211,238,.55);--glowt:#67e8f9}
+    .p-old{--pbg:linear-gradient(135deg,#0ea5c6,#14b8a6);--glow:rgba(20,184,166,.6);--glowb:rgba(45,212,191,.55);--glowt:#5eead4}
+    .p-adm{--pbg:linear-gradient(135deg,#6366f1,#8b5cf6);--glow:rgba(139,92,246,.6);--glowb:rgba(167,139,250,.55);--glowt:#c4b5fd}
+
+    /* products */
+    .toolbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+    .cat-tabs{display:inline-flex;gap:4px;padding:5px;border-radius:14px}
+    .cat-tabs button{border:0;background:none;color:var(--muted);font:inherit;font-weight:800;font-size:14px;padding:9px 18px;border-radius:10px;cursor:pointer;transition:color .15s,background .15s}
+    .cat-tabs button span{opacity:.65;font-weight:700;margin-left:6px;font-size:12px}
+    .cat-tabs button:hover{color:var(--text)}
+    .cat-tabs button.on{background:linear-gradient(135deg,var(--accent2),#0ea5c6);color:#fff;box-shadow:0 6px 18px rgba(14,165,198,.25)}
+    .search{position:relative;flex:0 1 280px}
+    .search input{padding-left:38px;border-radius:12px;background:rgba(19,32,66,.7)}
+    .search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted)}
+    .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
+    .pcard{display:flex;flex-direction:column;gap:14px;padding:20px;transition:transform .2s,border-color .2s,box-shadow .2s}
+    .pcard:hover{transform:translateY(-4px);border-color:rgba(34,211,238,.5);box-shadow:0 18px 50px rgba(2,6,23,.5),0 0 30px rgba(34,211,238,.08)}
+    .pcard .ph{display:flex;gap:12px;align-items:center}
+    .pcard .ph > div:last-child{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+    .pcard .pname{font-size:17px;font-weight:800;line-height:1.25}
+    .pcard .pdesc{color:var(--muted);font-size:13px;line-height:1.5;min-height:39px}
+    .cat{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:800;letter-spacing:.4px;margin-top:3px}
+    .cat.AI{background:rgba(139,92,246,.16);color:#c4b5fd} .cat.OTT{background:rgba(244,63,94,.14);color:#fda4af} .cat.other{background:rgba(34,211,238,.14);color:#67e8f9}
+    .plans{display:grid;gap:8px}
+    .plan{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;
+      background:rgba(7,13,31,.45);border:1px solid var(--line);transition:border-color .15s,background .15s}
+    .plan:hover{border-color:rgba(34,211,238,.45)}
+    .plan.on{border-color:var(--accent);background:rgba(34,211,238,.08);box-shadow:inset 0 0 0 1px rgba(34,211,238,.35)}
+    .plan .pl{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+    .plan .radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);flex:none;transition:border-color .15s}
+    .plan.on .radio{border:5px solid var(--accent)}
+    .ptype{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:99px;letter-spacing:.3px}
+    .ptype.Personal{background:rgba(34,211,238,.14);color:#67e8f9} .ptype.Shared{background:rgba(251,191,36,.14);color:#fcd34d}
+    .plan .pp{font-weight:800;font-size:14px;white-space:nowrap}
+    .pfoot{display:grid;gap:12px;margin-top:auto;padding-top:12px;border-top:1px dashed var(--line)}
+    .pfoot .sum{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+    .pfoot .btn{width:100%;padding:12px 16px}
+    .pfoot .k{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.6px}
+    .pfoot .v{font-size:24px;font-weight:800;line-height:1.1}
+    .empty{padding:36px;text-align:center;color:var(--muted)}
+    .skel{height:300px;border-radius:20px;background:linear-gradient(90deg,rgba(19,32,66,.6),rgba(31,45,85,.6),rgba(19,32,66,.6));background-size:200% 100%;animation:sk 1.2s linear infinite}
+    @keyframes sk{to{background-position:-200% 0}}
+
+    /* about */
+    .about{display:grid;grid-template-columns:260px 1fr;gap:34px;align-items:center;padding:34px}
+    .avatar-slot{position:relative;width:220px;height:220px;margin:0 auto;border-radius:28px;padding:4px;background:linear-gradient(140deg,#22d3ee,#5b5ff5 60%,#8b5cf6)}
+    .avatar-slot .in{width:100%;height:100%;border-radius:24px;overflow:hidden;background:#0b1530;display:flex;align-items:center;justify-content:center}
+    .avatar-slot img{width:100%;height:100%;object-fit:cover}
+    .avatar-slot .ini{font-size:64px;font-weight:800}
+    .avatar-slot .verified{position:absolute;right:-8px;bottom:14px;display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;font-size:12px;font-weight:800;
+      background:#0e1733;border:1px solid rgba(52,211,153,.5);color:#6ee7b7;box-shadow:0 8px 20px rgba(2,6,23,.5)}
+    .about h3{font-size:30px;margin:6px 0 2px;letter-spacing:-.4px}
+    .about .role{color:var(--accent);font-weight:700}
+    .about .loc{color:var(--muted);font-size:13px;margin-top:2px}
+    .about .bio{color:#cbd5f0;font-size:15.5px;line-height:1.75;margin:16px 0 20px;max-width:640px}
+    .social{display:flex;gap:10px;flex-wrap:wrap}
+    .soc{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;font-weight:800;font-size:14px;color:#fff;text-decoration:none;
+      transition:transform .15s,box-shadow .15s,filter .15s}
+    .soc svg{width:18px;height:18px;fill:currentColor}
+    .soc:hover{transform:translateY(-2px);filter:brightness(1.08)}
+    .soc.wa{background:#25D366;box-shadow:0 8px 20px rgba(37,211,102,.22)} .soc.in{background:#0A66C2;box-shadow:0 8px 20px rgba(10,102,194,.25)}
+    .soc.fb{background:#1877F2;box-shadow:0 8px 20px rgba(24,119,242,.25)} .soc.ms{background:linear-gradient(135deg,#0099FF,#A033FF 60%,#FF5280);box-shadow:0 8px 20px rgba(160,51,255,.25)}
+
+    /* why */
+    .why{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+    .wcard{padding:24px;display:flex;flex-direction:column;gap:10px;transition:transform .2s,border-color .2s,box-shadow .2s}
+    .wcard:hover{transform:translateY(-4px);border-color:rgba(34,211,238,.45);box-shadow:0 18px 50px rgba(2,6,23,.5)}
+    .wcard .wi{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:var(--wbg);color:var(--wc);border:1px solid var(--wb)}
+    .wcard .wi svg{width:24px;height:24px}
+    .wcard h4{margin:6px 0 0;font-size:17px;line-height:1.3}
+    .wcard p{margin:0;color:var(--muted);font-size:14px;line-height:1.6}
+    .wcard .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:6px}
+    .wcard .tags span{font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.05);border:1px solid var(--line);color:#cbd5f0}
+    .w1{--wbg:rgba(52,211,153,.12);--wc:#34d399;--wb:rgba(52,211,153,.3)} .w2{--wbg:rgba(251,191,36,.12);--wc:#fbbf24;--wb:rgba(251,191,36,.3)}
+    .w3{--wbg:rgba(34,211,238,.12);--wc:#22d3ee;--wb:rgba(34,211,238,.3)} .w4{--wbg:rgba(139,92,246,.14);--wc:#a78bfa;--wb:rgba(139,92,246,.32)}
+    .tags .ebl{color:#93c5fd!important;border-color:rgba(0,83,155,.6)!important;background:rgba(0,83,155,.25)!important}
+    .tags .bkash{color:#f9a8d4!important;border-color:rgba(226,19,110,.5)!important;background:rgba(226,19,110,.18)!important}
+
+    /* cta band + footer */
+    .band{margin-top:64px;padding:30px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;
+      background:linear-gradient(120deg,rgba(91,95,245,.28),rgba(14,165,198,.18));border:1px solid rgba(34,211,238,.3);border-radius:22px}
+    .band h3{margin:0;font-size:22px} .band p{margin:4px 0 0;color:#cbd5f0}
+    .sfoot{margin-top:56px;border-top:1px solid var(--line);padding:28px 0 36px}
+    .sfoot .shell{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+    .sfoot .made{font-weight:700} .sfoot .made a{color:var(--accent);text-decoration:none}
+    .sfoot .links{display:flex;gap:16px;flex-wrap:wrap} .sfoot .links a{color:var(--muted);text-decoration:none;font-size:13px;font-weight:600}
+    .sfoot .links a:hover{color:var(--text)}
+    .sfoot .copy{color:var(--muted);font-size:12px;margin-top:4px}
+
+    /* sub-pages (register / account) */
+    .page{padding:26px 0 0}
+    .back{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-weight:700;text-decoration:none;margin-bottom:14px;cursor:pointer;background:none;border:0;font:inherit;padding:0}
+    .back:hover{color:var(--text)}
+    .page .card{background:linear-gradient(180deg,rgba(19,32,66,.72),rgba(14,23,51,.62));border-color:rgba(91,95,245,.22);border-radius:18px}
+    .inv-list{display:grid;gap:10px}
+    .inv-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:rgba(7,13,31,.45);border:1px solid var(--line);flex-wrap:wrap}
+    .modal .card{background:linear-gradient(180deg,#132042,#0e1733);border-color:rgba(91,95,245,.3);border-radius:18px}
+    .modal .card.narrow{max-width:460px}
+    .lookup-ic{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0ea5c6,#14b8a6);color:#fff;margin-bottom:10px}
+    .lookup-ic svg{width:26px;height:26px}
+
+    /* responsive */
+    @media(max-width:1000px){.why{grid-template-columns:repeat(2,minmax(0,1fr))}.hero h1{font-size:50px}}
+    @media(max-width:820px){.nav-links{display:none}.portals{grid-template-columns:1fr}.about{grid-template-columns:1fr;text-align:center;padding:26px}
+      .about .bio{margin-left:auto;margin-right:auto}.social{justify-content:center}.sec-head h2{font-size:27px}}
+    @media(max-width:560px){.shell{padding:0 14px}.hero{padding-top:26px}.hero h1{font-size:40px;letter-spacing:-1px}.hero .tagline{font-size:18px}
+      .why{grid-template-columns:1fr}.brand .store-word{display:none}.nav-cta .wa-txt{display:none}.nav-cta .btn{padding:8px 11px}
+      .toolbar{flex-direction:column;align-items:stretch}.cat-tabs{display:grid;grid-template-columns:repeat(3,1fr)}.cat-tabs button{padding:9px 6px}.search{flex:1 1 auto}
+      .pgrid{grid-template-columns:1fr}.band{padding:22px;text-align:center;justify-content:center}.sfoot .shell{flex-direction:column;text-align:center}
+      .avatar-slot{width:180px;height:180px}.about h3{font-size:25px}
+      .portals{gap:12px;margin-top:26px}.portal{padding:18px;display:grid;grid-template-columns:46px 1fr;gap:4px 14px;align-items:start}
+      .portal .pi{grid-row:1/4;width:46px;height:46px}.portal .pt{margin:0;font-size:17px}.portal .pd{font-size:13.5px}.sec{padding-top:52px}}
+    @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+  </style>
 </head>
-<body>
-<div class="wrap" style="max-width:860px">
-  <div class="top">
-    <div class="logo"><div class="brandlogo" role="img" aria-label="Orbix"></div><div class="tag" id="tagline"></div></div>
-    <a class="btn wa sm" id="waTop" target="_blank" rel="noopener">WhatsApp us</a>
+<body class="store">
+
+<header class="nav" id="nav">
+  <div class="shell">
+    <a class="brand" href="#top" data-home aria-label="Orbix Store home"><div class="brandlogo" role="img" aria-label="Orbix"></div><span class="store-word">Store</span></a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#products" data-home>Products</a><a href="#about" data-home>About</a><a href="#why" data-home>Why Orbix</a>
+    </nav>
+    <div class="nav-cta">
+      <button class="btn ghost sm" type="button" data-portal="old">My account</button>
+      <a class="btn wa sm" id="waTop" target="_blank" rel="noopener"><span id="waTopIc"></span><span class="wa-txt">WhatsApp</span></a>
+    </div>
   </div>
+</header>
 
-  <div class="tabs">
-    <button class="tab on" data-tab="home">Home</button>
-    <button class="tab" data-tab="new">New customer</button>
-    <button class="tab" data-tab="old">Existing customer</button>
-    <button class="tab" data-tab="shop">Products</button>
-  </div>
+<!-- ======================= HOME ======================= -->
+<main id="view-home" class="view">
+  <section class="hero shell" id="top">
+    <div class="orb"><img id="orbMark" alt=""></div>
+    <span class="pill"><i></i>Genuine subscriptions · BDT prices · EBL &amp; bKash</span>
+    <h1><span class="grad-text">Orbix Store</span></h1>
+    <p class="tagline">Premium AI &amp; OTT Subscriptions</p>
+    <p class="sub">ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more. Order in minutes, pay in Taka, and get activated fast with direct support from the founder.</p>
+    <div class="marquee" id="marquee" aria-hidden="true"></div>
 
-  <!-- HOME: choose one of two options -->
-  <section id="tab-home">
-    <div style="text-align:center;margin:10px 0 22px"><h2 style="margin:0;font-size:24px">Welcome to Orbix</h2>
-      <p class="muted" style="margin:6px 0 0">Are you new here, or already one of our customers?</p></div>
-    <div class="grid g2 choose">
-      <button class="choice" data-go="new"><div class="ci">＋</div><div class="ct">New customer</div>
-        <div class="muted">Register with your details and get your Customer ID (CID) instantly.</div><span class="btn" style="margin-top:14px">Register now</span></button>
-      <button class="choice" data-go="old"><div class="ci">ID</div><div class="ct">Existing customer</div>
-        <div class="muted">Enter your CID to see your profile, subscriptions and purchase history.</div><span class="btn" style="margin-top:14px">Open my profile</span></button>
+    <div class="portals">
+      <button class="portal glass p-new" type="button" data-portal="new">
+        <div class="pi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="M19 8v6M16 11h6"/></svg></div>
+        <div class="pt">New User</div>
+        <div class="pd">Register in one step, get your Customer ID (CID) instantly and send your first product request.</div>
+        <span class="go">Register &amp; order <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      </button>
+      <button class="portal glass p-old" type="button" data-portal="old">
+        <div class="pi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M15 10h3M15 13h3"/></svg></div>
+        <div class="pt">Existing User</div>
+        <div class="pd">Enter your CID to see your active subscriptions, expiry dates, invoices and requests.</div>
+        <span class="go">Check my account <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      </button>
+      <a class="portal glass p-adm" href="/admin" id="adminLink">
+        <div class="pi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.4 3.4 8.3 8 9 4.6-.7 8-4.6 8-9V6l-8-3z"/><rect x="9" y="10.5" width="6" height="5" rx="1"/><path d="M10.2 10.5V9a1.8 1.8 0 0 1 3.6 0v1.5"/></svg></div>
+        <div class="pt">Admin</div>
+        <div class="pd">Store team only. Sign in to the Orbix Admin Panel to manage requests, invoices and products.</div>
+        <span class="go">Admin login <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      </a>
     </div>
-    <div style="text-align:center;margin-top:18px"><button class="btn ghost" data-go="shop">Browse available products →</button></div>
   </section>
 
-  <!-- PRODUCTS / STORE -->
-  <section id="tab-shop" class="hidden">
-    <div class="row between" style="margin-bottom:12px">
-      <div class="row" id="cats"></div>
-      <input id="shopQ" placeholder="Search products…" style="max-width:240px">
+  <section class="sec shell" id="products">
+    <div class="sec-head">
+      <div><span class="eyebrow">Store</span><h2>All products</h2>
+        <p>Pick a plan and tap <b>Request / Order Now</b>. We confirm on WhatsApp and send your invoice.</p></div>
     </div>
-    <div class="products" id="products"><div class="muted">Loading products…</div></div>
+    <div class="toolbar">
+      <div class="cat-tabs glass" id="catTabs" role="tablist"></div>
+      <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="shopQ" type="search" placeholder="Search products…" aria-label="Search products"></label>
+    </div>
+    <div class="pgrid" id="products-grid"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
   </section>
 
-  <!-- EXISTING CUSTOMER: CID ONLY -->
-  <section id="tab-old" class="hidden">
-    <div class="card" id="cidCard">
-      <h3>Existing customer</h3>
-      <p class="muted" style="margin-top:-6px">Enter the Customer ID (CID) you received, e.g. <span class="mono">CID-2601J</span>. Your profile is set up by Orbix — contact us on WhatsApp if anything needs updating.</p>
-      <form id="cidForm" class="row">
-        <input id="cidInput" placeholder="CID-2601J" autocomplete="off" style="flex:1;min-width:180px;text-transform:uppercase">
-        <button class="btn" type="submit">Continue</button>
-      </form>
-      <div id="cidMsg"></div>
+  <section class="sec shell" id="about">
+    <div class="sec-head"><div><span class="eyebrow">About me</span><h2>The person behind Orbix</h2></div></div>
+    <div class="about glass">
+      <div class="avatar-slot"><div class="in" id="founderPhoto"></div><span class="verified">✓ Founder</span></div>
+      <div>
+        <h3 id="founderName"></h3>
+        <div class="role" id="founderRole"></div>
+        <div class="loc" id="founderLoc"></div>
+        <p class="bio" id="founderBio"></p>
+        <div class="social" id="social"></div>
+      </div>
     </div>
-    <div id="account" class="hidden"></div>
   </section>
 
-  <!-- NEW CUSTOMER -->
-  <section id="tab-new" class="hidden">
+  <section class="sec shell" id="why">
+    <div class="sec-head"><div><span class="eyebrow">Why Orbix</span><h2>Why customers choose Orbix Store</h2></div></div>
+    <div class="why">
+      <div class="wcard glass w1">
+        <div class="wi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.4 3.4 8.3 8 9 4.6-.7 8-4.6 8-9V6l-8-3z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+        <h4>100% Genuine Subscriptions</h4>
+        <p>Official, reliable access to the AI tools and streaming services you use every day. No cracked or risky accounts.</p>
+        <div class="tags"><span>AI</span><span>OTT</span></div>
+      </div>
+      <div class="wcard glass w2">
+        <div class="wi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg></div>
+        <h4>Fast Delivery &amp; Activation</h4>
+        <p>Your plan is activated as soon as payment is confirmed, with expiry reminders before every renewal.</p>
+        <div class="tags"><span>Quick setup</span><span>Renewal reminders</span></div>
+      </div>
+      <div class="wcard glass w3">
+        <div class="wi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></svg></div>
+        <h4>Transparent Pricing &amp; Easy Payments</h4>
+        <p>Clear BDT prices with no hidden fees. Pay by EBL bank transfer (no extra charge) or bKash, and get an automated invoice.</p>
+        <div class="tags"><span class="ebl">EBL</span><span class="bkash">bKash</span><span>Auto invoices</span></div>
+      </div>
+      <div class="wcard glass w4">
+        <div class="wi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/><path d="M8.5 11h7M8.5 14h4"/></svg></div>
+        <h4>Dedicated Direct Support</h4>
+        <p>Talk straight to the founder. Fast answers on WhatsApp and Messenger, before and after you buy.</p>
+        <div class="tags"><span>WhatsApp</span><span>Messenger</span></div>
+      </div>
+    </div>
+
+    <div class="band">
+      <div><h3>Ready to get started?</h3><p>Register in a minute, or message us if you have a question first.</p></div>
+      <div class="row"><button class="btn lg" type="button" data-portal="new">Register &amp; order</button>
+        <a class="btn wa lg" id="waBand" target="_blank" rel="noopener">Chat on WhatsApp</a></div>
+    </div>
+  </section>
+</main>
+
+<!-- ======================= REGISTER ======================= -->
+<main id="view-new" class="view hidden">
+  <div class="shell page" style="max-width:860px">
+    <button class="back" type="button" data-home>← Back to store</button>
     <div class="card" id="regCard">
       <div class="form-head">
         <h2>Customer Registration Form</h2>
@@ -66,8 +312,8 @@
         <fieldset class="fs"><legend>1. Personal information</legend>
           <div class="field"><label>Full name <span class="req">*</span></label><input name="name" required autocomplete="name" placeholder="e.g. Tahasin Kabir"></div>
           <div class="grid g2">
-            <div class="field"><label>Email address <span class="req">*</span></label><input name="email" type="email" required autocomplete="email" placeholder="e.g. tahasinkabir@gmail.com"></div>
-            <div class="field"><label>Phone number (WhatsApp) <span class="req">*</span></label><input name="whatsapp" required inputmode="tel" autocomplete="tel" placeholder="e.g. 01766968514"></div>
+            <div class="field"><label>Email address <span class="req">*</span></label><input name="email" type="email" required autocomplete="email" placeholder="e.g. you@gmail.com"></div>
+            <div class="field"><label>Phone number (WhatsApp) <span class="req">*</span></label><input name="whatsapp" required inputmode="tel" autocomplete="tel" placeholder="e.g. 01XXXXXXXXX"></div>
           </div>
         </fieldset>
         <fieldset class="fs"><legend>2. Product you want</legend>
@@ -98,39 +344,172 @@
             <span>I have read and agree to the Orbix Policy &amp; Rules. <span class="muted" id="agreeHint">(open it first)</span></span></label>
         </fieldset>
         <label class="check" style="margin-bottom:14px"><input type="checkbox" required> I confirm that the information above is correct.</label>
-        <button class="btn block" type="submit">Submit &amp; get my CID</button>
+        <button class="btn block lg" type="submit">Submit &amp; get my CID</button>
       </form>
       <div id="regMsg"></div>
     </div>
     <div id="regDone" class="card hidden" style="text-align:center"></div>
-  </section>
-  <div class="foot" id="foot"></div>
-</div>
+  </div>
+</main>
 
-<a class="wa-fab" id="waFab" target="_blank" rel="noopener" title="Chat on WhatsApp"></a>
+<!-- ======================= ACCOUNT ======================= -->
+<main id="view-account" class="view hidden">
+  <div class="shell page" style="max-width:980px">
+    <button class="back" type="button" data-home>← Back to store</button>
+    <div id="account"></div>
+  </div>
+</main>
+
+<footer class="sfoot">
+  <div class="shell">
+    <div>
+      <div class="made"><span id="footBrand">Orbix Store</span> by <a id="footOwner" target="_blank" rel="noopener"></a></div>
+      <div class="copy">© <span id="year"></span> Orbix Store · Premium AI &amp; OTT Subscriptions · Bangladesh</div>
+    </div>
+    <div class="links"><a href="#products" data-home>Products</a><a href="#about" data-home>About</a><a href="#why" data-home>Why Orbix</a>
+      <a href="#" data-portal="old">My account</a><a href="/admin">Admin</a></div>
+  </div>
+</footer>
+
+<a class="wa-fab" id="waFab" target="_blank" rel="noopener" title="Chat on WhatsApp" aria-label="Chat on WhatsApp"></a>
 
 <script>const CFG = <?!= JSON.stringify(config) ?>;</script>
 <?!= include('Shared') ?>
 <script>
-  let myCid = '';
+  /* ================= basics ================= */
+  let myCid = '', CATALOG = [], CAT = 'all', ACC = null;
+  const CONTACTS = Object.assign({}, INV_CONTACTS_DEFAULT, CFG.contacts || {});
+  const FOUNDER = Object.assign({ title: 'Founder, Orbix Store', photo: '', bio: '', location: '' }, CFG.founder || {});
+  const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
   const setWa = () => {
     const text = myCid ? `Hi ${CFG.brand}, my CID is ${myCid}.` : `Hi ${CFG.brand}, I need help with a subscription.`;
-    $('#waFab').href = $('#waTop').href = waUrl(CFG.whatsapp, text);
+    $('#waFab').href = $('#waTop').href = $('#waBand').href = waUrl(CFG.whatsapp, text);
   };
-  $('#tagline').textContent = CFG.tagline;
-  $('#foot').innerHTML = footerLine();
-  $('#waFab').innerHTML = WA_SVG;
+  $('#waFab').innerHTML = WA_SVG; $('#waTopIc').innerHTML = WA_SVG; $('#waTopIc').style.display = 'inline-flex';
+  $('#orbMark').src = ORBIX_MARK;
+  $('#year').textContent = new Date().getFullYear();
+  $('#footOwner').textContent = CFG.owner || 'Tahasin Kabir';
+  $('#footOwner').href = CONTACTS.facebook || '#';
   setWa();
+  if (location.pathname.indexOf('/exec') >= 0 || /script\.google/.test(location.host)) $('#adminLink').href = '?page=admin';   // Apps Script copy
+  addEventListener('scroll', () => $('#nav').classList.toggle('scrolled', scrollY > 10), { passive: true });
 
-  $$('.tab').forEach(t => t.onclick = () => {
-    $$('.tab').forEach(x => x.classList.toggle('on', x === t));
-    ['home', 'shop', 'old', 'new'].forEach(k => $('#tab-' + k).classList.toggle('hidden', t.dataset.tab !== k));
-    window.scrollTo(0, 0);
+  /* ================= views ================= */
+  function show(view){
+    $$('.view').forEach(v => v.classList.toggle('hidden', v.id !== 'view-' + view));
+    if (view !== 'home') window.scrollTo(0, 0);
+  }
+  $$('[data-home]').forEach(a => a.addEventListener('click', e => {
+    const hash = a.getAttribute('href');
+    if ($('#view-home').classList.contains('hidden')) {
+      e.preventDefault(); show('home');
+      setTimeout(() => (hash && hash.length > 1 ? $(hash) : document.body).scrollIntoView({ behavior: 'smooth' }), 30);
+    } else if (!hash) { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  }));
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-portal]'); if (!b) return;
+    e.preventDefault();
+    if (b.dataset.portal === 'new') { show('new'); }
+    else if (b.dataset.portal === 'old') { ACC ? show('account') : cidModal(); }
   });
-  const goTab = name => $(`.tab[data-tab="${name}"]`).click();
-  $$('[data-go]').forEach(b => b.onclick = () => goTab(b.dataset.go));
 
-  // ---------- Registration ----------
+  /* ================= founder ================= */
+  (function founder(){
+    $('#founderName').textContent = CFG.owner || 'Tahasin Kabir';
+    $('#founderRole').textContent = FOUNDER.title;
+    $('#founderLoc').textContent = FOUNDER.location ? '📍 ' + FOUNDER.location : '';
+    $('#founderBio').textContent = FOUNDER.bio;
+    const ini = String(CFG.owner || 'TK').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+    $('#founderPhoto').innerHTML = /^https:\/\//i.test(FOUNDER.photo || '')
+      ? `<img src="${esc(FOUNDER.photo)}" alt="${esc(CFG.owner)}" referrerpolicy="no-referrer">`
+      : `<span class="ini grad-text">${esc(ini)}</span>`;
+    const s = (cls, href, label, svg) => href ? `<a class="soc ${cls}" href="${esc(href)}" target="_blank" rel="noopener">${svg}${label}</a>` : '';
+    $('#social').innerHTML =
+      s('wa', waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I have a question.`), 'WhatsApp', INV_ICONS.wa) +
+      s('in', CONTACTS.linkedin, 'LinkedIn', INV_ICONS.in) +
+      s('fb', CONTACTS.facebook, 'Facebook', INV_ICONS.fb) +
+      s('ms', CONTACTS.messenger, 'Messenger', INV_ICONS.ms);
+  })();
+
+  /* ================= products ================= */
+  const catKey = c => { const u = String(c || '').toUpperCase(); return u === 'AI' || u === 'OTT' ? u : 'other'; };
+  const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
+  const durText = m => { m = Number(m) || 1; return m % 12 === 0 ? (m / 12 === 1 ? '1 year' : m / 12 + ' years') : m + (m === 1 ? ' month' : ' months'); };
+  const SEL = {};   // productId → selected plan index
+
+  async function loadCatalog(){
+    try { CATALOG = await run('getCatalog'); }
+    catch (e) { $('#products-grid').innerHTML = `<div class="empty glass">${esc(errMsg(e))}</div>`; return; }
+    renderTabs(); renderShop(); fillRegProducts();
+    $('#marquee').innerHTML = CATALOG.slice(0, 12).map(p => brandIcon(p)).join('');
+  }
+  function renderTabs(){
+    const n = k => CATALOG.filter(p => k === 'all' || catKey(p.category) === k).length;
+    $('#catTabs').innerHTML = [['all', 'All'], ['AI', 'AI'], ['OTT', 'OTT']].map(([k, l]) =>
+      `<button type="button" role="tab" data-cat="${k}" class="${CAT === k ? 'on' : ''}" aria-selected="${CAT === k}">${l}<span>${n(k)}</span></button>`).join('');
+    $$('#catTabs [data-cat]').forEach(b => b.onclick = () => { CAT = b.dataset.cat; renderTabs(); renderShop(); });
+  }
+  function renderShop(){
+    const q = $('#shopQ').value.trim().toLowerCase();
+    const list = CATALOG.filter(p => (CAT === 'all' || catKey(p.category) === CAT) &&
+      (!q || (p.name + ' ' + (p.description || '') + ' ' + (p.category || '')).toLowerCase().includes(q)));
+    $('#products-grid').innerHTML = list.map(p => {
+      const k = SEL[p.productId] || 0, pl = p.plans[k] || p.plans[0];
+      return `<article class="pcard glass" data-id="${esc(p.productId)}">
+        <div class="ph">${brandIcon(p)}<div><div class="pname">${esc(p.name)}</div>${p.category ? `<span class="cat ${catKey(p.category)}">${esc(String(p.category).toUpperCase())}</span>` : ''}</div></div>
+        <div class="pdesc">${esc(p.description || '')}</div>
+        <div class="plans" role="radiogroup" aria-label="Plans for ${esc(p.name)}">${p.plans.map((x, i) => `
+          <button type="button" class="plan ${i === k ? 'on' : ''}" role="radio" aria-checked="${i === k}" data-k="${i}">
+            <span class="pl"><span class="radio"></span><span class="ptype ${planType(x)}">${esc(planType(x))}</span>${esc(durText(x.months))}</span>
+            <span class="pp">${money(x.price)}</span></button>`).join('')}</div>
+        <div class="pfoot"><div class="sum"><div class="k">${esc(planType(pl))} · ${esc(durText(pl.months))}</div><div class="v">${money(pl.price)}</div></div>
+          <button class="btn" type="button" data-req>Request / Order Now</button></div>
+      </article>`;
+    }).join('') || `<div class="empty glass" style="grid-column:1/-1">No products match. <a href="#" id="clearQ">Show all products</a> or message us on WhatsApp.</div>`;
+    $$('#products-grid .pcard').forEach(card => {
+      const p = CATALOG.find(x => x.productId === card.dataset.id);
+      $$('.plan', card).forEach(b => b.onclick = () => { SEL[p.productId] = +b.dataset.k; renderShop(); });
+      $('[data-req]', card).onclick = () => requestModal(p, p.plans[SEL[p.productId] || 0]);
+    });
+    if ($('#clearQ')) $('#clearQ').onclick = e => { e.preventDefault(); $('#shopQ').value = ''; CAT = 'all'; renderTabs(); renderShop(); };
+  }
+  $('#shopQ').oninput = renderShop;
+
+  function requestModal(p, plan){
+    const total = Number(plan.price) || 0;
+    const m = modal(`<div class="row" style="gap:12px;margin-bottom:12px">${brandIcon(p)}<div><h3 style="margin:0">${esc(p.name)}</h3>
+        <div class="muted"><span class="ptype ${planType(plan)}">${esc(planType(plan))}</span> ${esc(durText(plan.months))} · <b style="color:var(--text)">${money(total)}</b></div></div></div>
+      <form id="reqForm">
+        <div class="field"><label>Your CID *</label><input name="cid" required placeholder="CID-2601J" value="${esc(myCid)}" style="text-transform:uppercase" autocomplete="off">
+          <div class="muted" style="font-size:12px;margin-top:4px">New here? <a href="#" id="toReg">Register to get your CID</a> (this product will be pre-selected).</div></div>
+        <div class="field"><label>How will you pay?</label><select name="method">${methodOptions(ACC?.customer?.paymentMethod || CFG.methods[0]?.name)}</select></div>
+        <div id="reqWarn"></div>
+        <div class="field"><label>Note (optional)</label><input name="note" placeholder="e.g. email for the account, preferred start date"></div>
+        <div id="reqFee" class="muted" style="font-size:13px;margin-bottom:12px"></div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Send request</button></div>
+        <div id="reqMsg"></div>
+      </form>`);
+    $('.card', m).classList.add('narrow');
+    const showFee = () => { const mm = methodOf($('[name=method]', m).value); const fee = methodCharge(mm, total);
+      $('#reqWarn', m).innerHTML = feeWarning(mm && mm.name);
+      $('#reqFee', m).innerHTML = mm && (mm.fee || mm.flat) ? `${esc(mm.label)} adds ${chargeText(mm.fee, mm.flat)} ${esc(mm.note || 'charge')}: total about <b>${money(total + fee)}</b>` : `No extra charge. Total <b>${money(total)}</b>`; };
+    $('[name=method]', m).onchange = showFee; showFee();
+    $('#toReg', m).onclick = e => { e.preventDefault(); m.remove(); show('new'); $('#regProd').value = p.productId; onRegProduct(); $('#regPlan').value = plan.name; onRegPlan(); };
+    $('#reqForm', m).onsubmit = async e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      try {
+        const r = await busy(e.submitter, () => run('requestProduct', { cid: f.cid, productId: p.productId, plan: plan.name, months: plan.months, method: f.method, note: f.note }));
+        const cid = f.cid.toUpperCase();
+        $('.card', m).innerHTML = `<div style="text-align:center">
+          <h3>Request sent ✅</h3><p>Your request <b class="mono">${esc(r.requestId)}</b> for <b>${esc(r.product)}</b> (${esc(r.plan)}) is received.<br>We'll contact you on WhatsApp shortly.</p>
+          <div class="row" style="justify-content:center"><a class="btn wa" target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I requested ${r.product} (${r.plan}). Request ${r.requestId}, CID ${cid}.`)}">Message on WhatsApp</a>
+          <button class="btn ghost" data-close>Close</button></div></div>`;
+      } catch (err) { $('#reqMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
+  /* ================= registration ================= */
   const needsAddress = name => (CFG.addressProducts || []).some(k => String(name || '').toLowerCase().includes(String(k).toLowerCase()));
   $('#addrWarn').textContent = CFG.addressWarning || '';
   $('#openPolicy').onclick = () => {
@@ -141,13 +520,13 @@
     $('#iAgree', m).onclick = () => { $('#agreePolicy').checked = true; m.remove(); };
   };
   function fillRegProducts(){
-    $('#regProd').innerHTML = `<option value="">— Select a product —</option>` + CATALOG.map(p =>
-      `<option value="${esc(p.productId)}">${esc(p.name)}${p.category ? ' · ' + esc(p.category) : ''}</option>`).join('');
-    if (!CATALOG.length) $('#regProd').innerHTML = '<option value="">No products available right now</option>';
+    $('#regProd').innerHTML = CATALOG.length ? `<option value="">— Select a product —</option>` + CATALOG.map(p =>
+      `<option value="${esc(p.productId)}">${esc(p.name)}${p.category ? ' · ' + esc(p.category) : ''}</option>`).join('')
+      : '<option value="">No products available right now</option>';
   }
   function onRegProduct(){
     const p = CATALOG.find(x => x.productId === $('#regProd').value);
-    $('#regPlan').innerHTML = p ? p.plans.map(pl => `<option value="${esc(pl.name)}">${esc(pl.name)} — ${money(pl.price)}</option>`).join('') : '<option value="">— Select a product first —</option>';
+    $('#regPlan').innerHTML = p ? p.plans.map(pl => `<option value="${esc(pl.name)}">${esc(planType(pl))} · ${esc(durText(pl.months))} — ${money(pl.price)}</option>`).join('') : '<option value="">— Select a product first —</option>';
     const need = p && needsAddress(p.name);
     $('#addrSet').classList.toggle('hidden', !need);
     $$('[data-addr]').forEach(i => { i.required = !!need; if (!need) i.value = ''; });
@@ -158,7 +537,7 @@
   function onRegPlan(){
     const p = CATALOG.find(x => x.productId === $('#regProd').value);
     const pl = p && p.plans.find(x => x.name === $('#regPlan').value);
-    $('#regPrice').innerHTML = pl ? `Price: <b>${money(pl.price)}</b> · ${esc(pl.name)}${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">Website ↗</a>` : ''}` : '';
+    $('#regPrice').innerHTML = pl ? `Price: <b>${money(pl.price)}</b> · ${esc(planType(pl))} · ${esc(durText(pl.months))}${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">Website ↗</a>` : ''}` : '';
   }
   $('#regProd').onchange = onRegProduct;
   $('#regPlan').onchange = onRegPlan;
@@ -171,7 +550,7 @@
     try {
       const r = await busy(e.submitter, () => run('registerCustomer', data));
       if (r.existing) {
-        $('#regMsg').innerHTML = `<div class="msg err">This WhatsApp number is already registered. Log in with your CID, or message us on WhatsApp if you forgot it.</div>`;
+        $('#regMsg').innerHTML = `<div class="msg err">This WhatsApp number is already registered. Use <a href="#" data-portal="old">Existing User</a> with your CID, or message us on WhatsApp if you forgot it.</div>`;
         return;
       }
       myCid = r.cid; setWa();
@@ -188,164 +567,95 @@
           <button class="btn" id="goAcc">Open my account</button>
         </div>`;
       $('#copyCid').onclick = () => { navigator.clipboard?.writeText(r.cid); toast('CID copied'); };
-      $('#goAcc').onclick = () => { goTab('old'); $('#cidInput').value = r.cid; loadAccount(r.cid); };
+      $('#goAcc').onclick = () => loadAccount(r.cid);
     } catch (err) {
       $('#regMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`;
     }
   };
 
-  // ---------- Products / store ----------
-  let CATALOG = [], CAT = '';
-  async function loadCatalog(){
-    try { CATALOG = await run('getCatalog'); renderShop(); fillRegProducts(); }
-    catch (e) { $('#products').innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }
-  }
-  function renderShop(){
-    const cats = [...new Set(CATALOG.map(p => p.category).filter(Boolean))];
-    $('#cats').innerHTML = ['', ...cats].map(c => `<button class="btn sm ${CAT === c ? '' : 'ghost'}" data-cat="${esc(c)}">${c ? esc(c) : 'All'}</button>`).join('');
-    $$('#cats [data-cat]').forEach(b => b.onclick = () => { CAT = b.dataset.cat; renderShop(); });
-    const q = $('#shopQ').value.toLowerCase();
-    const list = CATALOG.map((p, i) => Object.assign({ i }, p)).filter(p => (!CAT || p.category === CAT) && (!q || (p.name + ' ' + p.description).toLowerCase().includes(q)));
-    $('#products').innerHTML = list.map(p => `
-      <div class="product" data-p="${p.i}">
-        <div class="row between"><div class="pimg">${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : `<div class="ph">${esc(p.name[0] || '?')}</div>`}</div>
-          ${p.category ? `<span class="chip">${esc(p.category)}</span>` : ''}</div>
-        <div><div style="font-size:17px;font-weight:800">${esc(p.name)}</div>
-          ${p.description ? `<div class="muted" style="font-size:13px">${esc(p.description)}</div>` : ''}
-          ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="font-size:12px">Visit website ↗</a>` : ''}</div>
-        <div><label>Plan</label><select data-plan>${p.plans.map((pl, k) => `<option value="${k}">${esc(pl.name)}</option>`).join('')}</select></div>
-        <div class="row between" style="margin-top:auto"><div class="price" data-price>${money(p.plans[0]?.price)}</div>
-          <button class="btn" data-req>Request</button></div>
-      </div>`).join('') || '<div class="muted">No products available right now. Message us on WhatsApp!</div>';
-    $$('#products [data-p]').forEach(card => {
-      const p = CATALOG[+card.dataset.p];
-      const sel = $('[data-plan]', card);
-      const upd = () => { $('[data-price]', card).innerHTML = money(p.plans[+sel.value].price); };
-      sel.onchange = upd;
-      $('[data-req]', card).onclick = () => requestModal(p, p.plans[+sel.value]);
-    });
-  }
-  $('#shopQ').oninput = renderShop;
-  const DURS = [[1,'1 month'],[3,'3 months'],[6,'6 months'],[12,'1 year']];
-  const durSel = (attr) => `<select ${attr}>${DURS.map(([m,l]) => `<option value="${m}">${l}</option>`).join('')}</select>`;
-
-  function requestModal(p, plan){
-    const months = Number(plan.months) || 1, total = Number(plan.price) || 0;
-    const m = modal(`<h3>Request ${esc(p.name)}</h3>
-      <div class="item"><b>${esc(plan.name)}</b><div class="price">${money(total)}</div></div>
-      <form id="reqForm">
-        <div class="field"><label>Your CID *</label><input name="cid" required placeholder="CID-2601J" value="${esc(myCid)}" style="text-transform:uppercase">
-          <div class="muted" style="font-size:12px;margin-top:4px">New here? <a href="#" id="toReg">Register to get your CID</a></div></div>
-        <div class="field"><label>How will you pay?</label><select name="method">${methodOptions(ACC?.customer?.paymentMethod || CFG.methods[0]?.name)}</select></div>
-        <div id="reqWarn"></div>
-        <div class="field"><label>Note (optional)</label><input name="note" placeholder="e.g. email for the account, preferred start date"></div>
-        <div id="reqFee" class="muted" style="font-size:12px;margin-bottom:10px"></div>
-        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Send request</button></div>
-        <div id="reqMsg"></div>
-      </form>`);
-    const showFee = () => { const mm = methodOf($('[name=method]', m).value); const fee = methodCharge(mm, total);
-      $('#reqWarn', m).innerHTML = feeWarning(mm && mm.name);
-      $('#reqFee', m).innerHTML = mm && (mm.fee || mm.flat) ? `${esc(mm.label)} adds ${chargeText(mm.fee, mm.flat)} ${esc(mm.note || 'charge')}: total about <b>${money(total + fee)}</b>` : `No extra charge. Total <b>${money(total)}</b>`; };
-    $('[name=method]', m).onchange = showFee; showFee();
-    $('#toReg', m).onclick = e => { e.preventDefault(); m.remove(); goTab('new'); };
-    $('#reqForm', m).onsubmit = async e => {
+  /* ================= existing user: CID lookup ================= */
+  function cidModal(){
+    const m = modal(`<div class="lookup-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M15 10h3M15 13h3"/></svg></div>
+      <h3 style="margin:0 0 4px">Welcome back</h3>
+      <p class="muted" style="margin:0 0 14px">Enter the Customer ID (CID) you received, e.g. <span class="mono">CID-2601J</span>, to see your subscriptions, expiry dates and invoices.</p>
+      <form id="cidForm"><div class="field"><label>Customer ID (CID)</label>
+        <input id="cidInput" required placeholder="CID-2601J" autocomplete="off" style="text-transform:uppercase;font-size:16px;letter-spacing:1px"></div>
+        <button class="btn block lg" type="submit">Check my account</button><div id="cidMsg"></div></form>
+      <p class="muted" style="font-size:12.5px;margin:14px 0 0;text-align:center">Forgot your CID? <a target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I forgot my CID.`)}">Ask us on WhatsApp</a> · New here? <a href="#" id="cidToReg">Register</a></p>`);
+    $('.card', m).classList.add('narrow');
+    setTimeout(() => $('#cidInput', m).focus(), 30);
+    $('#cidToReg', m).onclick = e => { e.preventDefault(); m.remove(); show('new'); };
+    $('#cidForm', m).onsubmit = async e => {
       e.preventDefault();
-      const f = Object.fromEntries(new FormData(e.target));
-      try {
-        const r = await busy(e.submitter, () => run('requestProduct', { cid: f.cid, productId: p.productId, plan: plan.name, months, method: f.method, note: f.note }));
-        const cid = f.cid.toUpperCase();
-        $('.card', m).innerHTML = `<div style="text-align:center">
-          <h3>Request sent ✅</h3><p>Your request <b class="mono">${esc(r.requestId)}</b> for <b>${esc(r.product)}</b> (${esc(r.plan)}) is received.<br>We'll contact you on WhatsApp shortly.</p>
-          <div class="row" style="justify-content:center"><a class="btn wa" target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I requested ${r.product} (${r.plan}). Request ${r.requestId}, CID ${cid}.`)}">Message on WhatsApp</a>
-          <button class="btn ghost" data-close>Close</button></div></div>`;
-      } catch (err) { $('#reqMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+      $('#cidMsg', m).innerHTML = '';
+      try { await busy(e.submitter, () => loadAccount($('#cidInput', m).value, true)); m.remove(); }
+      catch (err) { $('#cidMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
     };
   }
-  loadCatalog();
-
-  // ---------- CID login ----------
-  $('#cidForm').onsubmit = e => { e.preventDefault(); loadAccount($('#cidInput').value, e.submitter); };
-
-  let ACC = null;
-  async function loadAccount(cid, btn){
-    $('#cidMsg').innerHTML = '';
+  async function loadAccount(cid, throwErr){
     try {
-      ACC = btn ? await busy(btn, () => run('lookupCustomer', cid)) : await run('lookupCustomer', cid);
+      ACC = await run('lookupCustomer', cid);
       myCid = ACC.customer.cid; setWa();
-      renderAccount();
-    } catch (err) {
-      $('#account').classList.add('hidden');
-      $('#cidMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`;
-    }
+      renderAccount(); show('account');
+    } catch (err) { if (throwErr) throw err; toast(errMsg(err)); }
   }
 
   function renderAccount(){
     const { customer: c, purchases, subscriptions: subs, requests, summary: s } = ACC;
-    $('#cidCard').classList.add('hidden');
-    const el = $('#account'); el.classList.remove('hidden');
-    // group purchase history by month
-    const groups = {};
-    purchases.forEach(p => { const k = String(p.startDate || p.date).slice(0, 7); (groups[k] = groups[k] || []).push(p); });
-    const monthName = k => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
-    el.innerHTML = `
+    const invs = {};
+    purchases.forEach(p => { const i = invs[p.invoiceId] = invs[p.invoiceId] || { id: p.invoiceId, date: p.date, status: p.paymentStatus, items: [] }; i.items.push(p); });
+    const invList = Object.values(invs).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+    const left = x => x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago';
+    $('#account').innerHTML = `
       <div class="card" style="margin-bottom:14px">
         <div class="row between">
-          <div><div class="muted" style="font-size:12px">Welcome back</div>
-            <div style="font-size:20px;font-weight:800">${esc(c.name)}</div>
-            <div class="muted"><span class="mono">${esc(c.cid)}</span> · Member since ${esc(c.registeredAt)} ${c.status && c.status !== 'Active' ? badge(c.status) : ''}</div></div>
+          <div class="row" style="gap:14px"><span class="av" style="width:52px;height:52px;font-size:20px">${esc(String(c.name || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase())}</span>
+            <div><div class="muted" style="font-size:12px">Welcome back</div>
+            <div style="font-size:22px;font-weight:800">${esc(c.name)}</div>
+            <div class="muted"><span class="mono">${esc(c.cid)}</span> · Member since ${esc(c.registeredAt)} ${c.status && c.status !== 'Active' ? badge(c.status) : ''}</div></div></div>
           <div class="row"><button class="btn sm" id="orderMore">+ Order a product</button><button class="btn ghost sm" id="logout">Switch CID</button></div>
-        </div>
-        <div class="section-title">My profile</div>
-        <div class="grid g3">
-          <div><label>Phone / WhatsApp</label>${c.whatsapp ? '+' + esc(c.whatsapp) : '—'}</div>
-          <div><label>Email</label>${esc(c.email)}</div>
-          <div><label>Product wanted</label>${esc(c.product || '—')}</div>
-          <div><label>Preferred payment</label>${c.paymentMethod ? methodBadge(c.paymentMethod) + ' ' + esc((methodOf(c.paymentMethod) || {}).label || '') : '—'}</div>
-          <div><label>Address</label>${esc(c.address || '—')}</div>
-          <div><label>City</label>${esc(c.city || '—')}</div>
-          <div><label>Postal code</label>${esc(c.postalCode || '—')}</div>
         </div>
       </div>
       <div class="grid g3" style="margin-bottom:14px">
         <div class="stat"><div class="k">Active subscriptions</div><div class="v">${s.active}</div></div>
-        <div class="stat"><div class="k">Expiring within 7 days</div><div class="v" style="color:${s.expiring ? 'var(--amber)' : 'inherit'}">${s.expiring}</div></div>
-        <div class="stat"><div class="k">Total purchases</div><div class="v">${s.purchases}</div></div>
+        <div class="stat"><div class="k">Expiring soon</div><div class="v" style="color:${s.expiring ? 'var(--amber)' : 'inherit'}">${s.expiring}</div></div>
+        <div class="stat"><div class="k">Invoices</div><div class="v">${invList.length}</div></div>
       </div>
 
       <div class="card" style="margin-bottom:14px">
         <h3>My subscriptions</h3>
-        ${subs.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Service</th><th>Started</th><th>Expiry</th><th>Status</th><th></th></tr></thead><tbody>
+        ${subs.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Service</th><th class="hide-sm">Started</th><th>Expiry date</th><th>Status</th><th></th></tr></thead><tbody>
           ${subs.map(x => `<tr><td><b>${esc(x.service)}</b>${x.plan ? `<div class="muted">${esc(x.plan)}</div>` : ''}</td>
-            <td>${esc(x.startDate || '—')}</td>
-            <td>${esc(x.expiryDate)}<div class="muted">${x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago'}</div></td>
+            <td class="hide-sm">${esc(x.startDate || '—')}</td>
+            <td><b>${esc(x.expiryDate)}</b><div class="muted">${left(x)}</div></td>
             <td>${badge(x.state)}</td>
             <td class="right">${['Renewed','Cancelled'].includes(x.state) ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, I want to renew ${x.service}${x.plan ? ' (' + x.plan + ')' : ''}. My CID is ${c.cid}.`)}">Renew</a>`}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted">No subscriptions yet.</p>'}
       </div>
 
       <div class="card" style="margin-bottom:14px">
-        <h3>Purchase history</h3>
-        ${Object.keys(groups).length ? Object.keys(groups).sort().reverse().map(k => `
-          <div class="section-title" style="margin-top:14px">${esc(monthName(k))} · ${groups[k].length} item(s)</div>
-          <div class="scroll"><table class="tbl"><thead><tr><th>Service</th><th>Period</th><th class="hide-sm">Duration</th><th class="hide-sm">Invoice</th><th>Payment</th></tr></thead><tbody>
-          ${groups[k].map(p => `<tr><td><b>${esc(p.service)}</b>${p.plan ? `<div class="muted">${esc(p.plan)}</div>` : ''}</td>
-            <td>${esc(p.startDate || p.date)}${p.expiryDate ? ' → ' + esc(p.expiryDate) : ''}</td>
-            <td class="hide-sm">${p.months ? p.months + ' month' + (p.months > 1 ? 's' : '') : '—'}</td>
-            <td class="hide-sm mono">${esc(p.invoiceId)}</td><td>${badge(p.paymentStatus)}</td></tr>`).join('')}
-          </tbody></table></div>`).join('') : '<p class="muted">No purchases yet.</p>'}
+        <h3>My invoices</h3>
+        ${invList.length ? `<div class="inv-list">${invList.map(i => `<div class="inv-row">
+            <div><div class="mono" style="font-weight:700">${esc(i.id)}</div><div class="muted" style="font-size:12px">${esc(i.date)}</div></div>
+            <div style="flex:1;min-width:180px">${i.items.map(p => `<div><b>${esc(p.service)}</b>${p.plan ? ` <span class="muted">· ${esc(p.plan)}</span>` : ''}${p.expiryDate ? `<span class="muted" style="font-size:12px"> · until ${esc(p.expiryDate)}</span>` : ''}</div>`).join('')}</div>
+            <div class="row">${badge(i.status)}<a class="btn ghost sm" target="_blank" rel="noopener" href="${waUrl(CFG.whatsapp, `Hi ${CFG.brand}, please send me invoice ${i.id}. My CID is ${c.cid}.`)}">Get PDF</a></div>
+          </div>`).join('')}</div>` : '<p class="muted">No invoices yet.</p>'}
       </div>
 
       <div class="card">
         <h3>My product requests</h3>
-        ${requests.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Request</th><th>Product / plan</th><th>Date</th><th>Status</th></tr></thead><tbody>
+        ${requests.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Request</th><th>Product / plan</th><th class="hide-sm">Date</th><th>Status</th></tr></thead><tbody>
           ${requests.map(r => `<tr><td class="mono">${esc(r.requestId)}</td><td><b>${esc(r.product)}</b><div class="muted">${esc(r.plan)}</div></td>
-            <td>${esc(r.date)}</td><td>${badge(r.status)}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted">No requests yet. <a href="#" id="toShop">Browse products</a></p>'}
+            <td class="hide-sm">${esc(r.date)}</td><td>${badge(r.status)}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted">No requests yet. <a href="#products" data-home id="toShop">Browse products</a></p>'}
       </div>`;
-    $('#orderMore').onclick = () => goTab('shop');
-    if ($('#toShop')) $('#toShop').onclick = e => { e.preventDefault(); goTab('shop'); };
-    $('#logout').onclick = () => { ACC = null; myCid = ''; setWa(); el.classList.add('hidden'); $('#cidCard').classList.remove('hidden'); $('#cidInput').value = ''; };
+    const toStore = () => { show('home'); setTimeout(() => $('#products').scrollIntoView({ behavior: 'smooth' }), 30); };
+    $('#orderMore').onclick = toStore;
+    if ($('#toShop')) $('#toShop').onclick = e => { e.preventDefault(); toStore(); };
+    $('#logout').onclick = () => { ACC = null; myCid = ''; setWa(); show('home'); cidModal(); };
   }
+
+  loadCatalog();
 </script>
 </body>
 </html>

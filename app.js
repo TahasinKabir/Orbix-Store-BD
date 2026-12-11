@@ -25,12 +25,12 @@ function render(page, config) {
   return file(page + '.html')
     .replace(/<\?!=\s*include\('(\w+)'\)\s*\?>/g, (_, n) => file(n + '.html'))
     .replace(/<\?!=\s*JSON\.stringify\(config\)\s*\?>/g, json)
-    .replace('<head>', `<head>\n  <title>${CONFIG.BRAND}${page === 'Admin' ? ' — Admin' : ''}</title>\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="mobile-web-app-capable" content="yes">`);
+    .replace('<head>', `<head>\n  <title>${page === 'Admin' ? CONFIG.BRAND + ' — Admin' : CONFIG.BRAND + ' Store · Premium AI & OTT Subscriptions'}</title>\n  <meta name="description" content="Genuine ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more in Bangladesh. BDT prices, EBL & bKash payments, fast activation.">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="mobile-web-app-capable" content="yes">`);
 }
 async function page(req, res, name) {
   try {
     await ensureSchema();
-    const { result } = await withStore(s => call(s, 'getConfig', []), baseUrl(req));
+    const { result } = await withStore(s => call(s, name === 'Index' ? 'getStoreConfig' : 'getConfig', []), baseUrl(req));
     res.set('Cache-Control', 'no-store').type('html').send(render(name, result));
   } catch (e) { console.error(e); res.status(500).type('text').send('Orbix could not start: ' + e.message); }
 }

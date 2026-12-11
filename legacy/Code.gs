@@ -18,7 +18,7 @@
 const CONFIG = {
   BRAND: 'Orbix',
   STORE_NAME: 'Orbix Store BD',         // used in renewal emails / WhatsApp messages
-  TAGLINE: 'Premium OTT & AI Subscriptions',
+  TAGLINE: 'Premium AI & OTT Subscriptions',
   SHEET_ID: '',                         // blank = the sheet this script is attached to
   OWNER_NAME: 'Tahasin Kabir',
   // Invoice header contact icons (WhatsApp uses WHATSAPP above). Put your email in `email` (e.g. 'you@gmail.com').
@@ -27,6 +27,15 @@ const CONFIG = {
     facebook: 'https://www.facebook.com/tahasinkabir86',
     messenger: 'https://m.me/tahasinkabir86',
     email: '',
+  },
+  // Store homepage "About me" card. photo = https:// image URL of your photo ('' shows your initials).
+  FOUNDER: {
+    title: 'Founder, Orbix Store',
+    photo: '',
+    bio: 'Hi, I\'m Tahasin. I started Orbix Store to make premium AI tools and streaming services easy to buy in Bangladesh: ' +
+         'genuine subscriptions, fair BDT prices, and payment by EBL bank transfer or bKash. I handle every order myself, ' +
+         'so you always talk to a real person on WhatsApp or Messenger, from your first question to each renewal.',
+    location: 'Dhaka, Bangladesh',
   },
   OWNER_FACEBOOK: 'https://www.facebook.com/YOUR.PROFILE', // ← paste your official Facebook profile link
   WHATSAPP_BUSINESS: '8801766968514',   // WhatsApp 01766968514 (country code, no + or spaces)
@@ -106,7 +115,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.1';
+const SERVER_VERSION = '3.2';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -243,6 +252,23 @@ function requestQuote_(price, cost, methodName) {
 }
 
 function getConfig() { return publicConfig_(); }
+
+/**
+ * Config for the customer store page: only what customers need.
+ * No USD rate, no payment-method costs (what Orbix pays bKash), no expense categories.
+ */
+function getStoreConfig() {
+  const c = cfg_();
+  return {
+    brand: CONFIG.BRAND, tagline: c.TAGLINE, owner: c.OWNER_NAME, storeName: c.STORE_NAME, whatsapp: whatsapp_(),
+    currency: CONFIG.CURRENCY, paymentNote: CONFIG.PAYMENT_NOTE, feeWarning: CONFIG.FEE_WARNING,
+    methods: c.PAYMENT_METHODS.map(function (m) {
+      return { name: m.name, label: m.label, short: m.short, type: m.type, fee: m.fee, flat: m.flat, note: m.note || '', color: m.color, logo: m.logo || '' };
+    }),
+    addressProducts: CONFIG.ADDRESS_PRODUCTS, addressWarning: CONFIG.ADDRESS_WARNING, policy: getPolicy_(),
+    ownerFacebook: c.OWNER_FACEBOOK, contacts: CONFIG.CONTACT_LINKS, founder: CONFIG.FOUNDER, serverVersion: SERVER_VERSION,
+  };
+}
 
 function include(file) { return HtmlService.createHtmlOutputFromFile(file).getContent(); }
 
@@ -1443,7 +1469,9 @@ function requestProduct(r) {
   const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
   if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on WhatsApp.');
   cache.put(rl, String(n + 1), 600);
-  return createRequest_(c, p, plan, method ? method.name : '', r.note);
+  const res = createRequest_(c, p, plan, method ? method.name : '', r.note);
+  // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
+  return { requestId: res.requestId, product: res.product, plan: res.plan, price: res.price, months: res.months };
 }
 
 function createRequest_(c, p, plan, methodName, note) {
