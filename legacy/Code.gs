@@ -115,7 +115,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.3';
+const SERVER_VERSION = '3.4';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -355,7 +355,7 @@ function registerCustomer(form) {
   });
   if (res.existing) return res;
   const c = findBy_(SHEETS.CUSTOMERS, 'cid', res.cid);
-  const req = createRequest_(c, p, plan, data.paymentMethod, 'New registration');
+  const req = createRequest_(c, p, plan, data.paymentMethod, 'New registration', { isNew: true });
   res.requestId = req.requestId; res.product = p.name; res.plan = plan.name;
   try { sendWelcome_(res.cid, data); } catch (e) {}
   return res;
@@ -1008,7 +1008,7 @@ function adminCreateRequest(token, r) {
   }
   if (plan.cost < 0) throw new Error('Costing price cannot be negative.');
   if (r.method && !cfg_().PAYMENT_METHODS.some(function (m) { return m.name === r.method; })) throw new Error('Choose Eastern Bank (EBL) or bKash.');
-  const res = createRequest_(c, p, plan, clean_(r.method), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin);
+  const res = createRequest_(c, p, plan, clean_(r.method), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin });
   return res;
 }
 
@@ -1486,7 +1486,13 @@ function requestProduct(r) {
   return { requestId: res.requestId, product: res.product, plan: res.plan, price: res.price, months: res.months };
 }
 
-function createRequest_(c, p, plan, methodName, note) {
+/**
+ * src = { isNew: true }  → order placed while registering (new customer)
+ *       { by: adminId }  → request typed in by an admin (no email to the admin)
+ *       nothing          → existing customer ordered from the store
+ */
+function createRequest_(c, p, plan, methodName, note, src) {
+  src = src || {};
   const q = requestQuote_(plan.price, plan.cost, methodName);
   const res = withLock_(function () {
     ensureHeaders_(SHEETS.REQUESTS);               // adds the new charge / profit column titles on older sheets
@@ -1497,17 +1503,33 @@ function createRequest_(c, p, plan, methodName, note) {
       fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit });
     return { requestId: id, product: p.name, plan: plan.name, price: plan.price, months: plan.months, total: q.total, profit: q.profit };
   });
-  log_(c.cid, 'REQUEST', res.requestId + ' ' + p.name + ' / ' + plan.name);
+  // The website's admin panel turns Log lines into notifications (bell + pop-up): NEW_ORDER = new customer, REQUEST = existing customer.
+  log_(src.by || c.cid, src.isNew ? 'NEW_ORDER' : 'REQUEST', res.requestId + ' · ' + c.name + ' (' + c.cid + ') · ' + p.name + ' / ' + plan.name +
+    ' · ' + money_(q.total || plan.price));
+  if (!src.by) orderEmail_(c, p, plan, methodName, note, res, !!src.isNew);
+  return res;
+}
+
+/** Email the admin about every new customer order. A failure shows up as a notification in the admin panel. */
+function orderEmail_(c, p, plan, methodName, note, res, isNew) {
   try {
     const to = notifyEmail_();
-    if (to && MailApp.getRemainingDailyQuota() > 5) MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
-      subject: 'New request ' + res.requestId + ': ' + p.name + ' — ' + c.name + ' (' + c.cid + ')',
-      htmlBody: wrapEmail_('<h3 style="margin-top:0">New product request</h3>' + table_([
-        ['Request', res.requestId], ['Customer', c.name + ' (' + c.cid + ')'], ['WhatsApp', { html: '<a href="https://wa.me/' +
-        c.whatsapp + '">+' + c.whatsapp + '</a>' }], ['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)],
-        ['Payment method', methodName || '—'], ['Note', note || '—']])) });
-  } catch (e) {}
-  return res;
+    if (!to) throw new Error('No admin email is set. Add one in Settings → Contact.');
+    if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Daily email limit reached.');
+    const url = String(ScriptApp.getService().getUrl() || '').replace(/\/+$/, '');
+    const rows = [['Request', res.requestId], ['Customer', c.name + ' (' + c.cid + ')' + (isNew ? ' · NEW customer' : '')],
+      ['WhatsApp', c.whatsapp ? { html: '<a href="https://wa.me/' + c.whatsapp + '">+' + c.whatsapp + '</a>' } : '—']];
+    if (c.email) rows.push(['Email', c.email]);
+    rows.push(['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)]);
+    if (num_(res.total) && num_(res.total) !== num_(plan.price)) rows.push(['Total (with fee)', money_(res.total)]);
+    const pm = cfg_().PAYMENT_METHODS.filter(function (m) { return m.name === methodName; })[0];
+    rows.push(['Payment method', pm ? (pm.label || pm.name) : (methodName || '—')], ['Note', note || '—'], ['Time', Utilities.formatDate(new Date(), tz_(), 'd MMM yyyy, h:mm a')]);
+    MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
+      subject: (isNew ? '🆕 New customer order ' : '🛒 New order ') + res.requestId + ': ' + p.name + ' — ' + c.name + ' (' + c.cid + ')',
+      htmlBody: wrapEmail_('<h3 style="margin-top:0">' + (isNew ? 'New customer just registered and ordered' : 'New order from the store') + '</h3>' +
+        table_(rows) + (url ? '<p style="margin-top:16px"><a href="' + url + '/admin" style="background:#22d3ee;color:#04111d;padding:10px 16px;' +
+        'border-radius:8px;text-decoration:none;font-weight:700">Open Admin Panel</a></p>' : '')) });
+  } catch (e) { log_('system', 'EMAIL_FAIL', 'Order email for ' + res.requestId + ' not sent: ' + e.message); }
 }
 
 /** p = { productId?, name, category, description, image, url, active, sort, plans:[{name, months, price, cost}] } */

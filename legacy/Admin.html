@@ -10,6 +10,17 @@
   <div class="top">
     <div class="logo"><div class="brandlogo" role="img" aria-label="Orbix"></div><div class="tag">Admin Panel</div></div>
     <div class="row hidden" id="topActions" style="gap:12px">
+      <div class="nf-wrap">
+        <button class="icon-btn" id="bellBtn" title="Notifications" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">
+          <svg class="ico" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="nf-count hidden" id="bellCount"></span>
+        </button>
+        <div class="nf-menu hidden" id="nfMenu" role="dialog" aria-label="Notifications">
+          <div class="nf-head"><b>Notifications</b><span class="nf-live" title="Checks for changes every few seconds"><i></i>Live</span><button class="link" id="nfReadAll">Mark all read</button></div>
+          <div class="nf-desk hidden" id="nfDesk">Get an alert on this computer even when this tab is in the background. <button class="btn sm" id="nfDeskBtn">Turn on</button></div>
+          <div class="nf-list" id="nfList"><div class="nf-empty">No notifications yet.</div></div>
+        </div>
+      </div>
       <button class="icon-btn" id="refreshBtn" title="Refresh" aria-label="Refresh">
         <svg class="ico" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
       </button>
@@ -85,7 +96,7 @@
     $('#topActions').classList.toggle('hidden', !on);
     if (on) setAvatar(store.get('orbix_n') || ADMIN, store.get('orbix_r'), store.get('orbix_av'));
   }
-  function logout(){ if (TOKEN) run('adminLogout', TOKEN).catch(()=>{}); TOKEN = ''; ADMIN = ''; TEAM = null; store.set('orbix_t', null); store.set('orbix_a', null); showApp(false); }
+  function logout(){ nfReset(); if (TOKEN) run('adminLogout', TOKEN).catch(()=>{}); TOKEN = ''; ADMIN = ''; TEAM = null; store.set('orbix_t', null); store.set('orbix_a', null); showApp(false); }
 
   $('#loginForm').onsubmit = async e => {
     e.preventDefault(); $('#loginMsg').innerHTML = '';
@@ -93,16 +104,19 @@
     try {
       const r = await busy(e.submitter, () => run('adminLogin', f.id, f.pw));
       TOKEN = r.token; ADMIN = r.id; store.set('orbix_t', TOKEN); store.set('orbix_a', ADMIN); store.set('orbix_n', r.name || r.id); store.set('orbix_r', r.role || ''); store.set('orbix_av', r.avatar || ''); TEAM = null;
-      e.target.reset(); showApp(true); await load();
+      e.target.reset(); showApp(true); await load(); nfStart();
     } catch (err) { $('#loginMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
   };
   $('#refreshBtn').onclick = async e => {
     const b = e.currentTarget; if (b.classList.contains('loading')) return;
     b.classList.add('loading'); b.setAttribute('aria-busy', 'true');           // only the inner icon spins (see .icon-btn.loading .ico)
-    try { await load(); toast('Updated'); } finally { b.classList.remove('loading'); b.removeAttribute('aria-busy'); }
+    try { await load(); NF.stale = false; b.classList.remove('nf-dot'); toast('Updated'); } finally { b.classList.remove('loading'); b.removeAttribute('aria-busy'); }
   };
   $('#avBtn').onclick = e => { e.stopPropagation(); const m = $('#avMenu'); m.classList.toggle('hidden'); $('#avBtn').setAttribute('aria-expanded', !m.classList.contains('hidden')); };
-  document.addEventListener('click', e => { if (!e.target.closest('.av-wrap')) $('#avMenu').classList.add('hidden'); });
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.av-wrap')) $('#avMenu').classList.add('hidden');
+    if (!e.target.closest('.nf-wrap')) { $('#nfMenu').classList.add('hidden'); $('#bellBtn').setAttribute('aria-expanded', 'false'); }
+  });
   $$('#avMenu [data-am]').forEach(b => b.onclick = () => {
     $('#avMenu').classList.add('hidden');
     const a = b.dataset.am;
@@ -112,6 +126,149 @@
     if (a === 'admins') setTimeout(() => $('#teamCard')?.scrollIntoView({ behavior: 'smooth' }), 300);
     if (a === 'settings') setTimeout(() => $('#meForm [name=name]')?.focus(), 300);
   });
+
+
+  /* ---------------- notifications ----------------
+   * Every few seconds the panel asks /api/admin-live "did anything change?" (one tiny query).
+   * Only when the answer changes does it fetch the notification list and reload the data.
+   * New orders from customers and changes made by OTHER admins show as a pop-up, a bell count and (if allowed) a desktop alert.
+   */
+  const NF = { v: null, items: [], known: null, seen: 0, timer: null, busy: false, stale: false, last: 0, title: document.title };
+  const NF_MS = 2000, NF_HIDDEN_MS = 15000;
+  const NF_KIND = {
+    NEW_ORDER:  { ico: '🆕', cls: 'order', tab: 'requests',  t: () => 'New customer order' },
+    REQUEST:    { ico: '🛒', cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
+    EMAIL_FAIL: { ico: '⚠️', cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
+    AUTO_RELEASE_READY_MAIL: { ico: '📭', cls: 'sys', tab: 'mails', t: () => 'Ready mail auto-released' },
+    MARK_INACTIVE: { ico: '💤', cls: 'sys', tab: 'customers', t: () => 'Customers marked inactive' },
+    ADD_CUSTOMER: { tab: 'customers' }, UPDATE_CUSTOMER: { tab: 'customers' }, CREATE_INVOICE: { tab: 'invoices' }, UPDATE_INVOICE: { tab: 'invoices' },
+    DELETE_INVOICE: { tab: 'invoices' }, PAYMENT: { tab: 'invoices' }, EMAIL_INVOICE: { tab: 'invoices' }, SUB_STATUS: { tab: 'subs' },
+    ADD_PRODUCT: { tab: 'products' }, UPDATE_PRODUCT: { tab: 'products' }, DELETE_PRODUCT: { tab: 'products' }, DELETE_REQUEST: { tab: 'requests' },
+    ADD_READY_MAIL: { tab: 'mails' }, UPDATE_READY_MAIL: { tab: 'mails' }, ASSIGN_READY_MAIL: { tab: 'mails' }, RENEW_READY_MAIL: { tab: 'mails' },
+    DELETE_READY_MAIL: { tab: 'mails' }, ADD_EXPENSE: { tab: 'reports' }, DELETE_EXPENSE: { tab: 'reports' },
+  };
+  const NF_VERB = { ADD_CUSTOMER: 'added a customer', UPDATE_CUSTOMER: 'edited a customer', CREATE_INVOICE: 'created an invoice',
+    UPDATE_INVOICE: 'edited an invoice', DELETE_INVOICE: 'deleted an invoice', PAYMENT: 'recorded a payment', EMAIL_INVOICE: 'emailed an invoice',
+    SUB_STATUS: 'changed a subscription', ADD_PRODUCT: 'added a product', UPDATE_PRODUCT: 'edited a product', DELETE_PRODUCT: 'deleted a product',
+    DELETE_REQUEST: 'removed a request', ADD_READY_MAIL: 'added a ready mail', UPDATE_READY_MAIL: 'updated a ready mail',
+    ASSIGN_READY_MAIL: 'assigned a ready mail', RENEW_READY_MAIL: 'renewed a ready mail', DELETE_READY_MAIL: 'deleted a ready mail',
+    ADD_EXPENSE: 'added an expense', DELETE_EXPENSE: 'deleted an expense', UPDATE_SETTINGS: 'changed settings', UPDATE_CONTACT: 'changed contact settings',
+    UPDATE_POLICY: 'edited the policy', ADD_ADMIN: 'added an admin', UPDATE_ADMIN: 'edited an admin', REMOVE_ADMIN: 'removed an admin',
+    EMAIL_CUSTOMER: 'emailed a customer', REMINDER_MANUAL: 'sent a reminder', REMINDER_ALL: 'sent all reminders', EMAIL_REPORT: 'emailed the report' };
+  const nfWords = a => NF_VERB[a] || a.toLowerCase().replace(/_/g, ' ');
+  function nfInfo(a){
+    const k = NF_KIND[a.action] || {};
+    const sys = a.actor === 'system';
+    return { ico: k.ico || (sys ? '⚙️' : '✏️'), cls: k.cls || (sys ? (/FAIL/.test(a.action) ? 'warn' : 'sys') : 'change'), tab: k.tab || '',
+             title: k.t ? k.t(a) : (sys ? 'System: ' + nfWords(a.action) : a.actor + ' ' + nfWords(a.action)) };
+  }
+  /** Notifications worth showing: everything except your own actions. */
+  const nfMine = a => a.actor && a.actor.toLowerCase() === String(ADMIN).toLowerCase();
+  const nfSeenKey = () => 'orbix_nf_seen_' + String(ADMIN).toLowerCase();
+  function nfAgo(iso){
+    const d = new Date(iso); if (isNaN(d)) return iso;
+    const s = Math.max(0, (Date.now() - d) / 1000);
+    const clock = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    if (s < 50) return 'just now';
+    if (s < 3600) return Math.round(s / 60) + ' min ago';
+    if (s < 86400 && d.getDate() === new Date().getDate()) return 'Today, ' + clock;
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + clock;
+  }
+  function nfRender(){
+    const list = NF.items.filter(a => !nfMine(a));
+    const unread = list.filter(a => a.n > NF.seen).length;
+    const c = $('#bellCount');
+    c.textContent = unread > 99 ? '99+' : unread; c.classList.toggle('hidden', !unread);
+    $('#bellBtn').classList.toggle('ring', unread > 0);
+    document.title = (unread ? '(' + unread + ') ' : '') + NF.title;
+    $('#nfDesk').classList.toggle('hidden', !('Notification' in window) || Notification.permission !== 'default');
+    $('#nfList').innerHTML = list.length ? list.slice(0, 40).map(a => { const i = nfInfo(a); return `
+      <button class="nf-item ${i.cls}${a.n > NF.seen ? ' unread' : ''}" data-nftab="${i.tab}">
+        <span class="nf-ico">${i.ico}</span>
+        <span class="nf-body"><b>${esc(i.title)}</b><span>${esc(a.details || '')}</span><small title="${esc(a.time)}">${esc(nfAgo(a.time))}</small></span>
+      </button>`; }).join('') : '<div class="nf-empty">No notifications yet. New orders and changes by other admins will show up here.</div>';
+    $$('#nfList [data-nftab]').forEach(b => b.onclick = () => { if (b.dataset.nftab) go(b.dataset.nftab); $('#nfMenu').classList.add('hidden'); });
+  }
+  function nfMarkRead(){
+    const top = NF.items.reduce((m, a) => Math.max(m, a.n), NF.seen);
+    if (top !== NF.seen) { NF.seen = top; try { localStorage.setItem(nfSeenKey(), String(top)); } catch (e) {} }
+    nfRender();
+  }
+  function nfBeep(){
+    try {
+      const ac = NF.ac = NF.ac || new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.18].forEach((t, i) => { const o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.value = i ? 1175 : 880; o.connect(g); g.connect(ac.destination);
+        g.gain.setValueAtTime(0.0001, ac.currentTime + t); g.gain.exponentialRampToValueAtTime(0.15, ac.currentTime + t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + t + 0.16); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.17); });
+    } catch (e) {}
+  }
+  function nfPop(a){
+    const i = nfInfo(a);
+    const el = document.createElement('button');
+    el.className = 'nf-pop ' + i.cls;
+    el.innerHTML = `<span class="nf-ico">${i.ico}</span><span class="nf-body"><b>${esc(i.title)}</b><span>${esc(a.details || '')}</span></span>`;
+    el.onclick = () => { if (i.tab) go(i.tab); el.remove(); };
+    let box = $('#nfPops'); if (!box) { box = document.createElement('div'); box.id = 'nfPops'; document.body.appendChild(box); }
+    box.prepend(el); setTimeout(() => el.remove(), 8000);
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      try { const n = new Notification(i.title, { body: a.details || '', tag: 'orbix-' + a.n }); n.onclick = () => { window.focus(); if (i.tab) go(i.tab); n.close(); }; } catch (e) {}
+    }
+  }
+  /** Reload the data — but never under an open form, so nothing you are typing gets wiped. */
+  function nfRefreshData(){
+    const typing = document.querySelector('.modal') || TAB === 'newinv' ||
+      (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.closest('#app'));
+    if (typing) { NF.stale = true; $('#refreshBtn').classList.add('nf-dot'); $('#refreshBtn').title = 'New changes — click to refresh'; return; }
+    NF.stale = false; $('#refreshBtn').classList.remove('nf-dot'); $('#refreshBtn').title = 'Refresh';
+    load();
+  }
+  async function nfPull(announce){
+    const r = await fetch('/api/admin-notifications', { headers: { 'X-Admin-Token': TOKEN }, cache: 'no-store' }).then(x => x.json());
+    if (!r || !r.ok) return;
+    NF.items = (r.items || []).map(a => Object.assign(a, { n: Number(a.id) }));
+    const fresh = NF.known ? NF.items.filter(a => !NF.known.has(a.n) && !nfMine(a)) : [];
+    NF.known = new Set(NF.items.map(a => a.n));
+    if (announce && fresh.length) {
+      fresh.slice(0, 3).reverse().forEach(nfPop);
+      if (fresh.length > 3) toast('+' + (fresh.length - 3) + ' more notifications');
+      if (fresh.some(a => nfInfo(a).cls === 'order')) nfBeep();
+      nfRefreshData();
+    }
+    if (!$('#nfMenu').classList.contains('hidden')) nfMarkRead(); else nfRender();
+  }
+  async function nfTick(){
+    if (!TOKEN || NF.busy) return;
+    const now = Date.now();
+    if (document.hidden && now - NF.last < NF_HIDDEN_MS) return;
+    NF.busy = true; NF.last = now;
+    try {
+      const r = await fetch('/api/admin-live', { headers: { 'X-Admin-Token': TOKEN }, cache: 'no-store' }).then(x => x.json());
+      if (!r || !r.ok) return;
+      if (r.v !== NF.v) { const first = NF.v === null; NF.v = r.v; await nfPull(!first); }
+      else if (NF.stale) nfRefreshData();
+    } catch (e) { /* offline for a moment: try again on the next tick */ }
+    finally { NF.busy = false; }
+  }
+  function nfStart(){
+    if (NF.timer) return;
+    try { NF.seen = Number(localStorage.getItem(nfSeenKey()) || 0); } catch (e) { NF.seen = 0; }
+    NF.v = null; NF.known = null;
+    NF.timer = setInterval(nfTick, NF_MS); nfTick();
+  }
+  function nfReset(){
+    clearInterval(NF.timer); NF.timer = null; NF.v = null; NF.items = []; NF.known = null; document.title = NF.title;
+    $('#bellCount').classList.add('hidden'); $('#nfMenu').classList.add('hidden');
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { NF.last = 0; nfTick(); } });
+  $('#bellBtn').onclick = e => {
+    e.stopPropagation(); const m = $('#nfMenu'); m.classList.toggle('hidden');
+    $('#bellBtn').setAttribute('aria-expanded', !m.classList.contains('hidden'));
+    $('#avMenu').classList.add('hidden');
+    if (!m.classList.contains('hidden')) { nfRender(); $('#nfPops')?.replaceChildren(); setTimeout(nfMarkRead, 1200); }
+  };
+  $('#nfReadAll').onclick = e => { e.stopPropagation(); nfMarkRead(); };
+  $('#nfDeskBtn').onclick = async e => { e.stopPropagation(); try { await Notification.requestPermission(); } catch (er) {} nfRender(); };
 
   $$('.tab').forEach(t => t.onclick = () => go(t.dataset.tab));
   function go(tab){
@@ -1932,7 +2089,7 @@
   /* ---------------- boot ---------------- */
   (async () => {
     TOKEN = store.get('orbix_t') || ''; ADMIN = store.get('orbix_a') || '';
-    if (TOKEN) { showApp(true); await load(); if (!D) showApp(false); }
+    if (TOKEN) { showApp(true); await load(); if (!D) showApp(false); else nfStart(); }
   })();
 </script>
 </body>

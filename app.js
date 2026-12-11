@@ -42,7 +42,7 @@ app.get('/admin', (req, res) => page(req, res, 'Admin'));
  * POST /api  {"fn":"adminLogin","args":["admin","password"]}  →  {"ok":true,"result":...}
  */
 app.use('/api', (req, res, next) => {
-  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' });
+  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Token' });
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -88,6 +88,37 @@ app.get('/api/live', async (req, res) => {
     const { rows } = await getPool().query(LIVE_SQL, [cid, today]);
     res.json({ ok: true, products: rows[0].products, account: rows[0].account });
   } catch (e) { console.error('[live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
+});
+
+/* ------------------------- admin notifications -------------------------
+ * GET /api/admin-live           →  {"ok":true,"v":<newest log id>}       polled by the admin panel every few seconds
+ * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60, fetched only when v changes
+ * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
+ */
+const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE'];   // REGISTER is covered by its NEW_ORDER line
+async function adminSession(req, res) {
+  const token = String(req.get('x-admin-token') || '').trim().slice(0, 200);
+  res.set('Cache-Control', 'no-store');
+  if (!token) { res.status(401).json({ ok: false, error: 'SESSION_EXPIRED' }); return false; }
+  await ensureSchema();
+  const { rows } = await getPool().query('SELECT 1 FROM app_cache WHERE key = $1 AND expires_at > now()', ['S_' + token]);
+  if (!rows.length) { res.status(401).json({ ok: false, error: 'SESSION_EXPIRED' }); return false; }
+  return true;
+}
+app.get('/api/admin-live', async (req, res) => {
+  try {
+    if (!(await adminSession(req, res))) return;
+    const { rows } = await getPool().query('SELECT coalesce(max(id), 0)::text AS v FROM activity_log');
+    res.json({ ok: true, v: rows[0].v });
+  } catch (e) { console.error('[admin-live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
+});
+app.get('/api/admin-notifications', async (req, res) => {
+  try {
+    if (!(await adminSession(req, res))) return;
+    const { rows } = await getPool().query(`SELECT id::int AS id, to_char(time, 'YYYY-MM-DD"T"HH24:MI:SS') AS time, actor, action, details
+      FROM activity_log WHERE NOT (action = ANY($1)) ORDER BY id DESC LIMIT 60`, [NOTIFY_SKIP]);
+    res.json({ ok: true, items: rows });
+  } catch (e) { console.error('[admin-notifications] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 
 /* --------------------------- daily job ---------------------------
