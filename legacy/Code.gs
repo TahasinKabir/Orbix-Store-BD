@@ -459,6 +459,14 @@ function adminDashboard(token) {
     const a = agg[b.cid]; const d = String(b.date).slice(0, 10);
     if (!a.last || d > a.last) a.last = d;
   });
+  // A request marked Done is a purchase too, even before an invoice is made for it
+  const requestRows = readRows_(SHEETS.REQUESTS);
+  const doneReqs = requestRows.filter(function (r) { return reqStatus_(r.status) === 'Done'; });
+  doneReqs.forEach(function (r) {
+    const a = agg[r.cid] = agg[r.cid] || { due: 0, purchased: 0, paid: 0, profit: 0, invoices: 0, items: 0 };
+    const d = String(r.date).slice(0, 10);
+    if (!a.last || d > a.last) a.last = d;
+  });
   customers.forEach(function (c) {
     const a = agg[c.cid] || {};
     c.due = round2_(a.due || 0); c.purchased = round2_(a.purchased || 0); c.paid = round2_(a.paid || 0);
@@ -469,6 +477,7 @@ function adminDashboard(token) {
   const billingFrom = addDaysStr_(today, -CONFIG.ACTIVE_BILLING_DAYS);
   const activeCids = {};
   invoices.forEach(function (b) { if (String(b.date).slice(0, 10) >= billingFrom) activeCids[b.cid] = 1; });
+  doneReqs.forEach(function (r) { if (String(r.date).slice(0, 10) >= billingFrom) activeCids[r.cid] = 1; });
 
   const month = today.slice(0, 7), year = today.slice(0, 4), lastMonth = prevMonth_(month);
   const monthInv = invoices.filter(function (b) { return String(b.date).slice(0, 7) === month; });
@@ -484,7 +493,7 @@ function adminDashboard(token) {
     subscriptions: subs.sort(function (a, b) { return String(a.expiryDate).localeCompare(String(b.expiryDate)); }),
     reminders: buildReminders_(today),
     products: productStats_(readRows_(SHEETS.PRODUCTS).map(productView_).sort(function (a, b) { return a.sort - b.sort; }), invoices),
-    requests: readRows_(SHEETS.REQUESTS).map(function (r) {
+    requests: requestRows.map(function (r) {
       ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(byDesc_('requestId')),
     expenses: expenses.sort(byDesc_('date')),
     readyMails: readyMailsView_(today),
@@ -503,7 +512,7 @@ function adminDashboard(token) {
       lastMonthProfit: sum_(lastMonthInv, 'profit'),
       lastMonthSales: sum_(lastMonthInv, 'total'),
       yearSales: sum_(invoices.filter(function (b) { return String(b.date).slice(0, 4) === year; }), 'total'),
-      newRequests: readRows_(SHEETS.REQUESTS).filter(function (r) { return reqStatus_(r.status) === 'Processing'; }).length,
+      newRequests: requestRows.filter(function (r) { return reqStatus_(r.status) === 'Processing'; }).length,
       billed: sum_(invoices, 'total'),
       collected: sum_(invoices, 'paid'),
       due: sum_(invoices, 'due'),
@@ -950,6 +959,10 @@ function markInactiveCustomers_() {
   const today = todayStr_();
   const last = {};
   readRows_(SHEETS.BILLS).forEach(function (b) { const d = String(b.date).slice(0, 10); if (!last[b.cid] || d > last[b.cid]) last[b.cid] = d; });
+  readRows_(SHEETS.REQUESTS).forEach(function (r) {
+    if (reqStatus_(r.status) !== 'Done') return;
+    const d = String(r.date).slice(0, 10); if (!last[r.cid] || d > last[r.cid]) last[r.cid] = d;
+  });
   let n = 0;
   readRows_(SHEETS.CUSTOMERS).forEach(function (c) {
     c.lastPurchase = last[c.cid] || '';
