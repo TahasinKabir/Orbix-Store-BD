@@ -373,14 +373,13 @@ function registerCustomer(form) {
 function registerAccount_(form) {
   if (form.gender !== 'Male' && form.gender !== 'Female') throw new Error('Select your gender.');
   const data = validateCustomer_(form, {});
-  if (!form.agreePolicy) throw new Error('Please read and accept the Policy & Rules.');
   const res = withLock_(function () {
     const rows = readRows_(SHEETS.CUSTOMERS);
     if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
     const cid = nextCid_(rows);
     if (!data.avatar) data.avatar = avatarFor_(data.gender, cid);
     appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, product: '', registeredAt: new Date(),
-      status: 'Active', notes: 'Accepted Policy & Rules on ' + todayStr_() }, data));
+      status: 'Active', notes: '' }, data));
     log_('customer', 'REGISTER', cid + ' ' + data.name);
     return { existing: false, cid: cid, name: data.name, avatar: data.avatar, gender: data.gender };
   });

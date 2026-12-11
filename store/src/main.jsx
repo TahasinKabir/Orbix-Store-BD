@@ -627,9 +627,6 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
   const [avatar, setAvatar] = useState('');
   const [pickAv, setPickAv] = useState(false);
   const chooseGender = g => { setGender(g); const ids = CUST_AV_IDS[g]; setAvatar(ids[Math.floor(Math.random() * ids.length)]); };
-  const [policyOpen, setPolicyOpen] = useState(false);
-  const [policyRead, setPolicyRead] = useState(false);
-  const [agree, setAgree] = useState(false);
   const [err, setErr] = useState(''); const [existing, setExisting] = useState(false);
   const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
   const pp = preset && catalog.find(x => x.productId === preset.productId);
@@ -637,7 +634,6 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
   const submit = async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
-    data.agreePolicy = agree ? '1' : '';
     if (!gender) { setErr('Select your gender.'); return; }
     data.gender = gender; data.avatar = avatar;
     setErr(''); setExisting(false); setBusy(true);
@@ -669,7 +665,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
         <div className="form-head"><h2>Create your account</h2>
           <p>Fill in the fields marked <span className="req">*</span>. You get your Customer ID (CID) right after you submit. You choose products after that.</p></div>
         <form onSubmit={submit} autoComplete="on">
-          <fieldset className="fs"><legend>1. Personal information</legend>
+          <fieldset className="fs"><legend>Personal information</legend>
             <div className="field"><label>Full name <span className="req">*</span></label><input name="name" required autoComplete="name" placeholder="e.g. Tahasin Kabir" /></div>
             <div className="grid g2">
               <div className="field"><label>Email address <span className="req">*</span></label><input name="email" type="email" required autoComplete="email" placeholder="e.g. you@gmail.com" /></div>
@@ -689,21 +685,12 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
               {pickAv && <AvatarGrid gender={gender} value={avatar} onPick={setAvatar} />}</div>}
             <div className="field"><label>Messenger <span className="muted">(optional)</span></label><input name="messenger" autoComplete="off" placeholder="Facebook profile link or username" /></div>
           </fieldset>
-          <fieldset className="fs"><legend>2. Policy &amp; Rules</legend>
-            <Button type="button" size="md" onClick={() => { setPolicyOpen(true); setPolicyRead(true); }}>Read Policy &amp; Rules</Button>
-            <label className="check"><input type="checkbox" required disabled={!policyRead} checked={agree} onChange={e => setAgree(e.target.checked)} />
-              <span>I have read and agree to the Orbix Policy &amp; Rules. {!policyRead && <span className="muted">(open it first)</span>}</span></label>
-            <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
-          </fieldset>
+          <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
           <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit &amp; get my CID</Button>
           <Msg err={err} />
           {existing && <div className="msg err">This phone number is already registered. Use <a href="#" onClick={e => { e.preventDefault(); onMyOrders(); }}>My Orders</a> with your phone number or CID, or <a target="_blank" rel="noopener" href={MESSENGER}>message us on Messenger</a>.</div>}
         </form>
       </div>}
-      <Modal open={policyOpen} onOpenChange={setPolicyOpen} title="Orbix Policy & Rules" size="lg"
-        footer={<><Button size="lg" onClick={() => setPolicyOpen(false)}>Close</Button><Button variant="filled" size="lg" onClick={() => { setAgree(true); setPolicyOpen(false); }}>I agree</Button></>}>
-        <div className="policy">{CFG.policy || ''}</div>
-      </Modal>
     </main>);
 }
 
