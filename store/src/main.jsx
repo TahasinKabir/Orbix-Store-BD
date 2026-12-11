@@ -243,9 +243,18 @@ const Hero = memo(function Hero({ catalog, onBrowse, onMyOrders, onRegister }) {
         <Button size="lg" onClick={onMyOrders}>Existing Customer Login</Button>
       </div>
       <div className="newline fade d4">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account and get your CID ›</a></div>
-      {icons.length > 0 && <div className="logos" aria-hidden="true">
-        {icons.map((p, i) => <span key={p.productId} className="logo-in" style={{ animationDelay: 0.35 + i * 0.05 + 's' }}><StoreIcon p={p} /></span>)}
-      </div>}
+      {icons.length > 0 && (() => {
+        /* Endless logo strip: one group (repeated until it is wider than a big screen) drawn twice; the track slides
+           left by exactly one group (-50%) and loops, so the seam never shows. Transform only. */
+        const reps = Math.max(1, Math.ceil(16 / icons.length));
+        const group = Array.from({ length: reps }, () => icons).flat();
+        const strip = k => group.map((p, i) => <span key={k + i} className={i < icons.length ? 'mq-item' : 'mq-item mq-dup'}><StoreIcon p={p} /></span>);
+        return (<div className="logos fade d4" aria-hidden="true">
+          <div className="mq-track" style={{ '--mq-dur': group.length * 2.6 + 's' }}>
+            <div className="mq-group">{strip('a')}</div><div className="mq-group">{strip('b')}</div>
+          </div>
+        </div>);
+      })()}
       <div className="portals" data-reveal="">
         <button className="portal" type="button" onClick={onRegister}>
           <span className="pi"><Ico d={I.userPlus} size={28} /></span><span className="pt">New User</span>
