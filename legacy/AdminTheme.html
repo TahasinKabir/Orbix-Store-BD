@@ -262,4 +262,13 @@
   :root[data-theme=dark] .bicon{border-color:var(--line)}
   :root[data-theme=dark] .pm-logo{background:#fff}
   .theme-btn .i-sun{display:none} :root[data-theme=dark] .theme-btn .i-sun{display:block} :root[data-theme=dark] .theme-btn .i-moon{display:none}
+
+  /* dropdowns: no native arrow; one custom chevron 14px inside the right edge, vertically centred (light + dark) */
+  select:not([multiple]):not([size]){-webkit-appearance:none;-moz-appearance:none;appearance:none;padding-right:40px;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236E6E73' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:16px 16px;
+    text-overflow:ellipsis;white-space:nowrap;overflow:hidden;cursor:pointer}
+  select::-ms-expand{display:none}
+  :root[data-theme=dark] select:not([multiple]):not([size]){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398989D' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")}
+  select:disabled{cursor:default;opacity:.7}
+  .plan-grid select:not([multiple]):not([size]){padding-left:12px;padding-right:30px;background-position:right 10px center;background-size:14px 14px}
 </style>
