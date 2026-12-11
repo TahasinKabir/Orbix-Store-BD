@@ -690,7 +690,7 @@ function Account({ acc, onBack, onShop, onReview, onSwitch }) {
         <div className="stat"><div className="k">Invoices</div><div className="v">{invList.length}</div></div>
       </div>
       <SegmentedControl className="acc-tabs" aria-label="Account sections" value={tab} onValueChange={setTab} size="lg"
-        items={[{ value: 'subs', label: 'Subscriptions' }, { value: 'inv', label: 'Invoices' }, { value: 'req', label: 'Requests' }]} />
+        items={[{ value: 'subs', label: 'Plans' }, { value: 'inv', label: 'Invoices' }, { value: 'req', label: 'Requests' }]} />
       {tab === 'subs' && <div className="card tabfade">
         <h3>My subscriptions</h3>
         {subs.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Service</th><th className="hide-sm">Started</th><th>Expiry date</th><th>Status</th><th /></tr></thead><tbody>
