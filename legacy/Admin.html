@@ -658,7 +658,7 @@
             <td class="right"><div class="row" style="justify-content:flex-end">
               ${contactBtns(b, payMsg(b))}
               <button class="btn ghost sm" data-mail="${esc(b.cid)}" data-subj="${esc(CFG.brand + ': payment reminder for ' + b.invoiceId)}" data-msg="${esc(`Hi ${b.name},\n\nThis is a gentle reminder that invoice ${b.invoiceId} has ${money(b.due)} due.\n\n${CFG.paymentInfo.join('\n')}\n\nThank you,\n${CFG.owner || CFG.brand}`)}">Email</button>
-              <button class="btn ghost sm" data-view="${esc(b.invoiceId)}">Open</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">All paid.</p>'}
+              <button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" title="View" aria-label="View">${ICON_EYE}</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">All paid.</p>'}
         </div>
       </div>`;
     $('#sendAll').onclick = e => busy(e.currentTarget, async () => {
@@ -864,7 +864,7 @@
           <td class="right"><b>${money(c.purchased || 0)}</b><div class="muted" style="font-size:11px">${c.itemCount || 0} item(s)</div></td>
           <td class="right" style="color:${c.due > 0 ? 'var(--neg)' : 'inherit'}">${money(c.due || 0)}</td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
-            <button class="btn ghost sm icon-only" data-cview="${esc(c.cid)}" title="View details" aria-label="View ${esc(c.name)}">${ICON_EYE}</button>
+            <button class="btn ghost sm icon-only" data-cview="${esc(c.cid)}" title="View" aria-label="View ${esc(c.name)}">${ICON_EYE}</button>
             <button class="btn sm" data-bill="${esc(c.cid)}">Invoice</button>
             <button class="btn ghost sm" data-edit="${esc(c.cid)}">Edit</button></div></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No customers here.</td></tr>'}
         </tbody></table></div>
@@ -1456,7 +1456,7 @@
           <td><b>${esc(b.name)}</b><div class="muted mono">${esc(b.cid)}</div></td>
           <td class="hide-sm" style="max-width:260px">${esc(b.itemsText)}</td><td class="hide-sm">${methodBadge(b.method)}</td>
           <td>${money(b.total)}<div class="muted" style="font-size:11px">profit ${money(b.profit)}</div></td><td>${money(b.due)}</td><td>${badge(b.status)}</td>
-          <td class="right"><button class="btn ghost sm" data-view="${esc(b.invoiceId)}">Open</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No invoices.</td></tr>'}
+          <td class="right"><button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" title="View" aria-label="View">${ICON_EYE}</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No invoices.</td></tr>'}
         </tbody></table></div>
       </div>`;
     $('#invQ').oninput = renderInvoices; $('#invSt').onchange = renderInvoices;
@@ -1545,7 +1545,7 @@
           <td>${subBadge(s)}</td>
           <td class="hide-sm">${esc(s.lastReminder || '—')}${Number(s.remindersSent) ? `<div class="muted">${s.remindersSent} sent</div>` : ''}</td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
-            <button class="btn ghost sm" data-sview="${esc(s.subId)}">View</button>
+            <button class="btn ghost sm icon-only" data-sview="${esc(s.subId)}" title="View" aria-label="View">${ICON_EYE}</button>
             ${s.status === 'Active' ? `${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, renewMsg(Object.assign({}, s, { name: c.name || s.name })))}
               ${c.email ? `<button class="btn ghost sm" data-rmail="${esc(s.subId)}">Email</button>` : ''}
               <button class="btn sm" data-renew="${esc(s.subId)}">Renew</button>
@@ -1897,7 +1897,7 @@
           <td>${badge(r.status)}</td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
             ${iconBtns(reqContact(r), reqText(r))}
-            <button class="btn ghost sm" data-rview="${esc(r.requestId)}">View</button>
+            <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View" aria-label="View">${ICON_EYE}</button>
           </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">No requests match.${D.requests.length ? ' Try <b>Clear filters</b>.' : ''}</td></tr>`;
     $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
   }
