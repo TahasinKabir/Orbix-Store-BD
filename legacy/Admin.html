@@ -1770,7 +1770,7 @@
       <div class="private">
         <div class="sumrow"><span>Your cost${usdSum ? ` ($${Math.round(usdSum * 100) / 100})` : ''}</span><span>${money(costSum)}</span></div>
         ${c.fee ? `<div class="sumrow"><span>bKash cash-out you pay (${chargeText((methodOf(INV.method) || {}).costPct, 0) || '0%'})</span><span>${money(c.feeCost)}</span></div>
-        <div class="sumrow"><span>Charge margin → profit</span><span>${money(c.fee - c.feeCost)}</span></div>` : ''}
+        <div class="sumrow"><span>bKash processing margin</span><span>${money(c.fee - c.feeCost)}</span></div>` : ''}
         <div class="sumrow" style="color:${profit >= 0 ? 'var(--pos)' : 'var(--neg)'};font-weight:700"><span>Your profit</span><span>${money(profit)}</span></div>
       </div>
       <div class="sumrow"><span>Paid now</span><span>${money(paid)}</span></div>
