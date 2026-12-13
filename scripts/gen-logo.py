@@ -25,7 +25,7 @@ MOON_R, MOON_STROKE = 6.4, 2.2
 GAP = 2.2                      # clear space around the moon
 CYAN, PURPLE, NAVY = '#22D3EE', '#5B5BF6', '#0B1630'
 BACK_OPACITY = 0.46            # far side of the orbit
-DUR = '7s'                     # one full orbit
+DUR = '4s'                     # one full orbit
 PAD = 9                        # room on the left so the moon isn't cut off
 CROP_X = 145                   # "RBIX" starts at x=153 in the PNG
 
