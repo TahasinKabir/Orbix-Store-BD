@@ -734,16 +734,17 @@
   .ol-sum{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
   .ol-lp{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
   .ol-rm{width:28px;height:28px;padding:0}.ol-rm svg{width:14px;height:14px}
-  .ol-grid{display:grid;grid-template-columns:1.3fr 1.2fr 1fr 1fr 1fr;gap:8px}
+  .ol-grid{display:grid;grid-template-columns:1.2fr 1.2fr 1fr;gap:8px}
   .ol-grid .field,.ol-price .field{margin-bottom:6px}
   .ol-grid label,.ol-price label{font-size:11px}
-  .ol-price{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;padding-top:6px;border-top:1px dashed var(--line)}
-  .ol-priv{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:0 5px;margin-left:4px}
-  .ol-more-btn{background:none;border:0;color:var(--blue,#0a84ff);font-size:12px;cursor:pointer;padding:0 0 14px;white-space:nowrap}
+  .ol-price{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:start}
+  .ol-priv{display:inline-flex;vertical-align:-2px;margin-left:3px;color:var(--muted);cursor:help}.ol-priv svg{width:12px;height:12px}
+  .ol-price label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ol-more-btn{background:none;border:0;color:var(--blue,#0a84ff);font-size:12px;cursor:pointer;padding:2px 0;white-space:nowrap}
   .ol-more{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:4px}
   .profit-note{font-size:11.5px;color:var(--muted);text-align:right;margin:-2px 0 4px}
-  @media(max-width:1100px){.ol-grid{grid-template-columns:repeat(3,1fr)}}
-  @media(max-width:600px){.ol-grid{grid-template-columns:1fr 1fr}.ol-price{grid-template-columns:1fr 1fr}.ol-more-btn{grid-column:1/-1;text-align:left;padding:0 0 6px}.ol-more{grid-template-columns:1fr}}
+  @media(max-width:1100px){.ol-price{grid-template-columns:1fr 1fr}}
+  @media(max-width:600px){.ol-grid{grid-template-columns:1fr 1fr}.ol-grid .field:first-child{grid-column:1/-1}.ol-more{grid-template-columns:1fr}}
 </style>
 
 
