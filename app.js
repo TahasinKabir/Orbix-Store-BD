@@ -123,6 +123,7 @@ app.get('/api/live', async (req, res) => {
     await ensureSchema();
     const cid = String(req.query.cid || '').trim().toUpperCase().slice(0, 40);
     const d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();   // TZ = Asia/Dhaka
+    await maybePurge();
     const { rows } = await getPool().query(LIVE_SQL, [cid, today]);
     let build = ''; try { build = storeBundle().v; } catch (e) {}   // open pages reload themselves when this changes
     res.json({ ok: true, products: rows[0].products, reviews: rows[0].reviews, account: rows[0].account, build });
@@ -147,6 +148,7 @@ async function adminSession(req, res) {
 app.get('/api/admin-live', async (req, res) => {
   try {
     if (!(await adminSession(req, res))) return;
+    await maybePurge();
     const { rows } = await getPool().query('SELECT coalesce(max(id), 0)::text AS v FROM activity_log');
     res.json({ ok: true, v: rows[0].v });
   } catch (e) { console.error('[admin-live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
@@ -164,6 +166,33 @@ app.get('/api/admin-notifications', async (req, res) => {
  * Runs reminders, inactive customers and the monthly P&L email (Code.gs dailyJob).
  * Vercel Cron calls it with "Authorization: Bearer <CRON_SECRET>".
  */
+/* ------------------- hourly auto-delete of zero-order accounts -------------------
+ * Code.gs purgeUnconvertedCustomers_ deletes accounts older than 72 hours with no order, request,
+ * invoice, subscription, payment, review or Ready Mail. It runs:
+ *   - GET /api/cron/purge (CRON_SECRET), for an hourly scheduler
+ *   - at most once an hour on live traffic (store /api/live and admin /api/admin-live polls):
+ *     the first poll after the hour claims PURGE_TICK in app_cache atomically, so only one request runs it
+ *   - in dailyJob and on every admin panel load/refresh (adminDashboard)
+ */
+async function runPurge() {
+  const { result } = await withStore(s => call(s, 'purgeUnconvertedCustomers_', []), '');
+  return result || 0;
+}
+async function maybePurge() {
+  try {
+    const { rows } = await getPool().query(`INSERT INTO app_cache(key, value, expires_at) VALUES ('PURGE_TICK', '', now() + interval '1 hour')
+      ON CONFLICT (key) DO UPDATE SET expires_at = EXCLUDED.expires_at WHERE app_cache.expires_at <= now() RETURNING 1`);
+    if (rows.length) await runPurge();
+  } catch (e) { console.error('[purge] ' + e.message); }
+}
+app.all('/api/cron/purge', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  const given = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '') || String(req.query.key || '');
+  if (!secret || !safeEq(given, secret)) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  try { await ensureSchema(); res.json({ ok: true, deleted: await runPurge() }); }
+  catch (e) { console.error(e); res.status(500).json({ ok: false, error: e.message }); }
+});
+
 app.all('/api/cron/daily', async (req, res) => {
   const secret = process.env.CRON_SECRET;
   const given = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '') || String(req.query.key || '');

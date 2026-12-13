@@ -1030,10 +1030,10 @@
   }
   let CUST_F = 'active', CUST_MONTH = false;
   const lastAct = c => [String(c.lastPurchase || ''), String(c.registeredAt || '').slice(0, 10)].sort().pop();
-  /** Muted tag for accounts with no orders: they are deleted automatically 7 days after sign-up */
+  /** Muted tag for accounts with no orders: they are deleted automatically 72 hours after sign-up */
   const ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>';
-  function delIn(h){ return h >= 24 ? 'in ' + Math.floor(h / 24) + 'd' : h > 0 ? 'in ' + h + 'h' : 'today'; }
-  function delTag(c){ return `<span class="tag-del" title="No orders yet. This account and all its details are deleted permanently 7 days after sign-up unless the customer orders.">${ICON_CLOCK}No orders · Deletes ${delIn(c.deleteInHours)}</span>`; }
+  function delIn(h){ return h > 0 ? 'in ' + h + 'h' : 'soon'; }
+  function delTag(c){ return `<span class="tag-del" title="No orders yet. This account and all its details are deleted permanently 72 hours after sign-up unless the customer orders.">${ICON_CLOCK}No orders · Deletes ${delIn(c.deleteInHours)}</span>`; }
 
   function renderCustomers(q){
     q = (q ?? $('#custQ')?.value ?? '').toLowerCase();

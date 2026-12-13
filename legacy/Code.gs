@@ -121,7 +121,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.17';
+const SERVER_VERSION = '3.18';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -1145,13 +1145,14 @@ function markInactiveCustomers_() {
 }
 
 /* ================== AUTO-DELETE UNCONVERTED ACCOUNTS ==================
- * A customer who made a CID but never ordered anything is permanently deleted 7 days after sign-up.
+ * A customer who made a CID but never ordered anything is permanently deleted 72 hours after sign-up.
  * "Never ordered" = no request, invoice, subscription or payment, no Ready Mail ever given, no review,
  * and no company accounts / bills typed in by an admin. One record of any kind (even expired, unpaid
  * or cancelled) keeps the customer forever. Customers with no sign-up time are never deleted.
- * Runs in dailyJob and every time the admin panel loads or refreshes (adminDashboard).
+ * Runs every hour (website: /api/cron/purge + an hourly check on live traffic), in dailyJob, and every
+ * time the admin panel loads or refreshes (adminDashboard).
  */
-const UNCONVERTED_DELETE_DAYS = 7;
+const UNCONVERTED_DELETE_HOURS = 72;
 
 /** Wall-clock 'yyyy-MM-dd HH:mm[:ss]' (business time zone) → ms on a UTC scale, or NaN */
 function wallMs_(s) {
@@ -1194,12 +1195,12 @@ function unconvertedCustomers_(customers, keys) {
   (customers || readRows_(SHEETS.CUSTOMERS)).forEach(function (c) {
     const reg = wallMs_(c.registeredAt);
     if (!c.cid || !isFinite(reg) || hasActivity_(c, keys)) return;
-    out[c.cid] = reg + UNCONVERTED_DELETE_DAYS * 864e5 - now;
+    out[c.cid] = reg + UNCONVERTED_DELETE_HOURS * 36e5 - now;
   });
   return out;
 }
 
-/** Permanently deletes every zero-activity customer older than 7 days. Returns how many were deleted. */
+/** Permanently deletes every zero-activity customer older than 72 hours. Returns how many were deleted. */
 function purgeUnconvertedCustomers_() {
   return withLock_(function () {
     const pending = unconvertedCustomers_();
@@ -1217,7 +1218,7 @@ function purgeUnconvertedCustomers_() {
     const cache = CacheService.getScriptCache();
     gone.forEach(function (cid) { cache.remove('REQ_' + cid); cache.remove('REV_' + cid); });
     purgeLogFor_(gone);
-    log_('system', 'AUTO_DELETE', gone.length + ' account(s) with no orders in ' + UNCONVERTED_DELETE_DAYS + ' days permanently deleted');
+    log_('system', 'AUTO_DELETE', gone.length + ' account(s) with no orders in ' + UNCONVERTED_DELETE_HOURS + ' hours permanently deleted');
     return gone.length;
   });
 }
