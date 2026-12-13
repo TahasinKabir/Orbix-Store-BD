@@ -54,7 +54,8 @@ const CONFIG = {
   ACTIVE_BILLING_DAYS: 40,              // active customer = bought within the last 40 days (a monthly plan + 10-day grace)
   CUSTOMER_INACTIVE_DAYS: 40,           // no purchase for 40 days and no plan in grace → customer becomes Inactive
   RENEWAL_GRACE_DAYS: 10,               // a plan that expired 10 days ago or less still counts as active
-  EXPIRED_WATCH_DAYS: 7,                // show expired-not-renewed subs in your digest for 7 days
+  EXPIRED_WATCH_DAYS: 7,                // show expired-not-renewed subs in your digest (and Today's reminders) for 7 days
+  SOON_DAYS: 3,                         // Overview "Expiring within 3 days" card + manual reminder queue
   DAILY_HOUR: 9,                        // daily job runs ~9 AM (sheet time zone)
 
   // ---- Billing / payment methods ----
@@ -116,7 +117,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.8';
+const SERVER_VERSION = '3.9';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -147,9 +148,9 @@ const SHEETS = {
   SUBS: {
     name: 'Subscriptions',
     headers: ['Sub ID', 'CID', 'Customer Name', 'Service', 'Plan', 'Start Date', 'Expiry Date', 'Price',
-              'Invoice ID', 'Status', 'Last Reminder', 'Reminders Sent', 'Cost'],
+              'Invoice ID', 'Status', 'Last Reminder', 'Reminders Sent', 'Cost', 'Manual Reminder At', 'Manual Reminder Via'],
     keys:    ['subId', 'cid', 'name', 'service', 'plan', 'startDate', 'expiryDate', 'price',
-              'invoiceId', 'status', 'lastReminder', 'remindersSent', 'cost'],
+              'invoiceId', 'status', 'lastReminder', 'remindersSent', 'cost', 'nudgeAt', 'nudgeVia'],
     textCols: [1, 2, 9],
   },
   PRODUCTS: {
@@ -236,7 +237,7 @@ function doPost(e) {
     adminAddExpense: adminAddExpense, adminDeleteExpense: adminDeleteExpense,
     adminSaveProduct: adminSaveProduct, adminDeleteProduct: adminDeleteProduct,
     adminUpdateRequest: adminUpdateRequest, adminDeleteRequest: adminDeleteRequest, adminSavePolicy: adminSavePolicy,
-    adminSendEmail: adminSendEmail, adminCreateRequest: adminCreateRequest, adminRenewalDraft: adminRenewalDraft, adminGetQr: adminGetQr, adminSaveSettings: adminSaveSettings,
+    adminSendEmail: adminSendEmail, adminCreateRequest: adminCreateRequest, adminRenewalDraft: adminRenewalDraft, adminMarkReminderSent: adminMarkReminderSent, adminGetQr: adminGetQr, adminSaveSettings: adminSaveSettings,
     adminMonthlyReport: adminMonthlyReport, adminEmailMonthlyReport: adminEmailMonthlyReport,
     adminSaveReadyMail: adminSaveReadyMail, adminAssignReadyMail: adminAssignReadyMail,
     adminReleaseReadyMail: adminReleaseReadyMail, adminDeleteReadyMail: adminDeleteReadyMail, adminRenewReadyMail: adminRenewReadyMail,
@@ -1271,25 +1272,35 @@ function dailyJob() {
 function buildReminders_(today) {
   const customers = {};
   readRows_(SHEETS.CUSTOMERS).forEach(function (c) { customers[c.cid] = c; });
-  const due = [], expired = [];
+  const due = [], expired = [], soon = [], queue = [];
   readRows_(SHEETS.SUBS).forEach(function (s) {
     if (s.status !== 'Active' || !s.expiryDate) return;
     const v = subView_(s, today);
     const c = customers[s.cid] || {};
     v.email = c.email || ''; v.whatsapp = c.whatsapp || ''; v.messenger = c.messenger || '';
+    const inSoon = v.daysLeft >= 0 && v.daysLeft <= CONFIG.SOON_DAYS;
+    const newlyExpired = v.daysLeft < 0 && v.daysLeft >= -CONFIG.EXPIRED_WATCH_DAYS;
+    if (!inSoon && v.daysLeft >= 0) return;
     try { v.waText = renewalDraft_(v, c).whatsapp; } catch (e) { v.waText = ''; }
-    if (CONFIG.REMIND_DAYS_BEFORE.indexOf(v.daysLeft) >= 0) {
-      v.sentToday = s.lastReminder === today;
-      due.push(v);
-    } else if (v.daysLeft < 0 && v.daysLeft >= -CONFIG.EXPIRED_WATCH_DAYS) {
-      expired.push(v);
-    }
+    v.sentToday = s.lastReminder === today;
+    v.sent = manualSent_(s, v);
+    delete v.nudgeAt; delete v.nudgeVia;
+    if (CONFIG.REMIND_DAYS_BEFORE.indexOf(v.daysLeft) >= 0) due.push(v);
+    if (inSoon) soon.push(v);
+    if (v.daysLeft < 0) expired.push(v);
+    if (inSoon || newlyExpired) queue.push(v);
   });
   const unpaid = readRows_(SHEETS.BILLS).map(adminInvoice_).filter(function (b) { return b.due > 0; })
     .map(function (b) { const c = customers[b.cid] || {}; b.whatsapp = c.whatsapp || ''; b.messenger = c.messenger || ''; return b; });
   due.sort(function (a, b) { return a.daysLeft - b.daysLeft; });
+  soon.sort(function (a, b) { return a.daysLeft - b.daysLeft; });
+  expired.sort(function (a, b) { return b.daysLeft - a.daysLeft; });          // most recently expired first
+  // queue: not-yet-messaged first, then soonest expiry first (expiring before newly expired)
+  queue.sort(function (a, b) {
+    return (a.sent ? 1 : 0) - (b.sent ? 1 : 0) || (a.daysLeft < 0) - (b.daysLeft < 0) || Math.abs(a.daysLeft) - Math.abs(b.daysLeft);
+  });
   return {
-    due: due, expired: expired, unpaid: unpaid,
+    due: due, expired: expired, soon: soon, queue: queue, unpaid: unpaid, soonDays: CONFIG.SOON_DAYS,
     pending: due.filter(function (d) { return !d.sentToday && d.email; }).length,
     unpaidTotal: sum_(unpaid, 'due'),
   };
@@ -1354,8 +1365,14 @@ function renewalDraft_(sub, c) {
     cfg_().OWNER_NAME,
     store,
   ].join('\n');
+  const cname = c.name || v.name || 'there';
+  const when = v.daysLeft < 0 ? 'expired on *' + shortDate + '*'
+    : v.daysLeft === 0 ? 'expires *today* (' + shortDate + ')'
+    : 'expires on *' + shortDate + '* (' + v.daysLeft + ' day' + (v.daysLeft === 1 ? '' : 's') + ' left)';
   const wa = [
     '*Renewal Notice – ' + store + '*',
+    '',
+    'Hi ' + cname + ', your *' + svc + '* ' + when + '.',
     '',
     '*CID:* ' + v.cid,
     '*Email:* ' + (c.email || '—'),
@@ -1452,6 +1469,34 @@ function adminRenewalDraft(token, subId) {
   return Object.assign({ cid: sub.cid, phone: c.whatsapp || '' }, renewalDraft_(subView_(sub, todayStr_()), c));
 }
 
+/** Manual reminder sent for the CURRENT phase of this subscription? (expiring phase = from 3 days before expiry,
+ *  expired phase = after expiry). Returns { at, via } or null. A renewal makes a new sub, so it starts clean. */
+function manualSent_(s, v) {
+  const at = String(s.nudgeAt || '');
+  if (!at) return null;
+  const d = at.slice(0, 10);
+  const phaseStart = v.daysLeft < 0 ? addDaysStr_(s.expiryDate, 1) : addDaysStr_(s.expiryDate, -CONFIG.SOON_DAYS);
+  return d >= phaseStart ? { at: at, via: s.nudgeVia || '' } : null;
+}
+function addDaysStr_(ymd, n) {
+  const p = String(ymd).split('-').map(Number);
+  const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Admin: note that a renewal reminder was sent by hand (WhatsApp / Messenger / Email) for a subscription. */
+function adminMarkReminderSent(token, subId, via) {
+  const admin = requireAdmin_(token);
+  const sub = findBy_(SHEETS.SUBS, 'subId', subId) || fail_('Subscription not found.');
+  via = ['WhatsApp', 'Messenger', 'Email'].indexOf(via) >= 0 ? via : 'Manual';
+  // Local (Asia/Dhaka) date + time, ISO-like so the phase check can compare the date part
+  const at = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
+  updateRow_(SHEETS.SUBS, subId, { nudgeAt: at, nudgeVia: via });
+  log_(admin, 'REMINDER_MANUAL', subId + ' ' + via);
+  const v = subView_(sub, todayStr_());
+  return { subId: subId, sent: manualSent_(Object.assign({}, sub, { nudgeAt: at, nudgeVia: via }), v) };
+}
+
 function sendAdminDigest_(rem, result) {
   const to = notifyEmail_();
   if (!to) return;
@@ -1474,6 +1519,7 @@ function sendAdminDigest_(rem, result) {
           '. Renew now for ' + money_(r.price) + '. — ' + CONFIG.BRAND, r.messenger) }];
     })), true) : '<p>None 🎉</p>');
 
+  rem = Object.assign({}, rem, { expired: rem.expired.filter(function (r) { return r.daysLeft >= -CONFIG.EXPIRED_WATCH_DAYS; }) });
   html += '<h3>Expired, not renewed (' + rem.expired.length + ')</h3>' + (rem.expired.length ? table_(
     [['CID', 'Customer', 'Service', 'Expired on', 'Chat']].concat(rem.expired.map(function (r) {
       return [r.cid, r.name, r.service, r.expiryDate,

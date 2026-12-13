@@ -585,10 +585,73 @@
   }
   const renewMsg = s => `Hi ${s.name}, your ${CFG.brand} ${s.service}${s.plan ? ' (' + s.plan + ')' : ''} ${s.daysLeft > 0 ? 'expires in ' + s.daysLeft + ' day(s)' : s.daysLeft === 0 ? 'expires today' : 'expired'} on ${s.expiryDate}. Renew for ${money(s.price)}? Your CID: ${s.cid}`;
 
+  const ICON_MAIL = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75"/></svg>';
+  const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg>';
+  const dShort = d => { const p = String(d || '').split('-').map(Number); return p.length > 2 && p[0] ? new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : String(d || ''); };
+  /** Countdown badge: Today / 2d left / 3d ago */
+  const dlBadge = n => n == null ? '' : n < 0 ? `<span class="dl dl-x">${-n}d ago</span>` : n === 0 ? '<span class="dl dl-0">Today</span>'
+    : `<span class="dl ${n <= 1 ? 'dl-0' : 'dl-s'}">${n}d left</span>`;
+  /** "Sent" time in 12-hour format: Today 10:32 AM / Dec 12, 10:32 AM */
+  function sentAt(at){
+    const m = String(at || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/); if (!m) return '';
+    const t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const day = `${m[1]}-${m[2]}-${m[3]}`;
+    return (day === D.today ? 'Today' : dShort(day).replace(/, \d{4}$/, '')) + ', ' + t;
+  }
+  const sentCell = r => r.sent
+    ? `<span class="rq-sent" data-tip="Sent by you via ${esc(r.sent.via)}">${ICON_CHECK}<span>${esc(sentAt(r.sent.at))}</span><small>${esc(r.sent.via)}</small></span>`
+    : `<span class="muted rq-wait">Not sent${r.sentToday ? ' · auto email went out' : ''}</span>`;
+  /** Three icon-only buttons: WhatsApp, Messenger, Email. One that has no saved contact shows dimmed and does nothing.
+   *  c = { name, whatsapp, messenger, email }, text = chat message, mailAttr = data-* for the email button, nudge = subId to mark as sent */
+  function actIcons(c, text, mailAttr, nudge){
+    const nd = v => nudge ? ` data-nudge="${esc(nudge)}" data-via="${v}"` : '';
+    const off = (cls, ico, tip) => `<span class="btn ghost sm icon-only act ${cls} off" aria-disabled="true" data-tip="${tip}" aria-label="${tip}">${ico}</span>`;
+    const plain = String(text || '').replace(/[*_]/g, '');               // Messenger has no *bold* / _italic_
+    const mu = msgrUrl(c.messenger);
+    return `<div class="acts">${
+      c.whatsapp ? `<a class="btn ghost sm icon-only act wa" target="_blank" rel="noopener" href="${waUrl(c.whatsapp, text)}" data-tip="WhatsApp · opens the ready message" aria-label="WhatsApp"${nd('WhatsApp')}>${ICON_WA}</a>` : off('wa', ICON_WA, 'No WhatsApp number saved')}${
+      mu ? `<a class="btn ghost sm icon-only act ms" target="_blank" rel="noopener" href="${esc(mu)}" data-msgr-text="${esc(plain)}" data-tip="Messenger · copies the message, opens the chat" aria-label="Messenger"${nd('Messenger')}>${ICON_MS}</a>` : off('ms', ICON_MS, 'No Messenger saved')}${
+      c.email ? `<button type="button" class="btn ghost sm icon-only act em" ${mailAttr} data-tip="Email · opens the ready renewal email" aria-label="Email">${ICON_MAIL}</button>` : off('em', ICON_MAIL, 'No email saved')}</div>`;
+  }
+  const subActs = r => actIcons(r, r.waText || renewMsg(r), `data-rmail="${esc(r.subId)}"`, r.subId);
+  /** Remember that a reminder went out for this subscription, then redraw the Overview */
+  async function markSent(subId, via){
+    try {
+      const res = await api('adminMarkReminderSent', subId, via);
+      const R = D.reminders;
+      [R.queue, R.soon, R.expired, R.due].forEach(list => (list || []).forEach(r => { if (r.subId === subId) r.sent = res.sent; }));
+      (R.queue || []).sort((a, b) => (a.sent ? 1 : 0) - (b.sent ? 1 : 0) || (a.daysLeft < 0) - (b.daysLeft < 0) || Math.abs(a.daysLeft) - Math.abs(b.daysLeft));
+      renderOverview();
+    } catch (e) { toast(errMsg(e)); }
+  }
+  // Clicking WhatsApp / Messenger on a reminder row marks it as sent (the chat opens in a new tab)
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[data-nudge]'); if (!a) return;
+    setTimeout(() => markSent(a.dataset.nudge, a.dataset.via), 0);
+  });
+  // One floating tooltip for every [data-tip] (not clipped by scrolling tables)
+  (() => {
+    let tip;
+    const hide = () => tip && tip.classList.remove('on');
+    document.addEventListener('mouseover', e => {
+      const el = e.target.closest && e.target.closest('[data-tip]'); if (!el) return hide();
+      if (!tip) { tip = document.createElement('div'); tip.className = 'tipbox'; document.body.appendChild(tip); }
+      tip.textContent = el.dataset.tip;
+      const r = el.getBoundingClientRect(); tip.classList.add('on');
+      const w = tip.offsetWidth, x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
+      const above = r.top > 44;
+      tip.style.left = x + 'px'; tip.style.top = (above ? r.top - tip.offsetHeight - 8 : r.bottom + 8) + 'px';
+    });
+    document.addEventListener('scroll', hide, true);
+  })();
+
   /* ---------------- OVERVIEW + TODAY'S REMINDERS ---------------- */
   function renderOverview(){
-    const payMsg = b => `Hi ${b.name}, a gentle reminder: invoice ${b.invoiceId} has ${money(b.due)} due. ${CFG.paymentInfo[0] || ''} — ${CFG.brand}`;
+    const payLines = (CFG.paymentInfo || []).join('\n');
+    const payMsg = b => `Hi ${b.name}, a gentle reminder: invoice ${b.invoiceId} has ${money(b.due)} due.\n\nPayment options:\n${payLines}\n\nPlease send a screenshot with the reference ID once paid. Thank you! — ${CFG.brand}`;
+    const payMail = b => `Hi ${b.name},\n\nThis is a gentle reminder that invoice ${b.invoiceId} has ${money(b.due)} due.\n\n${payLines}\n\nThank you,\n${CFG.owner || CFG.brand}`;
     const s = D.stats, R = D.reminders, LM = monthName(s.lastMonth);
+    const SD = R.soonDays || 3, Q = R.queue || [];
     const moneyPct = (a, b) => (b > 0 ? Math.round(Math.max(0, a || 0) / b * 100) : 0) + '%';
     const salesChange = !s.lastMonthSales ? (s.monthSales ? 'New' : '0%')
       : ((d => (d > 0 ? '▲ ' : d < 0 ? '▼ ' : '') + Math.abs(d) + '%')(Math.round(((s.monthSales || 0) - s.lastMonthSales) / s.lastMonthSales * 100)));
@@ -597,7 +660,7 @@
         <div class="stat click" onclick="go('customers')"><div class="k">Total customers</div><div class="v">${s.totalCustomers ?? D.customers.length}</div><div class="sub">everyone registered</div></div>
         <div class="stat click" onclick="go('customers')"><div class="k">Active customers</div><div class="v">${s.activeSubs ?? s.customers ?? 0}</div><div class="sub">bought in the last ${CFG.activeDays || 40} days</div></div>
         <div class="stat click" onclick="go('customers')"><div class="k">Last month's users</div><div class="v">${s.lastMonthUsers ?? 0}</div><div class="sub">new in ${esc(LM)} · ${s.lastMonthBuyers ?? 0} bought</div></div>
-        <div class="stat click" onclick="go('subs')"><div class="k">Expiring soon</div><div class="v" style="color:var(--amber)">${s.expiring ?? 0}</div><div class="sub">2 days or less left</div></div>
+        <div class="stat click" onclick="go('subs')"><div class="k">Expiring soon</div><div class="v" style="color:var(--amber)">${(R.soon || []).length}</div><div class="sub">${SD} days or less left</div></div>
         <div class="stat click" onclick="go('requests')"><div class="k">Requests processing</div><div class="v" style="color:var(--cyan)">${s.newRequests ?? 0}</div><div class="sub">from customers and admin</div></div>
         <div class="stat"><div class="k">Sales this month</div><div class="v">${money(s.monthSales)}</div><div class="sub">invoices this month</div></div>
         <div class="stat click" onclick="go('reports')"><div class="k">Profit this month</div><div class="v" style="color:var(--pos)">${money(s.monthProfit || 0)}</div></div>
@@ -622,49 +685,44 @@
       </div>
 
       <div class="card" style="margin-bottom:14px">
-        <div class="row between" style="margin-bottom:10px">
-          <h3 style="margin:0">Today's reminders <span class="muted" style="font-weight:500">· ${esc(D.today)}</span></h3>
+        <div class="row between" style="margin-bottom:6px;gap:10px;flex-wrap:wrap">
+          <h3 style="margin:0">Today's reminders <span class="muted" style="font-weight:500">· ${esc(dShort(D.today))}</span></h3>
           <div class="row">
-            <button class="btn sm" id="sendAll" ${R.pending ? '' : 'disabled'}>Send all pending emails (${R.pending})</button>
+            <span class="muted rq-count">${Q.filter(r => !r.sent).length} to message · ${Q.filter(r => r.sent).length} sent</span>
             <button class="btn ghost sm" id="sendDigest">Email me this list</button>
           </div>
         </div>
-        <p class="muted" style="margin-top:0">Automatic: every day at ~${CFG.dailyHour}:00 a reminder email goes from your Gmail to each customer whose subscription ends in ${CFG.remindDays.join(' / ')} day(s). <b>Email</b> opens the same formal renewal email so you can edit and send it now. <b>WhatsApp</b> sends a short message from your WhatsApp.</p>
-        ${R.due.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Service</th><th>Expiry</th><th>Email</th><th></th></tr></thead><tbody>
-          ${R.due.map(r => `<tr><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
+        <p class="muted rq-sub">Everyone expiring within ${SD} days or expired in the last ${CFG.expiredDays} days. Each button opens a ready renewal message with the customer's name, product, expiry date and payment options. Nothing is sent until you press it.</p>
+        ${Q.length ? `<div class="scroll"><table class="tbl rq-tbl"><thead><tr><th>Customer</th><th>Product</th><th>Expiry</th><th>Status</th><th class="right">Send</th></tr></thead><tbody>
+          ${Q.map(r => `<tr class="${r.sent ? 'rq-done' : ''}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
             <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
-            <td>${esc(r.expiryDate)}<div class="muted">${r.daysLeft === 0 ? 'today' : r.daysLeft + ' day(s) left'}</div></td>
-            <td>${r.sentToday ? '<span class="badge b-Paid">Sent</span>' : r.email ? '<span class="badge b-Partial">Pending</span>' : '<span class="badge b-Unpaid">No email</span>'}</td>
-            <td class="right"><div class="row" style="justify-content:flex-end">
-              ${contactBtns(r, r.waText || renewMsg(r))}
-              ${r.email ? `<button class="btn ghost sm" data-rmail="${esc(r.subId)}">Email</button>` : ''}
-              <button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted">No renewals due today.</p>'}
+            <td><div class="rq-exp">${esc(dShort(r.expiryDate))} ${dlBadge(r.daysLeft)}</div></td>
+            <td>${sentCell(r)}</td>
+            <td class="right"><div class="row rq-act">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted" style="margin-bottom:0">No one to remind today.</p>'}
       </div>
 
-      <div class="grid g2">
+      <div class="ov-rem">
         <div class="card">
-          <h3>Expired, not renewed (last ${CFG.expiredDays} days)</h3>
-          ${R.expired.length ? `<table class="tbl"><tbody>${R.expired.map(r => `<tr>
-            <td><b>${esc(r.name)}</b><div class="muted">${esc(r.service)} · ${esc(r.expiryDate)}</div></td>
-            <td class="right"><div class="row" style="justify-content:flex-end">${contactBtns(r, r.waText || renewMsg(r))}
-            ${r.email ? `<button class="btn ghost sm" data-rmail="${esc(r.subId)}">Email</button>` : ''}
-            <button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">None</p>'}
+          <h3>Expiring within ${SD} days <span class="muted" style="font-weight:500">· ${R.soon.length}</span></h3>
+          ${R.soon.length ? `<div class="rl-list">${R.soon.map(r => `<div class="rl-row">
+            <div class="rl-main"><b>${esc(r.name)}</b><div class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</div><div class="muted rl-date">Expires ${esc(dShort(r.expiryDate))}</div></div>
+            ${dlBadge(r.daysLeft)}<div class="row rq-act rl-acts">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></div>`).join('')}</div>` : '<p class="muted">None in the next ' + SD + ' days.</p>'}
         </div>
         <div class="card">
+          <h3>Expired accounts <span class="muted" style="font-weight:500">· ${R.expired.length}</span></h3>
+          ${R.expired.length ? `<div class="rl-list rl-scroll">${R.expired.map(r => `<div class="rl-row">
+            <div class="rl-main"><b>${esc(r.name)}</b><div class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</div><div class="muted rl-date">Expired ${esc(dShort(r.expiryDate))}</div></div>
+            ${dlBadge(r.daysLeft)}<div class="row rq-act rl-acts">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></div>`).join('')}</div>` : '<p class="muted">None. Every expired plan was renewed.</p>'}
+        </div>
+        <div class="card ov-unpaid">
           <h3>Unpaid invoices · ${money(R.unpaidTotal)}</h3>
-          ${R.unpaid.length ? `<table class="tbl"><tbody>${R.unpaid.map(b => `<tr>
-            <td><b>${esc(b.name)}</b><div class="muted mono">${esc(b.invoiceId)} · due ${money(b.due)}</div></td>
-            <td class="right"><div class="row" style="justify-content:flex-end">
-              ${contactBtns(b, payMsg(b))}
-              <button class="btn ghost sm" data-mail="${esc(b.cid)}" data-subj="${esc(CFG.brand + ': payment reminder for ' + b.invoiceId)}" data-msg="${esc(`Hi ${b.name},\n\nThis is a gentle reminder that invoice ${b.invoiceId} has ${money(b.due)} due.\n\n${CFG.paymentInfo.join('\n')}\n\nThank you,\n${CFG.owner || CFG.brand}`)}">Email</button>
-              <button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" title="View" aria-label="View">${ICON_EYE}</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="muted">All paid.</p>'}
+          ${R.unpaid.length ? `<div class="rl-list rl-scroll">${R.unpaid.map(b => { const c = Object.assign({}, custOf(b.cid), { whatsapp: b.whatsapp, messenger: b.messenger }); return `<div class="rl-row">
+            <div class="rl-main"><b>${esc(b.name)}</b><div class="muted mono">${esc(b.invoiceId)} · due ${money(b.due)}</div></div>
+            <div class="row rq-act rl-acts">${actIcons(c, payMsg(b), `data-mail="${esc(b.cid)}" data-subj="${esc(CFG.brand + ': payment reminder for ' + b.invoiceId)}" data-msg="${esc(payMail(b))}"`)}
+              <button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" data-tip="View invoice" aria-label="View">${ICON_EYE}</button></div></div>`; }).join('')}</div>` : '<p class="muted">All paid.</p>'}
         </div>
       </div>`;
-    $('#sendAll').onclick = e => busy(e.currentTarget, async () => {
-      try { const r = await api('adminSendAllPending'); toast(`${r.sent} email(s) sent${r.errors.length ? ', ' + r.errors.length + ' failed' : ''}`); await load(); }
-      catch (err) { toast(errMsg(err)); }
-    });
     $('#sendDigest').onclick = e => busy(e.currentTarget, async () => {
       try { await api('adminSendDigest'); toast('Digest sent to your email'); } catch (err) { toast(errMsg(err)); }
     });
@@ -680,7 +738,7 @@
     $$(scope + ' [data-renew]').forEach(b => b.onclick = () => startRenew(b.dataset.renew));
     $$(scope + ' [data-mail]').forEach(b => b.onclick = () => emailModal(b.dataset.mail, b.dataset.subj, b.dataset.msg));
     $$(scope + ' [data-rmail]').forEach(b => b.onclick = () => busy(b, async () => {
-      try { const d = await api('adminRenewalDraft', b.dataset.rmail); emailModal(d.cid, d.subject, d.text, d.whatsapp); } catch (e) { toast(errMsg(e)); }
+      try { const id = b.dataset.rmail, d = await api('adminRenewalDraft', id); emailModal(d.cid, d.subject, d.text, d.whatsapp, () => markSent(id, 'Email')); } catch (e) { toast(errMsg(e)); }
     }));
     $$(scope + ' [data-rwa]').forEach(b => b.onclick = () => busy(b, async () => {
       try { const d = await api('adminRenewalDraft', b.dataset.rwa); window.open(waUrl(d.phone, d.whatsapp), '_blank'); } catch (e) { toast(errMsg(e)); }
@@ -689,7 +747,7 @@
   }
 
   /** Compose an email from your Gmail to a customer */
-  function emailModal(cid, subject, message, waText){
+  function emailModal(cid, subject, message, waText, onSent){
     const c = custOf(cid);
     const m = modal(`<h3>Email ${esc(c.name)}</h3>
       <div class="muted" style="margin:-8px 0 12px">To: <b>${esc(c.email)}</b> · sent from your Gmail</div>
@@ -706,7 +764,7 @@
       </form>`);
     $('#mailForm', m).onsubmit = async e => {
       e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-      try { await busy(e.submitter, () => api('adminSendEmail', cid, f.subject, f.message)); m.remove(); toast('Email sent to ' + c.email); }
+      try { await busy(e.submitter, () => api('adminSendEmail', cid, f.subject, f.message)); m.remove(); toast('Email sent to ' + c.email); if (onSent) onSent(); }
       catch (err) { $('#mailMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
     };
   }
