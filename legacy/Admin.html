@@ -837,7 +837,7 @@
         <div class="stat click" onclick="go('customers')"><div class="k">Active customers</div><div class="v">${s.activeSubs ?? s.customers ?? 0}</div><div class="sub">bought in the last ${CFG.activeDays || 40} days</div></div>
         <div class="stat click" onclick="go('customers')"><div class="k">Last month's users</div><div class="v">${s.lastMonthUsers ?? 0}</div><div class="sub">new in ${esc(LM)} · ${s.lastMonthBuyers ?? 0} bought</div></div>
         <div class="stat click" onclick="go('subs')"><div class="k">Expiring soon</div><div class="v" style="color:var(--amber)">${(R.soon || []).length}</div><div class="sub">${SD} days or less left</div></div>
-        <div class="stat click" onclick="go('requests')"><div class="k">Requests processing</div><div class="v" style="color:var(--cyan)">${s.newRequests ?? 0}</div><div class="sub">from customers and admin</div></div>
+        <div class="stat click" onclick="go('requests')"><div class="k">Requests processing</div><div class="v" style="color:var(--cyan)">${s.newRequests ?? 0}</div></div>
         <div class="stat"><div class="k">Sales this month</div><div class="v">${money(s.monthSales)}</div><div class="sub">invoices this month</div></div>
         <div class="stat click" onclick="go('reports')"><div class="k">Profit this month</div><div class="v" style="color:var(--pos)">${money(s.monthProfit || 0)}</div></div>
         <div class="stat click" onclick="go('reports')"><div class="k">Last month's profit</div><div class="v" style="color:var(--pos)">${money(s.lastMonthProfit || 0)}</div><div class="sub">${esc(LM)}</div></div>
@@ -2280,7 +2280,7 @@
     $('#tab-requests').innerHTML = `
       <div class="card">
         <div class="row between" style="margin-bottom:10px">
-          <h3 style="margin:0">Product requests <span class="muted" style="font-weight:500;font-size:13px">· from customers and admin</span></h3>
+          <h3 style="margin:0">Product requests</h3>
           <button class="btn" id="newReq">+ New request</button>
         </div>
         <div class="filters" style="margin-bottom:12px">
