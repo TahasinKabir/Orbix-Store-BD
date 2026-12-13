@@ -819,9 +819,7 @@
     const m = modal(`<h3>New product request</h3>
       <div class="muted" style="margin:-8px 0 12px">Make a ticket for a customer (phone call, WhatsApp, walk-in).</div>
       <form id="rqForm" novalidate>
-        <div class="field"><label>Customer (CID) *</label><input name="cid" data-cid list="rqCids" required value="${esc(cid || '')}" placeholder="CID-2601J" autocomplete="off">
-          <datalist id="rqCids">${D.customers.map(c => `<option value="${esc(c.cid)}">${esc(c.name)}</option>`).join('')}</datalist>
-          <div class="muted" id="rqWho" style="font-size:12px;margin-top:4px"></div></div>
+        <div class="field"><label>Customer (CID, Email, or Phone) *</label><div id="rqCust"></div></div>
         <div class="grid g2">
           <div class="field"><label>Product *</label><select name="productId" id="rqProd" required>
             ${prods.map(p => `<option value="${esc(p.productId)}">${esc(p.name)}</option>`).join('')}
@@ -894,8 +892,7 @@
           <b style="color:${q.net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(q.net)}</b></div>
         <div class="sumrow total"><span>Customer pays</span><span>${money(q.pays)}</span></div>`;
     };
-    const who = () => { const c = findCust(cidVal($('[name=cid]', m))); $('#rqWho', m).innerHTML = c ? '<span style="color:var(--pos)">✓</span> ' + esc(c.name) : ''; };
-    $('[name=cid]', m).oninput = who; who();
+    const rqPick = custPicker($('#rqCust', m), { name: 'cid', cid: cid || '' });
     $('#rqProd', m).onchange = fillPlans; $('#rqPlan', m).onchange = autoFill;
     $('#rqSell', m).oninput = sum; $('#rqCost', m).oninput = sum;
     $$('#rqDur [data-d]', m).forEach(b => b.onclick = () => { months = +b.dataset.d; $$('#rqDur [data-d]', m).forEach(x => x.classList.toggle('on', x === b)); autoFill(); });
@@ -904,7 +901,7 @@
     $('#rqForm', m).onsubmit = async e => {
       e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
       const q = quote();
-      if (!cidKey(f.cid)) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter the customer CID.</div>';
+      if (!f.cid) { rqPick.focus(); return $('#rqMsg', m).innerHTML = `<div class="msg err">${rqPick.typed() ? 'No customer picked. Choose one from the list.' : 'Search and pick the customer by CID, email or phone.'}</div>`; }
       if (q.sell <= 0) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter a selling price.</div>';
       f.months = months; f.method = method; f.price = q.sell; f.cost = $('#rqCost', m).value === '' ? '' : q.cost;
       if (f.productId === '__other') f.plan = f.customPlan;
@@ -1303,9 +1300,8 @@
       <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)" id="invGrid">
         <div class="card">
           <h3>New order ${INV.renewOf.length ? '<span class="badge b-Renewed">Renewal</span>' : ''}${INV.requestId ? ' <span class="badge b-New">From ' + esc(INV.requestId) + '</span>' : ''}</h3>
-          <div class="field"><label>Customer (CID) *</label>
-            <input id="iCid" data-cid list="cidList" placeholder="CID-2601J" value="${esc(INV.cid)}" autocomplete="off">
-            <datalist id="cidList">${D.customers.map(c => `<option value="${esc(c.cid)}">${esc(c.name)}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''}</option>`).join('')}</datalist>
+          <div class="field"><label>Customer (CID, Email, or Phone) *</label>
+            <div id="iCidPick"></div>
             <div id="iCust" class="muted" style="margin-top:6px"></div></div>
           <div id="items"></div>
           <div class="row"><button class="btn ghost sm" id="addItem">+ Add item</button><span id="bulkWrap"></span></div>
@@ -1334,7 +1330,7 @@
       </div>`;
     if (innerWidth < 760) $('#invGrid').style.gridTemplateColumns = '1fr';
     renderItems(); recalc(); showCust();
-    $('#iCid').oninput = e => { INV.cid = e.target.value; showCust(); };
+    custPicker($('#iCidPick'), { cid: INV.cid, onChange: cid => { INV.cid = cid; showCust(); } });
     $('#addItem').onclick = () => { INV.items.push(blankItem()); renderItems(); recalc(); };
     $$('#iPm [data-pm]').forEach(b => b.onclick = () => { INV.method = b.dataset.pm; $$('#iPm [data-pm]').forEach(x => x.classList.toggle('on', x === b)); $('#iWarn').innerHTML = invWarn(INV.method); recalc(); });
     $('#iDisc').oninput = e => { INV.discountPct = e.target.value; recalc(); };
@@ -1360,13 +1356,110 @@
     return `<div class="warn"><div><b>Extra charge:</b> ${esc(m.label)} adds a ${esc(chargeText(m.fee, m.flat))} charge on the bill. ${esc(m.costPct)}% is the cash-out cost you pay and ${esc(share)}% goes to your profit. Pay with Bank to avoid extra charges.</div></div>`;
   }
 
+  /* ---------------- CUSTOMER PICKER ----------------
+     One search box for CID, email or phone (017…, 88017…, +88017…). Custom flat dropdown with Name, CID,
+     Phone and Email on every row; once picked, a pill shows the customer with × to clear.
+     custPicker(wrap, { cid, onChange(cid) }) fills `wrap`; the picked CID is in wrap.dataset.cid and in an
+     optional hidden input (opts.name) so FormData keeps working. */
+  const phoneLocal = p => { let d = String(p || '').replace(/\D/g, ''); if (d.indexOf('00') === 0) d = d.slice(2); if (d.indexOf('880') === 0) d = d.slice(2); else if (/^1[3-9]/.test(d)) d = '0' + d; return d; };
+  const phoneShow = p => { const d = phoneLocal(p); return d ? (/^01\d{9}$/.test(d) ? '+88' + d : '+' + String(p).replace(/\D/g, '')) : ''; };
+  const custEmails = c => [c.email].concat(String(c.emails || '').split(/[\s,;]+/)).map(x => String(x || '').trim().toLowerCase()).filter(Boolean);
+  /** Score a customer against the query (0 = no match; higher = better). */
+  function custScore(c, q){
+    const s = q.trim(); if (!s) return 1;
+    const low = s.toLowerCase(), k = cidKey(s), ck = cidKey(c.cid), d = s.replace(/\D/g, ''), ph = phoneLocal(c.whatsapp);
+    let best = 0;
+    if (k && ck) { if (ck === k) best = 100; else if (ck.startsWith(k)) best = Math.max(best, 80); else if (/^cid/i.test(s) || /[a-z]/i.test(k) ? ck.includes(k) : false) best = Math.max(best, 60); }
+    if (low.includes('@') || /[a-z]/i.test(s)) {
+      const em = custEmails(c);
+      if (em.includes(low)) best = Math.max(best, 100); else if (em.some(e => e.startsWith(low))) best = Math.max(best, 70); else if (low.length >= 2 && em.some(e => e.includes(low))) best = Math.max(best, 50);
+      if (!low.includes('@') && low.length >= 2 && String(c.name || '').toLowerCase().includes(low)) best = Math.max(best, String(c.name).toLowerCase().startsWith(low) ? 45 : 35);
+    }
+    if (d.length >= 3 && ph && !/[a-z@]/i.test(s)) {
+      const qd = phoneLocal(d);
+      if (ph === qd) best = Math.max(best, 100); else if (ph.startsWith(qd)) best = Math.max(best, 75); else if (ph.includes(d) || ph.includes(qd)) best = Math.max(best, 55);
+    }
+    return best;
+  }
+  function custSearch(q, limit){
+    return D.customers.map(c => ({ c, s: custScore(c, q) })).filter(x => x.s > 0)
+      .sort((a, b) => b.s - a.s).slice(0, limit || 8).map(x => x.c);
+  }
+  /** Exact hit on a full CID, phone number or email: picked without opening the list. */
+  function custExact(q){ const hits = D.customers.filter(c => custScore(c, q) === 100); return hits.length === 1 ? hits[0] : null; }
+  const hl = (text, q) => {
+    const t = String(text || ''), s = String(q || '').trim(); if (!s || s.length < 2) return esc(t);
+    const i = t.toLowerCase().indexOf(s.toLowerCase()); return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + s.length)) + '</mark>' + esc(t.slice(i + s.length));
+  };
+  const CP_ICO = {
+    phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 0 1-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 0 0-1.091-.852H4.5A2.25 2.25 0 0 0 2.25 4.5v2.25Z"/></svg>',
+    mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>'
+  };
+  const cpAv = c => `<img class="cp-av" src="${custAvatar(c.avatar || custAvatarFor(c.gender, c.cid))}" alt="">`;
+  function custPicker(wrap, opts){
+    opts = opts || {};
+    wrap.classList.add('cpick');
+    wrap.innerHTML = `${opts.name ? `<input type="hidden" name="${esc(opts.name)}">` : ''}
+      <div class="cp-box"><span class="cp-ico">${CP_ICO.search}</span>
+        <input class="cp-in" type="text" placeholder="Search by CID, Email, or Phone number…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false"></div>
+      <div class="cp-list hidden" role="listbox"></div>
+      <div class="cp-pill hidden"></div>`;
+    const inp = $('.cp-in', wrap), list = $('.cp-list', wrap), pill = $('.cp-pill', wrap), box = $('.cp-box', wrap), hid = opts.name ? $('input[type=hidden]', wrap) : null;
+    let rows = [], act = 0;
+    const set = (c, focus) => {
+      const cid = c ? c.cid : '';
+      wrap.dataset.cid = cid; if (hid) hid.value = cid;
+      box.classList.toggle('hidden', !!c); pill.classList.toggle('hidden', !c); close();
+      if (c) {
+        const ph = phoneShow(c.whatsapp);
+        pill.innerHTML = `${cpAv(c)}<div class="cp-pmain"><div class="cp-pname"><span class="cp-ok">${CP_ICO.check}</span><b>${esc(c.name || '—')}</b><span class="cp-cid">${esc(c.cid)}</span>${c.type === 'Company' ? '<span class="cp-tag">Company</span>' : ''}</div>
+          <div class="cp-meta"><span>${CP_ICO.mail}${c.email ? esc(c.email) : '<i>No email</i>'}</span><span>${CP_ICO.phone}${ph ? esc(ph) : '<i>No phone</i>'}</span></div></div>
+          <button type="button" class="cp-x" title="Clear customer" aria-label="Clear customer">${CP_ICO.x}</button>`;
+        $('.cp-x', pill).onclick = () => { inp.value = ''; set(null, true); };
+      } else { pill.innerHTML = ''; if (focus) setTimeout(() => { inp.focus(); open(); }); }
+      if (opts.onChange) opts.onChange(cid, c || null);
+    };
+    const draw = () => {
+      const q = inp.value;
+      rows = custSearch(q, 8);
+      act = Math.min(act, Math.max(0, rows.length - 1));
+      list.innerHTML = rows.length ? (q.trim() ? '' : '<div class="cp-head">Recent customers</div>') + rows.map((c, i) => {
+        const ph = phoneShow(c.whatsapp);
+        return `<div class="cp-row${i === act ? ' on' : ''}" role="option" data-i="${i}">${cpAv(c)}
+          <div class="cp-rmain"><div class="cp-rtop"><b>${hl(c.name || '—', q)}</b><span class="cp-cid">${hl(c.cid, q.trim().toUpperCase().replace(/^CID-?/, ''))}</span></div>
+            <div class="cp-meta"><span>${CP_ICO.phone}${ph ? hl(ph, q.replace(/\D/g, '').length >= 3 ? phoneLocal(q) : '') : '<i>No phone</i>'}</span><span>${CP_ICO.mail}${c.email ? hl(c.email, q) : '<i>No email</i>'}</span></div></div></div>`;
+      }).join('') : `<div class="cp-empty">No customer matches “${esc(q.trim())}”. Try the CID, the email, or the phone number (017…, 88017…, +88017…).</div>`;
+      $$('.cp-row', list).forEach(r => { r.onmousedown = e => { e.preventDefault(); set(rows[+r.dataset.i]); }; r.onmousemove = () => { if (act !== +r.dataset.i) { act = +r.dataset.i; mark(); } }; });
+    };
+    const mark = () => $$('.cp-row', list).forEach((r, i) => r.classList.toggle('on', i === act));
+    const open = () => { draw(); list.classList.remove('hidden'); inp.setAttribute('aria-expanded', 'true'); };
+    const close = () => { list.classList.add('hidden'); inp.setAttribute('aria-expanded', 'false'); };
+    inp.onfocus = open;
+    inp.oninput = () => { act = 0; open(); };
+    // A pasted full CID, phone number or email picks the customer straight away; so does leaving the box on one.
+    const exactPick = () => { const ex = inp.value.trim() && custExact(inp.value); if (ex) set(ex); return !!ex; };
+    inp.onpaste = () => setTimeout(exactPick);
+    inp.onblur = () => setTimeout(() => { if (document.activeElement !== inp && !exactPick()) close(); }, 120);
+    inp.onkeydown = e => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (list.classList.contains('hidden')) return open(); act = (act + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % Math.max(1, rows.length); mark(); const r = $$('.cp-row', list)[act]; if (r) r.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (rows[act]) set(rows[act]); }
+      else if (e.key === 'Escape') { if (!list.classList.contains('hidden')) { e.stopPropagation(); close(); } }
+    };
+    const start = opts.cid ? findCust(opts.cid) : null;
+    if (start) set(start); else { wrap.dataset.cid = ''; if (opts.cid) inp.value = opts.cid; }
+    return { get cid(){ return wrap.dataset.cid || ''; }, typed: () => inp.value.trim(), focus: () => inp.focus(), set };
+  }
+
   function findCust(id){
     const k = cidKey(id);
     return k && (D.customers.find(x => cidKey(x.cid) === k) || D.customers.find(x => cidKey(x.cid).slice(0, -1) === k));
   }
   function showCust(){
-    const id = cidKey(INV.cid) ? INV.cid.trim().toUpperCase() : '', c = findCust(id);
-    $('#iCust').innerHTML = c ? `<span style="color:var(--pos)">✓</span> <b>${esc(c.name)}</b>${c.type === 'Company' ? ' · Company' : ''}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''} · ${esc(c.email)}${c.due > 0 ? ` · <span style="color:var(--neg)">previous due ${money(c.due)}</span>` : ''}` : (id ? '⚠️ Customer not found' : '');
+    const c = INV.cid ? findCust(INV.cid) : null;
+    $('#iCust').innerHTML = c && c.due > 0 ? `<span style="color:var(--neg)">Previous due ${money(c.due)}</span>` : '';
     const emails = c && c.type === 'Company' ? String(c.emails || '').split(',').map(x => x.trim()).filter(Boolean) : [];
     $('#bulkWrap').innerHTML = emails.length > 1 ? `<button class="btn sm" id="bulkBtn">Bulk: one item per company email (${emails.length})</button>` : '';
     if ($('#bulkBtn')) $('#bulkBtn').onclick = () => {
@@ -1488,6 +1581,7 @@
   async function saveInvoice(btn){
     $('#iMsg').innerHTML = '';
     try {
+      if (!INV.cid) throw new Error('Search and pick the customer by CID, email or phone.');
       if (INV.payStatus === 'partial' && !(Number(INV.paid) > 0)) throw new Error('Enter the partial amount received.');
       if (Number(INV.discountPct) < 0 || Number(INV.discountPct) > 100) throw new Error('Discount must be between 0% and 100%.');
       INV.items.forEach((it, i) => { if (!String(it.service).trim()) throw new Error('Item ' + (i + 1) + ': write the plan / product name.'); });
