@@ -576,7 +576,11 @@
   .fu-top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:22px 24px 18px}
   .fu-top h3{display:flex;align-items:center;gap:8px}
   .fu-top .cnt-badge{margin-left:2px}
-  .fu-live{width:9px;height:9px;border-radius:50%;background:var(--pos);box-shadow:0 0 0 4px var(--ok-bg)}
+  .fu-live{position:relative;width:9px;height:9px;border-radius:50%;background:#30D158}
+  .fu-live::before,.fu-live::after{content:"";position:absolute;inset:0;border-radius:50%;background:#30D158;animation:fuWave 2s cubic-bezier(0,0,.2,1) infinite}
+  .fu-live::after{animation-delay:1s}
+  @keyframes fuWave{0%{transform:scale(1);opacity:.6}100%{transform:scale(3.2);opacity:0}}
+  @media(prefers-reduced-motion:reduce){.fu-live::before,.fu-live::after{animation:none;opacity:0}}
   .fu-sub{font-size:13px;margin-top:6px}
   .fu-tools{gap:10px;flex-wrap:wrap}
   .fu-seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--line);gap:2px}
@@ -680,6 +684,13 @@
   .fu-menu .dn{display:flex} .fu-menu .dn .ct-ico{transform:rotate(180deg)}
   .fc-grid .fu-edit{grid-column:1 / -1;border:1px solid var(--line);border-radius:16px}
   @media(max-width:760px){ .fc-grid{grid-template-columns:1fr;padding:4px 16px 16px} }
+  /* v3.22 Reminder card */
+  .rm-sent{display:flex;align-items:center;gap:8px}
+  .rm-sent .dt{color:var(--muted);flex:none;display:block}
+  .rm-sent b{font-size:13px;font-weight:600;white-space:nowrap} .rm-sent .muted{font-size:12px}
+  .rm-not{font-size:13px}
+  .rm-tbl .rm-up{color:#30D158} .rm-tbl .rm-up.on{background:rgba(48,209,88,.16);border-color:rgba(48,209,88,.5)}
+  .rm-tbl .rm-dn{color:var(--neg,#FF453A)} .rm-tbl .rm-dn .dn{display:flex} .rm-tbl .rm-dn .ct-ico{transform:rotate(180deg)}
 </style>
 
 

@@ -59,6 +59,8 @@ const CONFIG = {
   FOLLOW_KEEP_DAYS: 14,                 // Follow-up (Renew later) keeps a sub only up to 14 days after expiry; gone from day 15
   SENT_KEEP_DAYS: 15,                   // Reminders Sent / Follow-up drop a sub that is still not renewed 15 days after expiry,
                                         // and a reminder with no reply 15 days after it was sent
+  REMIND_BEFORE_DAYS: 2,                // Overview "Reminder" card: expiring within 2 days ...
+  REMIND_AFTER_DAYS: 1,                 // ... or expired 1 day ago; from day 2 after expiry only in Expired
   FOLLOWUP_DAYS: 2,                     // Today's reminders keeps expired subs through day 2 after expiry (follow-up), then only in Expired
   DAILY_HOUR: 9,                        // daily job runs ~9 AM (sheet time zone)
 
@@ -121,7 +123,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.21';
+const SERVER_VERSION = '3.22';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -1303,7 +1305,7 @@ function dailyJob() {
 function buildReminders_(today) {
   const customers = {};
   readRows_(SHEETS.CUSTOMERS).forEach(function (c) { customers[c.cid] = c; });
-  const due = [], expired = [], soon = [], queue = [], sentList = [], waitList = [], followList = [], pastList = [];
+  const due = [], expired = [], soon = [], queue = [], sentList = [], waitList = [], followList = [], pastList = [], remindList = [];
   readRows_(SHEETS.SUBS).forEach(function (s) {
     if (s.status !== 'Active' || !s.expiryDate) return;
     const v = subView_(s, today);
@@ -1334,6 +1336,8 @@ function buildReminders_(today) {
     v.dropIn = daysBetween_(today, keepUntil);                                                   // days until auto-removed
     const kept = v.inCycle && v.dropIn >= 0;
     v.checkBack = false;
+    // Reminder card: expiring within 2 days or expired 1 day ago, sent or not; not declined / renew later / will let us know
+    if (!off && v.reply !== 'Later' && v.daysLeft <= CONFIG.REMIND_BEFORE_DAYS && v.daysLeft >= -CONFIG.REMIND_AFTER_DAYS) remindList.push(v);
     const needsAction = !off && v.reply !== 'Later' && (inSoon || followUp) && !v.sent;
     if (needsAction) queue.push(v);
     else if (!off && kept && v.reply === 'Later') followList.push(v);
@@ -1353,6 +1357,8 @@ function buildReminders_(today) {
   });
   return {
     due: due, expired: expired, soon: soon, queue: queue, unpaid: unpaid,
+    remind: remindList.sort(function (a, b) { return (a.sent ? 1 : 0) - (b.sent ? 1 : 0) || a.daysLeft - b.daysLeft; }),
+    remindBefore: CONFIG.REMIND_BEFORE_DAYS, remindAfter: CONFIG.REMIND_AFTER_DAYS,
     sent: sentList.sort(function (a, b) { return String(b.last.at).localeCompare(String(a.last.at)); }),
     follow: followList.sort(function (a, b) { return String(a.replyDate || '9999').localeCompare(String(b.replyDate || '9999')) || a.daysLeft - b.daysLeft; }),
     keepDays: CONFIG.SENT_KEEP_DAYS, followKeepDays: CONFIG.FOLLOW_KEEP_DAYS,
@@ -1540,7 +1546,7 @@ function reminderState_(s, v, today) {
     else sent = d >= addDaysStr_(s.expiryDate, -CONFIG.SOON_DAYS) ? last : null;
   }
   return { sent: sent, last: last, followUp: !!(v.daysLeft < 0 && last && !sent), declined: String(s.declinedAt || ''),
-    inCycle: !!(last && d >= addDaysStr_(s.expiryDate, -CONFIG.SOON_DAYS)),
+    inCycle: !!((last && d >= addDaysStr_(s.expiryDate, -CONFIG.SOON_DAYS)) || (s.replyAt && String(s.replyAt).slice(0, 10) >= addDaysStr_(s.expiryDate, -CONFIG.SOON_DAYS))),
     reply: String(s.replyStatus || ''), replyNote: String(s.replyNote || ''), replyDate: String(s.replyDate || ''), replyAt: String(s.replyAt || '') };
 }
 
