@@ -845,18 +845,6 @@
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:14px">
-        <div class="row between" style="margin-bottom:6px;gap:10px;flex-wrap:wrap">
-          <h3 style="margin:0">Today's reminders <span class="muted" style="font-weight:500">· ${esc(dShort(D.today))}</span></h3>
-          <div class="row">
-            <span class="muted rq-count">${Q.length} to notify · ${RS.length} sent</span>
-            <button class="btn ghost sm" id="sendDigest">Email me this list</button>
-          </div>
-        </div>
-        <p class="muted rq-sub">Everyone expiring within ${SD} days or expired within the last ${R.followUpDays || 2} days. Each button opens a ready renewal message with the customer's name, product, expiry date and payment options. Nothing is sent until you press it.</p>
-        ${Q.length ? rqTable(Q) : `<p class="muted" style="margin-bottom:0">${RS.length ? 'Everyone is notified. Track their replies in Reminders Sent below.' : 'No one to remind today.'}</p>`}
-      </div>
-
       <div class="card" style="margin-bottom:14px" id="remSent">
         <div class="row between" style="margin-bottom:6px;gap:10px;flex-wrap:wrap">
           <h3 style="margin:0">Reminders Sent <span class="cnt-badge">${RS.length}</span></h3>
@@ -904,7 +892,7 @@
               <button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" data-tip="View invoice" aria-label="View">${ICON_EYE}</button></div></div>`; }).join('')}</div>` : '<p class="muted">All paid.</p>'}
         </div>
       </div>`;
-    $('#sendDigest').onclick = e => busy(e.currentTarget, async () => {
+    const sdg = $('#sendDigest'); if (sdg) sdg.onclick = e => busy(e.currentTarget, async () => {
       try { await api('adminSendDigest'); toast('Digest sent to your email'); } catch (err) { toast(errMsg(err)); }
     });
     bindCommon('#tab-overview');
