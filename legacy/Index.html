@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#ffffff" id="themeColor">
   <meta property="og:site_name" content="Orbix">
   <meta property="og:title" content="Orbix · Official AI & OTT Subscriptions">
-  <meta property="og:description" content="Genuine ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more in Bangladesh. BDT prices, EBL & bKash payments.">
+  <meta property="og:description" content="Genuine ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more in Bangladesh. BDT prices, Bank & bKash payments.">
   <meta name="application-name" content="Orbix">
   <meta name="apple-mobile-web-app-title" content="Orbix">
   <script>
@@ -230,6 +230,16 @@
     .sfoot .fpay{display:inline-flex;align-items:center;gap:8px;color:var(--text2)}
     .sfoot .fpay{gap:10px} .sfoot .pmark{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none}
     .sfoot .pmark svg{width:18px;height:18px;display:block}
+    .sfoot .pmb-plain{color:var(--text2);font-weight:500;gap:10px}
+    /* Payment picker in the order form: flat cards, 1px border, solid fill, no gradients */
+    .pmpick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 10px}
+    .pmopt{display:flex;align-items:center;gap:10px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--text);
+      font:inherit;text-align:left;cursor:pointer;background-image:none;transition:border-color .15s ease,background-color .15s ease}
+    .pmopt:hover{background:var(--hover)}
+    .pmopt.on{border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text)}
+    .pmopt:focus-visible{outline:2px solid color-mix(in srgb,var(--text) 35%,transparent);outline-offset:2px}
+    .pmopt-t{display:flex;flex-direction:column;line-height:1.25}
+    .pmopt-t b{font-size:15px;font-weight:600} .pmopt-t small{font-size:12px;color:var(--muted)}
     .sfoot .fnote{font-size:12px;color:var(--muted)}
     .sfoot .fbot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:20px;font-size:13px}
     @media(max-width:900px){.sfoot .fgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 20px}.sfoot .fbrand{grid-column:1/-1}}

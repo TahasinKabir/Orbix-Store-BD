@@ -33,7 +33,7 @@ const CONFIG = {
     title: 'Founder, Orbix',
     photo: '/assets/founder.jpg',   // served by app.js from legacy/store/
     bio: 'Hi, I\'m Tahasin. I started Orbix to make premium AI tools and streaming services easy to buy in Bangladesh: ' +
-         'genuine subscriptions, fair BDT prices, and payment by EBL bank transfer or bKash. I handle every order myself, ' +
+         'genuine subscriptions, fair BDT prices, and payment by bank transfer or bKash. I handle every order myself, ' +
          'so you always talk to a real person on WhatsApp or Messenger, from your first question to each renewal.',
     location: 'Dhaka, Bangladesh',
   },
@@ -65,7 +65,7 @@ const CONFIG = {
   // logo = optional image URL or data URI of the official logo (leave '' to show a colour badge).
   // Only two payment methods. Everything here can also be changed in Admin → Settings → Payments.
   PAYMENT_METHODS: [
-    { name: 'Bank', label: 'Bank (Eastern Bank PLC)', short: 'EBL', type: 'Bank', fee: 0, flat: 0, costPct: 0, costFlat: 0,
+    { name: 'Bank', label: 'Bank', short: 'Bank', type: 'Bank', fee: 0, flat: 0, costPct: 0, costFlat: 0,
       color: '#00539b', logo: '', banglaQr: true,
       bankName: 'Eastern Bank PLC', accountName: 'Tahasin Kabir Rubai', accountNumber: '1341240001107', routing: '095260671',
       branch: 'Begum Rokeya Sarani, Dhaka North City Corporation', branchShort: 'Begum Rokeya Sarani', swift: 'EBLDBDDH',
@@ -76,7 +76,7 @@ const CONFIG = {
   ],
   PAYMENT_NOTE: 'After paying, send your TrxID with your CID on WhatsApp.',
   // Shown whenever a method with an extra charge (bKash) is selected. {fee} is replaced with the %.
-  FEE_WARNING: '{method} adds a {charge} {note}. Pay with EBL (Eastern Bank) to avoid extra charges.',
+  FEE_WARNING: '{method} adds a {charge} {note}. Pay with Bank to avoid extra charges.',
   USD_RATE: 122,                        // BDT per 1 USD — used to turn your $ cost into ৳ (edit in Settings)
   SHOW_AMOUNTS_TO_CUSTOMER: false,
   // Starting text for Policy & Rules. Edit it any time in Admin → Settings (no code needed).
@@ -116,7 +116,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.7';
+const SERVER_VERSION = '3.8';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -257,11 +257,11 @@ function doPost(e) {
 /** Fresh public settings (used after the Main admin saves Settings). */
 /**
  * Price split for a request. bKash: the customer pays 1.85% on top of the selling price;
- * 0.85% is your real cash-out cost (added to cost) and 1% is extra profit. EBL: no charge.
+ * 0.85% is your real cash-out cost (added to cost) and 1% is extra profit. Bank: no charge.
  */
 function requestQuote_(price, cost, methodName) {
   price = round2_(num_(price)); cost = round2_(num_(cost));
-  const m = cfg_().PAYMENT_METHODS.filter(function (x) { return x.name === methodName; })[0] || {};
+  const m = methodByName_(methodName) || {};
   const fee = round2_(price * num_(m.fee) / 100 + num_(m.flat));
   const feeCost = round2_(price * num_(m.costPct) / 100 + num_(m.costFlat));
   return { price: price, cost: cost, fee: fee, feeCost: feeCost, total: round2_(price + fee),
@@ -1248,8 +1248,8 @@ function adminCreateRequest(token, r) {
     if (r.cost !== undefined && r.cost !== '') plan.cost = round2_(num_(r.cost)); // buying / costing price, edited in the request box
   }
   if (plan.cost < 0) throw new Error('Costing price cannot be negative.');
-  if (r.method && !cfg_().PAYMENT_METHODS.some(function (m) { return m.name === r.method; })) throw new Error('Choose Eastern Bank (EBL) or bKash.');
-  const res = createRequest_(c, p, plan, clean_(r.method), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin });
+  if (r.method && !methodByName_(r.method)) throw new Error('Choose Bank or bKash.');
+  const res = createRequest_(c, p, plan, normalizePaymentMethod_(clean_(r.method)), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin });
   return res;
 }
 
@@ -1335,8 +1335,9 @@ function renewalDraft_(sub, c) {
     '1. bKash (includes an additional ' + num_(bk.fee) + '% cashout charge)',
     '   Number: ' + (bk.number || ''),
     '   Amount: ' + bdt(bkTotal) + ' (' + bdt(price) + ' base + ' + num_(bk.fee) + '% cashout charge)',
-    '2. Bank Transfer / Bangla QR (' + (bank.bankName || bank.label || '') + ')',
+    '2. Bank (Bank Transfer / Bangla QR, no extra charge)',
     '   Amount: ' + bdt(price),
+    '   Bank Name: ' + (bank.bankName || ''),
     '   Account Name: ' + (bank.accountName || ''),
     '   Account Number: ' + (bank.accountNumber || ''),
     '   Routing Number: ' + (bank.routing || ''),
@@ -1520,10 +1521,10 @@ const CLAUDE_RULES_ = [
 function invItemsMatch_(inv, re) {
   return (inv.items || []).some(function (it) { return re.test([it.service, it.plan].filter(String).join(' ')); });
 }
-/** The invoice's one payment method: bKash for mobile methods, otherwise Eastern Bank (EBL). */
+/** The invoice's one payment method: bKash for mobile methods, otherwise Bank. */
 function invPayMethod_(inv) {
   const ms = cfg_().PAYMENT_METHODS;
-  const m = ms.filter(function (x) { return x.name === inv.method; })[0];
+  const m = methodByName_(inv.method);
   const mobile = m ? m.type === 'Mobile' : /bkash|nagad|rocket/i.test(String(inv.method || ''));
   return ms.filter(function (x) { return mobile ? x.type === 'Mobile' : x.type === 'Bank'; })[0] || {};
 }
@@ -1537,16 +1538,16 @@ function emailInvoice_(invoiceId) {
     return [it.service + (it.plan ? ' — ' + it.plan : ''),
       it.startDate + (it.expiryDate ? ' → ' + it.expiryDate : ''), money_(it.price)];
   }));
+  const inline = {};
   const totals = [['Subtotal', money_(inv.subtotal)]];
   if (inv.discount) totals.push(['Discount', '− ' + money_(inv.discount)]);
-  totals.push(['Payment method', bk ? 'bKash' : 'Eastern Bank PLC (EBL)']);
+  totals.push(['Payment method', { html: pmEmailBadge_(bk ? 'bKash' : 'Bank', inline) }]);
   if (inv.fee) totals.push(['Charge (' + chargeText_(inv.feePct, inv.feeFlat) + ')', money_(inv.fee)]);
   totals.push(['Total', money_(inv.total)], ['Paid', money_(inv.paid)], ['Due', money_(inv.due)]);
   const addr = [c.address, c.city, c.postalCode].filter(String).join(', ');
   const billTo = [['CID', c.cid], ['Name', c.name]];
   if (c.email) billTo.push(['Email', c.email]);
   if (addr && invItemsMatch_(inv, /claude|chat\s*gpt|\bgpt\b/i)) billTo.push(['Billing address', addr]);
-  const inline = {};
   let pay = '<p style="color:#047857"><b>Paid in full — thank you!</b></p>';
   if (inv.due > 0) {
     const det = bk ? [['bKash number', pm.number || ''], ['Account type', 'Personal — Send Money']]
@@ -1555,7 +1556,7 @@ function emailInvoice_(invoiceId) {
     const q = qrBase64_(bk ? 'QrBkash' : 'Qr');
     if (q) inline.payqr = Utilities.newBlob(Utilities.base64Decode(q), qrMime_(q), 'payment-qr');
     pay = '<div style="margin-top:18px;border:1px solid #e5e7eb;border-top:4px solid ' + (bk ? '#e2136e' : '#00539b') + ';border-radius:12px;padding:14px">' +
-      '<div style="font-size:12px;color:#6b7280;text-transform:uppercase;font-weight:700">How to pay — ' + (bk ? 'bKash' : 'Eastern Bank PLC (EBL)') + '</div>' +
+      '<div style="font-size:12px;color:#6b7280;text-transform:uppercase;font-weight:700">How to pay — ' + (bk ? 'bKash' : 'Bank') + '</div>' +
       '<div style="font-size:22px;font-weight:800;margin:2px 0 10px">Final payable amount: ' + money_(inv.due) + '</div>' +
       (q ? '<img src="cid:payqr" width="200" style="display:block;border-radius:8px;border:1px solid #e5e7eb;margin-bottom:10px" alt="Bangla QR">' : '') +
       table_(det) +
@@ -1616,7 +1617,7 @@ function cfg_() {
 }
 
 /**
- * Only two payment methods are offered: Eastern Bank PLC (EBL, no charge) and bKash (1.85%: 0.85% cost + 1% profit).
+ * Only two payment methods are offered: Bank (Eastern Bank PLC account, no charge) and bKash (1.85%: 0.85% cost + 1% profit).
  * Older saved settings may still list Dutch-Bangla, BRAC, Nagad, Rocket or a second bKash — those are dropped here.
  */
 function onlyTwoMethods_(list) {
@@ -1625,11 +1626,36 @@ function onlyTwoMethods_(list) {
   const bank = list.filter(function (m) { return m && m.type === 'Bank' && /\d{6,}/.test(String(m.accountNumber || '')) && /eastern|\bebl\b/i.test(String(m.bankName || m.label)); })[0];
   const bk = list.filter(function (m) { return m && /^bkash$/i.test(String(m.name)); })[0];
   return [
-    Object.assign({}, defBank, bank || {}, { name: 'Bank', label: 'Eastern Bank PLC (EBL)', short: 'EBL', type: 'Bank', fee: 0, flat: 0, costPct: 0, costFlat: 0 }),
+    Object.assign({}, defBank, bank || {}, { name: 'Bank', label: 'Bank', short: 'Bank', type: 'Bank', fee: 0, flat: 0, costPct: 0, costFlat: 0 }),
     // bKash is always 1.85% on the bill: 0.85% real cash-out cost + 1% to your profit (older saved 0.85% / other values are ignored)
     Object.assign({}, defBk, bk ? { number: bk.number || defBk.number, account: bk.account || defBk.account } : {},
       { name: 'bKash', label: 'bKash', type: 'Mobile', fee: 1.85, costPct: 0.85, flat: 0, costFlat: 0, note: 'cash-out charge' }),
   ];
+}
+
+/**
+ * One name per payment method. Older rows may say EBL, "Eastern Bank (EBL)", "Eastern Bank PLC", "Bank (Eastern Bank PLC)"…:
+ * they all mean the bank method, shown as "Bank" with the bank icon (account details = the EBL account). Stored rows are not rewritten.
+ */
+function normalizePaymentMethod_(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  if (/bkash/i.test(s)) return 'bKash';
+  if (/^bank$|\bebl\b|eastern\s*bank|bank\s*transfer|bangla\s*qr|^bank\s*\(/i.test(s)) return 'Bank';
+  return s;
+}
+function methodByName_(v) {
+  const n = normalizePaymentMethod_(v);
+  return cfg_().PAYMENT_METHODS.filter(function (m) { return m.name === n; })[0];
+}
+/** Email-safe payment badge: logo PNG (inline cid image) + label. Same logos as Shared.html PM_LOGOS. */
+function pmEmailBadge_(name, inline) {
+  const bk = normalizePaymentMethod_(name) === 'bKash';
+  const b64 = qrBase64_(bk ? 'LogoBkash' : 'LogoBank');
+  const key = bk ? 'pmbkash' : 'pmbank';
+  if (b64 && inline) inline[key] = Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', key);
+  return (b64 ? '<img src="cid:' + key + '" width="18" height="18" alt="" style="vertical-align:-4px;border-radius:5px;margin-right:6px">' : '') +
+    '<b>' + (bk ? 'bKash' : 'Bank') + '</b>';
 }
 
 /** Settings the Main admin can edit in the app */
@@ -1735,7 +1761,7 @@ function requestProduct(r) {
     updateRow_(SHEETS.CUSTOMERS, cid, { address: a, city: city, postalCode: pc });
     c = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
   }
-  const method = cfg_().PAYMENT_METHODS.filter(function (m) { return m.name === r.method; })[0];
+  const method = methodByName_(r.method);
   const cache = CacheService.getScriptCache();
   const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
   if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on Messenger.');
@@ -1855,7 +1881,7 @@ function orderEmail_(c, p, plan, methodName, note, res, isNew) {
     if (c.email) rows.push(['Email', c.email]);
     rows.push(['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)]);
     if (num_(res.total) && num_(res.total) !== num_(plan.price)) rows.push(['Total (with fee)', money_(res.total)]);
-    const pm = cfg_().PAYMENT_METHODS.filter(function (m) { return m.name === methodName; })[0];
+    const pm = methodByName_(methodName);
     rows.push(['Payment method', pm ? (pm.label || pm.name) : (methodName || '—')], ['Note', note || '—'], ['Time', Utilities.formatDate(new Date(), tz_(), 'd MMM yyyy, h:mm a')]);
     MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
       subject: (isNew ? '🆕 New customer order ' : '🛒 New order ') + res.requestId + ': ' + p.name + ' — ' + c.name + ' (' + c.cid + ')',
@@ -2222,7 +2248,7 @@ function buildMonthReport_(month) {
   }).sort(function (a, b) { return b.sales - a.sales; });
 
   const byMethod = {};
-  pays.forEach(function (p) { byMethod[p.method] = round2_((byMethod[p.method] || 0) + num_(p.amount)); });
+  pays.forEach(function (p) { const k = normalizePaymentMethod_(p.method) || p.method; byMethod[k] = round2_((byMethod[k] || 0) + num_(p.amount)); });
   const expByCat = {};
   exps.forEach(function (e) { expByCat[e.category] = round2_((expByCat[e.category] || 0) + num_(e.amount)); });
 
@@ -2312,7 +2338,7 @@ function calcTotals_(subtotal, discount, methodName) {
   subtotal = round2_(subtotal);
   discount = num_(discount);
   if (discount < 0 || discount > subtotal) throw new Error('Discount must be between 0 and the subtotal.');
-  const m = cfg_().PAYMENT_METHODS.filter(function (x) { return x.name === methodName; })[0];
+  const m = methodByName_(methodName);
   if (!m) throw new Error('Select a payment method.');
   const base = round2_(subtotal - discount);
   const flat = num_(m.flat);
@@ -2472,7 +2498,7 @@ function validateCustomer_(f, opts) {
   const name = clean_(f.name).replace(/\s+/g, ' ');
   const email = clean_(f.email).toLowerCase();
   const address = clean_(f.address), city = clean_(f.city), postalCode = clean_(f.postalCode);
-  const pm = clean_(f.paymentMethod);
+  const pm = normalizePaymentMethod_(clean_(f.paymentMethod));
   const gender = ['Male', 'Female', 'Other'].indexOf(f.gender) >= 0 ? f.gender : '';
   let repName = '', emails = '';
   if (type === 'Company') {
@@ -2496,7 +2522,7 @@ function validateCustomer_(f, opts) {
   } else if (postalCode && postalCode !== cfg_().ADDRESS_NOT_NEEDED && !/^\d{4}$/.test(postalCode)) {
     throw new Error('Postal code must be 4 digits (e.g. 4100).');
   }
-  if (pm && !cfg_().PAYMENT_METHODS.some(function (m) { return m.name === pm; })) throw new Error('Select a payment method.');
+  if (pm && !methodByName_(pm)) throw new Error('Select a payment method.');
   const messenger = validMessenger_(f.messenger);
   const occupation = OCCUPATIONS_.indexOf(f.occupation) >= 0 ? f.occupation : '';
   const avatar = validAvatar_(f.avatar, gender);

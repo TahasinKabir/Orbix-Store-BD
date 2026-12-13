@@ -744,7 +744,7 @@
         </div>
         <div class="muted" id="rqAuto" style="font-size:12px;margin:-4px 0 12px"></div>
         <div class="field"><label>Payment method</label>
-          <div class="seg seg-2" id="rqPay">${methods.map((x, i) => `<button type="button" data-pm="${esc(x.name)}" class="${i === 0 ? 'on' : ''}">${esc(x.type === 'Bank' ? 'Eastern Bank (EBL)' : x.label)}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ' <small>no fee</small>'}</button>`).join('')}</div></div>
+          <div class="seg seg-2" id="rqPay">${methods.map((x, i) => `<button type="button" data-pm="${esc(x.name)}" class="${i === 0 ? 'on' : ''}">${pmLogo(x.name)}${esc(pmLabel(x.name))}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ' <small>no fee</small>'}</button>`).join('')}</div></div>
         <div id="rqSum" class="item"></div>
         <div class="field"><label>Note</label><input name="note" placeholder="Wants it from 10 Dec"></div>
         <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Create request</button></div>
@@ -789,8 +789,8 @@
       $('#rqSum', m).innerHTML = `
         <div class="sumrow"><span>Base selling price${isOther() ? '' : ` <span class="muted">· ${esc(plan()?.name || '')}</span>`}</span><span>${money(q.sell)}</span></div>
         <div class="sumrow"><span>Costing price${hasFee ? ` <span class="muted">· ${money(q.cost)} + ${money(q.feeCost)} bKash ${esc(mm.costPct)}%</span>` : ''}</span><span>${money(q.cost + q.feeCost)}</span></div>
-        ${hasFee ? `<div class="sumrow"><span>bKash charge (${esc(mm.fee)}%) <span class="muted">· paid by customer</span></span><span>+ ${money(q.fee)}</span></div>`
-                 : `<div class="sumrow muted"><span>${esc(mm.type === 'Bank' ? 'Eastern Bank (EBL)' : mm.label || '')} charge</span><span>${money(0)} · no extra fee</span></div>`}
+        ${hasFee ? `<div class="sumrow"><span>${pmLogo('bKash')}bKash charge (${esc(mm.fee)}%) <span class="muted">· paid by customer</span></span><span>+ ${money(q.fee)}</span></div>`
+                 : `<div class="sumrow muted"><span>${pmLogo(method)}${esc(pmLabel(method))} charge</span><span>${money(0)} · no extra fee</span></div>`}
         <div class="sumrow"><span>Total net profit${hasFee ? ` <span class="muted">· ${money(q.base)} base + ${money(q.share)} bKash ${esc(sharePct)}% share</span>` : ''}</span>
           <b style="color:${q.net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(q.net)}</b></div>
         <div class="sumrow total"><span>Customer pays</span><span>${money(q.pays)}</span></div>`;
@@ -933,7 +933,7 @@
         </tbody></table></div>
         <div class="order-sum">
           ${sum('Subtotal', money(o.subtotal))}${Number(o.discount) ? sum('Discount', '− ' + money(o.discount)) : ''}
-          ${Number(o.fee) ? sum(`${esc((methodOf(o.method) || {}).label || o.method)} charge`, '+ ' + money(o.fee)) : ''}
+          ${Number(o.fee) ? sum(`${esc(pmLabel(o.method))} charge`, '+ ' + money(o.fee)) : ''}
           ${sum('<b>Total</b>', `<b>${money(o.total)}</b>`)}${sum('Paid', money(o.paid))}
           ${sum('Due', `<span style="color:${o.due > 0 ? 'var(--neg)' : 'inherit'}">${money(o.due)}</span>`)}
           ${sum('Profit', `<span style="color:var(--pos)">${money(o.profit || 0)}</span>`)}
@@ -1214,7 +1214,7 @@
         <div class="card">
           <h3>Final bill</h3>
           <div class="field"><label>Payment method</label>
-            <div class="seg seg-2" id="iPm">${CFG.methods.map(x => `<button type="button" data-pm="${esc(x.name)}" class="${INV.method === x.name ? 'on' : ''}">${esc(x.type === 'Bank' ? 'Eastern Bank (EBL)' : x.label)}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ''}</button>`).join('')}</div></div>
+            <div class="seg seg-2" id="iPm">${CFG.methods.map(x => `<button type="button" data-pm="${esc(x.name)}" class="${INV.method === x.name ? 'on' : ''}">${pmLogo(x.name)}${esc(pmLabel(x.name))}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ''}</button>`).join('')}</div></div>
           <div id="iWarn">${invWarn(INV.method)}</div>
           <div class="field"><label>Discount (%)</label><div class="suffix-wrap"><input id="iDisc" type="number" min="0" max="100" step="0.01" value="${esc(INV.discountPct || '')}" placeholder="0"><span class="suffix">%</span></div></div>
           <label>Payment status</label>
@@ -1258,7 +1258,7 @@
   function invWarn(methodName){
     const m = methodOf(methodName); if (!m || !(Number(m.fee) || Number(m.flat))) return '';
     const share = r2c((Number(m.fee) || 0) - (Number(m.costPct) || 0));
-    return `<div class="warn"><div><b>Extra charge:</b> ${esc(m.label)} adds a ${esc(chargeText(m.fee, m.flat))} charge on the bill. ${esc(m.costPct)}% is the cash-out cost you pay and ${esc(share)}% goes to your profit. Pay with EBL (Eastern Bank) to avoid extra charges.</div></div>`;
+    return `<div class="warn"><div><b>Extra charge:</b> ${esc(m.label)} adds a ${esc(chargeText(m.fee, m.flat))} charge on the bill. ${esc(m.costPct)}% is the cash-out cost you pay and ${esc(share)}% goes to your profit. Pay with Bank to avoid extra charges.</div></div>`;
   }
 
   function findCust(id){
@@ -1352,7 +1352,7 @@
   }
 
   function calc(subtotal, discount, methodName){
-    const m = CFG.methods.find(x => x.name === methodName) || { fee: 0, flat: 0 };
+    const m = methodOf(methodName) || { fee: 0, flat: 0 };
     const r2 = n => Math.round(n * 100) / 100;
     const base = r2(subtotal - (Number(discount) || 0));
     const fee = methodCharge(m, base);
@@ -1373,7 +1373,7 @@
     $('#iSum').innerHTML = `
       <div class="sumrow"><span>Subtotal (${INV.items.length} item${INV.items.length > 1 ? 's' : ''})</span><span>${money(sub)}</span></div>
       ${Number(INV.discount) ? `<div class="sumrow"><span>Discount (${esc(pct)}%)</span><span>− ${money(INV.discount)}</span></div>` : ''}
-      <div class="sumrow"><span>${esc((methodOf(INV.method) || {}).label || INV.method)} charge${(c.feePct || c.feeFlat) ? ' (' + chargeText(c.feePct, c.feeFlat) + ')' : ''}</span><span>${money(c.fee)}</span></div>
+      <div class="sumrow"><span>${pmLogo(INV.method)}${esc(pmLabel(INV.method))} charge${(c.feePct || c.feeFlat) ? ' (' + chargeText(c.feePct, c.feeFlat) + ')' : ''}</span><span>${money(c.fee)}</span></div>
       <div class="sumrow total"><span>Customer pays</span><span>${money(c.total)}</span></div>
       <div class="private">
         <div class="sumrow"><span>Your cost${usdSum ? ` ($${Math.round(usdSum * 100) / 100})` : ''}</span><span>${money(costSum)}</span></div>
@@ -1427,13 +1427,13 @@
       `   ${it.startDate}${it.expiryDate ? ' → ' + it.expiryDate : ''} · ${bdt(it.price)}`));
     lines.push('', `*Subtotal:* ${bdt(inv.subtotal)}`);
     if (inv.discount) lines.push(`*Discount:* − ${bdt(inv.discount)}`);
-    if (inv.fee) lines.push(`*${mm.label || inv.method} charge (${chargeText(inv.feePct, inv.feeFlat)}):* ${bdt(inv.fee)}`);
+    if (inv.fee) lines.push(`*${pmLabel(inv.method)} charge (${chargeText(inv.feePct, inv.feeFlat)}):* ${bdt(inv.fee)}`);
     lines.push(`*Total:* ${bdt(inv.total)}`, `*Paid:* ${bdt(inv.paid)}`, `*Due:* ${bdt(inv.due)}`, '');
     if (inv.due > 0) {
       const pm = invPayMethod(inv);
       lines.push(`*Final payable amount: ${bdt(inv.due)}*`, '');
       if (pm.type === 'Mobile') lines.push('*Pay with bKash* (Personal — Send Money)', `bKash number: ${pm.number || ''}`);
-      else lines.push('*Pay with Eastern Bank PLC (EBL)*', `Account Name: ${pm.accountName || ''}`, `A/C Number: ${pm.accountNumber || ''}`,
+      else lines.push('*Pay with Bank* (Bank Transfer / Bangla QR, no extra charge)', `Bank Name: ${pm.bankName || ''}`, `Account Name: ${pm.accountName || ''}`, `A/C Number: ${pm.accountNumber || ''}`,
         `Routing Number: ${pm.routing || ''}`, `Branch: ${pm.branch || ''}`, `SWIFT Code: ${pm.swift || ''}`);
       lines.push('', `⚠️ *Payment Proof Required:* ${PROOF_NOTICE}`, '');
     } else lines.push('✅ Paid in full — thank you!', '');
@@ -1978,8 +1978,8 @@
       </div>
       <div class="item"><b>Price breakdown</b>
         ${row('Selling price', money(sell))}
-        ${row('Costing price' + (feeCost ? ` <span class="muted">· ${money(cost)} + ${money(feeCost)} ${esc(mm.label || r.method)} ${esc(mm.costPct ?? '')}%</span>` : ''), money(cost + feeCost))}
-        ${fee ? row(`${esc(mm.label || r.method)} fee (${esc(mm.fee ?? '')}%) <span class="muted">· paid by customer</span>`, '+ ' + money(fee)) : row(`Payment fee <span class="muted">· ${esc(mm.type === 'Bank' ? 'Eastern Bank (EBL)' : r.method || '—')}</span>`, money(0))}
+        ${row('Costing price' + (feeCost ? ` <span class="muted">· ${money(cost)} + ${money(feeCost)} ${esc(pmLabel(r.method))} ${esc(mm.costPct ?? '')}%</span>` : ''), money(cost + feeCost))}
+        ${fee ? row(`${pmLogo(r.method)}${esc(pmLabel(r.method))} fee (${esc(mm.fee ?? '')}%) <span class="muted">· paid by customer</span>`, '+ ' + money(fee)) : row(`${pmLogo(r.method)}${esc(pmLabel(r.method))} charge <span class="muted">· no extra fee</span>`, money(0))}
         ${row('Net profit' + (fee ? ` <span class="muted">· ${money(sell - cost)} base + ${money(fee - feeCost)} fee share</span>` : ''), `<b style="color:${net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(net)}</b>`)}
         ${row('<b>Final customer price</b>', `<b>${money(total)}</b>`, 'total')}</div>
       <div class="field" style="margin-top:12px"><label>Status</label>
@@ -2004,7 +2004,7 @@
     if ($('#rvInv', m)) $('#rvInv', m).onclick = () => {
       m.remove();
       const months = Number(r.months) || 1, dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
-      renderNewInvoice({ cid: r.cid, requestId: r.requestId, method: methodOf(r.method) ? r.method : CFG.methods[0].name,
+      renderNewInvoice({ cid: r.cid, requestId: r.requestId, method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
         notes: r.note ? 'Request note: ' + r.note : '',
         items: [{ service: r.product, plan: String(r.plan || ''), dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
                   price: r.price, cost: r.cost || '', costUsd: '', details: r.note || '', accountEmail: '' }] });
@@ -2204,7 +2204,7 @@
         </tbody></table>
         <div class="grid g2" style="margin-top:16px;gap:28px">
           <div><h4 style="margin:0 0 6px">Payments received by method</h4>
-            ${r.byMethod.map(x => line(`${methodBadge(x.method)} ${esc((methodOf(x.method) || {label: x.method}).label)}`, money(x.amount))).join('') || '<div class="muted">None</div>'}</div>
+            ${r.byMethod.map(x => line(`${methodBadge(x.method)}`, money(x.amount))).join('') || '<div class="muted">None</div>'}</div>
           <div><h4 style="margin:0 0 6px">Expenses by category</h4>
             ${r.expByCat.map(x => line(esc(x.category), money(x.amount))).join('') || '<div class="muted">None</div>'}</div>
         </div>
@@ -2291,14 +2291,14 @@
               <div></div>
             </div>
             <div class="grid g2">
-              <div class="item"><div class="row" style="margin-bottom:8px">${methodBadge('bKash')}<b>bKash</b></div>
+              <div class="item"><div class="row" style="margin-bottom:8px">${methodBadge('bKash')}</div>
                 ${f('bkashNumber', 'bKash number', st.bkashNumber, '01766968514')}
                 <div class="grid g2">
                   ${f('bkashFee', 'Customer pays extra (%)', st.bkashFee, '1.85', 'type="number" readonly title="Fixed at 1.85%"')}
                   ${f('bkashCost', 'Your real cash-out cost (%)', st.bkashCost, '0.85', 'type="number" readonly title="Fixed at 0.85%"')}
                 </div>
                 <div class="muted" style="font-size:12px">The difference (${(Number(st.bkashFee) || 0) - (Number(st.bkashCost) || 0)}%) is added to your profit.</div></div>
-              <div class="item"><div class="row" style="margin-bottom:8px">${methodBadge('Bank')}<b>Bank transfer / Bangla QR</b> <span class="muted">· no extra charge</span></div>
+              <div class="item"><div class="row" style="margin-bottom:8px">${methodBadge('Bank')} <span class="muted">Bank transfer / Bangla QR · no extra charge</span></div>
                 <div class="grid g2">${f('bankName', 'Bank name', st.bankName, 'Eastern Bank PLC')}${f('accountName', 'Account name', st.accountName, 'Tahasin Kabir Rubai')}</div>
                 <div class="grid g2">${f('accountNumber', 'Account number', st.accountNumber, '1341240001107')}${f('routing', 'Routing number', st.routing, '095260671')}</div>
                 <div class="grid g2">${f('branch', 'Branch', st.branch, 'Begum Rokeya Sarani, Dhaka North City Corporation')}${f('swift', 'Swift code', st.swift, 'EBLDBDDH')}</div></div>

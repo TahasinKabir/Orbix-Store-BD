@@ -91,6 +91,17 @@
   .pm{display:inline-flex;align-items:center;justify-content:center;min-width:52px;height:24px;padding:0 8px;border-radius:6px;
     background:var(--c);color:#fff;font-size:11px;font-weight:800;letter-spacing:.3px;vertical-align:middle}
   .pm-logo{height:24px;max-width:70px;object-fit:contain;vertical-align:middle;background:#fff;border-radius:6px;padding:2px}
+  /* PaymentMethodBadge: logo tile + label. Flat: solid background, 1px border, no gradient. */
+  .pmb{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 4px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--text);font-size:12px;font-weight:600;line-height:1;white-space:nowrap;vertical-align:middle;background-image:none}
+  .pmb .pmb-t{color:inherit}
+  .pm-ico{width:18px;height:18px;flex:none;display:inline-flex;vertical-align:middle}
+  .pm-ico svg{width:100%;height:100%;display:block;border-radius:22%} img.pm-ico{width:18px;height:18px;display:inline-block;border-radius:5px;object-fit:contain}
+  .pmb-plain{height:auto;padding:0;border:0;background:none;font-size:inherit;font-weight:inherit;gap:7px}
+  .seg .pm-ico{margin-right:6px;vertical-align:-4px} .sumrow .pm-ico{vertical-align:-4px;margin-right:6px}
+  .invoice .pmb{background:#fff;border-color:#e5e7eb;color:#111827}
+  .invoice .pmb .pmb-t,.invoice .inv-kv .pmb .pmb-t{color:#111827}
+  .invoice .pm-ico{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .paycards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}
   .paycard{display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
   .owner{font-weight:700;text-decoration:none;color:var(--accent)}
@@ -310,7 +321,7 @@
   .invoice .inv-kv span{color:#6b7280} .invoice .inv-kv b{font-weight:600;word-break:break-word}
   .invoice .inv-kv.tight{gap:3px}
   .invoice .inv-pay{margin-top:22px;border:1px solid #e5e7eb;border-radius:12px;padding:16px;break-inside:avoid}
-  .invoice .inv-pay.is-ebl{border-top:4px solid #00539b} .invoice .inv-pay.is-bkash{border-top:4px solid #e2136e}
+  .invoice .inv-pay.is-bank{border-top:4px solid #00539b} .invoice .inv-pay.is-bkash{border-top:4px solid #e2136e}
   .invoice .inv-pay-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}
   .invoice .inv-pay-head b{font-size:15px}
   .invoice .inv-payable{font-size:24px;font-weight:800;color:#0b1530}

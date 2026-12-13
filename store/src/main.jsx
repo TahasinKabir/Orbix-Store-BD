@@ -1,11 +1,12 @@
 /* Orbix customer store page — React + Glisse.
  * Build: cd store && npm install && npm run build  →  legacy/store/store.js (committed; Vercel has no build step).
  * Runs after legacy/Shared.html, so its helpers are globals here: CFG, run, esc, money, waUrl, badge, errMsg, toast,
- * BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal.
+ * BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal,
+ * normalizePaymentMethod, PM_LOGOS, pmLabel.
  * Rules: solid surfaces, no gradients, only transform/opacity animate, Glisse used for nav glass, segmented control,
  * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
  */
-/* global CUST_AV_IDS, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal */
+/* global CUST_AV_IDS, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
@@ -424,17 +425,29 @@ const About = memo(function About() {
     </section>);
 });
 
-/* Payment marks for the footer. Bank: Heroicons building-library (MIT).
- * bKash: bird from Arcticons by Donnnno (CC BY-SA 4.0, github.com/Arcticons-Team/Arcticons) on bKash pink. */
-const PAY_MARKS = {
-  bank: { bg: '#00539b', vb: '0 0 24 24', sw: 1.6, d: ["M12 21v-8.25M15.75 21v-8.25M8.25 21v-8.25M3 9l9-6 9 6m-1.5 12V10.332A48.36 48.36 0 0 0 12 9.75c-2.551 0-5.056.2-7.5.582V21M3 21h18M12 6.75h.008v.008H12V6.75Z"] },
-  bkash: { bg: '#e2136e', vb: '0 0 48 48', sw: 2.6, d: ["M22.981 8.632s-4.163 14.704-3.809 14.704s16.476 2.923 16.476 2.923Z", "M22.981 8.632L6.329 6.152l12.843 17.184l2.215 10.186l14.261-7.263l3.72-8.814l-8.975 1.501m7.536 1.909H43l-3.632-3.41", "m21.387 33.522l.354 1.905l-8.016 6.421l5.447-18.512m16.476 2.923l-.531 2.879l-12.269 3.64M8.455 8.997H5L16.044 19.15"] },
-};
-function PayMark({ kind }) {
-  const m = PAY_MARKS[kind];
-  return (<span className="pmark" style={{ background: m.bg }} aria-hidden="true">
-    <svg viewBox={m.vb} fill="none" stroke="#fff" strokeWidth={m.sw} strokeLinecap="round" strokeLinejoin="round">{m.d.map((d, i) => <path key={i} d={d} />)}</svg>
-  </span>);
+/* Payment methods: the same logo tiles and names as the admin and invoices (Shared.html PM_LOGOS / normalizePaymentMethod).
+ * Bank: Heroicons building-library (MIT). bKash: bird from Arcticons by Donnnno (CC BY-SA 4.0) on bKash pink. */
+function PayLogo({ method, size = 18 }) {
+  const n = normalizePaymentMethod(method);
+  return PM_LOGOS[n] ? <span className="pm-ico" style={{ width: size, height: size }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: PM_LOGOS[n] }} /> : null;
+}
+/** Logo + "Bank" / "bKash". Old values such as EBL or "Eastern Bank (EBL)" show as Bank. */
+function PaymentMethodBadge({ method, plain, size }) {
+  const n = normalizePaymentMethod(method);
+  if (!n) return null;
+  return <span className={'pmb' + (plain ? ' pmb-plain' : '')}><PayLogo method={n} size={size} /><span className="pmb-t">{pmLabel(n)}</span></span>;
+}
+/** Flat two-way chooser: logo, name and its charge. */
+function PaymentMethodPicker({ value, onChange }) {
+  const cur = normalizePaymentMethod(value);
+  return (<div className="pmpick" role="radiogroup" aria-label="Payment method">
+    {(CFG.methods || []).map(m => {
+      const on = m.name === cur, ch = (m.fee || m.flat) ? '+' + chargeText(m.fee, m.flat) + ' ' + (m.note || 'charge') : 'No extra fee';
+      return (<button type="button" key={m.name} role="radio" aria-checked={on} className={'pmopt' + (on ? ' on' : '')} onClick={() => onChange(m.name)}>
+        <PayLogo method={m.name} size={28} /><span className="pmopt-t"><b>{pmLabel(m.name)}</b><small>{ch}</small></span>
+      </button>);
+    })}
+  </div>);
 }
 
 /* ------------------------------ footer ------------------------------ */
@@ -467,8 +480,8 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
             <a href="#" onClick={pd(onMyOrders)}>My Orders</a>
             <a href="#" onClick={pd(onRegister)}>Create account</a></div>
           <div className="fcol"><h4>We accept</h4>
-            <span className="fpay"><PayMark kind="bank" />Bank</span>
-            <span className="fpay"><PayMark kind="bkash" />bKash</span>
+            <span className="fpay"><PaymentMethodBadge method="Bank" plain size={28} /></span>
+            <span className="fpay"><PaymentMethodBadge method="bKash" plain size={28} /></span>
             <span className="fnote">QR code on every invoice</span></div>
         </div>
         <div className="fbot">
@@ -481,7 +494,6 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
 
 /* ------------------------------ modals ------------------------------ */
 const Msg = ({ err, ok }) => err ? <div className="msg err">{err}</div> : ok ? <div className="msg ok">{ok}</div> : null;
-const methodItems = () => (CFG.methods || []).map(m => ({ value: m.name, label: m.type === 'Bank' ? 'Bank' : (m.label || m.name) }));
 
 const MESSENGER = 'https://m.me/tahasinkabir86';
 const LOOKUP_BY = {
@@ -531,7 +543,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister }) {
   const me = acc && acc.customer;
   const hasAddr = me && me.address && me.address !== 'No need' && String(me.address).length >= 5;
   const needAddr = (CFG.addressProducts || []).some(k => String(p.name || '').toLowerCase().includes(String(k).toLowerCase())) && !hasAddr;
-  const [method, setMethod] = useState((acc && acc.customer.paymentMethod) || (CFG.methods[0] && CFG.methods[0].name) || '');
+  const [method, setMethod] = useState(normalizePaymentMethod(acc && acc.customer.paymentMethod) || (CFG.methods[0] && CFG.methods[0].name) || '');
   const [note, setNote] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
   const [done, setDone] = useState(null);
@@ -577,12 +589,12 @@ function OrderModal({ order, cid, acc, onClose, onRegister }) {
             <input className="tin" name="postalCode" required inputMode="numeric" autoComplete="postal-code" placeholder="Postal code, e.g. 4100" />
           </div></>}
         <label className="flabel">How will you pay?</label>
-        <div className="gsel"><Select items={methodItems()} value={method} onValueChange={setMethod} aria-label="Payment method" style={{ width: '100%' }} /><Chev /></div>
+        <PaymentMethodPicker value={method} onChange={setMethod} />
         <Html as="div" html={feeWarning(method)} />
         <label className="flabel" htmlFor="ordNote">Note (optional)</label>
         <Input id="ordNote" value={note} onValueChange={setNote} placeholder="e.g. email for the account, preferred start date" />
         <div className="ototal">{mm && (mm.fee || mm.flat)
-          ? <>{mm.label} adds {chargeText(mm.fee, mm.flat)} {mm.note || 'charge'}. Total about <b>{money(total + fee)}</b></>
+          ? <>{pmLabel(method)} adds {chargeText(mm.fee, mm.flat)} {mm.note || 'charge'}. Total about <b>{money(total + fee)}</b></>
           : <>No extra charge. Total <b>{money(total)}</b></>}</div>
         <Msg err={err} />
         <div className="mrow"><Button type="button" size="lg" onClick={onClose}>Cancel</Button>
