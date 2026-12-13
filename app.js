@@ -54,8 +54,17 @@ async function page(req, res, name) {
     res.set('Cache-Control', 'no-store').type('html').send(render(name, result));
   } catch (e) { console.error(e); res.status(500).type('text').send('Orbix could not start: ' + e.message); }
 }
-app.get('/', (req, res) => page(req, res, req.query.page === 'admin' ? 'Admin' : 'Index'));
-app.get('/admin', (req, res) => page(req, res, 'Admin'));
+app.get('/', (req, res, next) => req.query.page === 'admin' ? toAdminHost(req, res, next) : next(), (req, res) => page(req, res, req.query.page === 'admin' ? 'Admin' : 'Index'));
+/* Passkeys (fingerprint sign-in) belong to one web address, so the admin panel always opens on the main one.
+   The other Orbix addresses send /admin there; preview deployments are left alone. */
+const ADMIN_HOST = (process.env.ADMIN_HOST || 'orbixbd.vercel.app').toLowerCase();
+const ADMIN_ALIASES = new Set(['orbixstorebd.vercel.app', 'orbix-store-bd.vercel.app', 'orbix-store-bd-orbix14.vercel.app']);
+const toAdminHost = (req, res, next) => {
+  const host = String(req.get('host') || '').split(':')[0].toLowerCase();
+  if (ADMIN_ALIASES.has(host) && host !== ADMIN_HOST) return res.redirect(302, 'https://' + ADMIN_HOST + req.originalUrl);
+  next();
+};
+app.get('/admin', toAdminHost, (req, res) => page(req, res, 'Admin'));
 
 /* ------------------------------- API -------------------------------
  * Same format as the Apps Script doPost, so the desktop app works too:
