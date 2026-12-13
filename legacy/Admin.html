@@ -1135,7 +1135,7 @@
         <div class="muted" style="font-size:12px;margin:-4px 0 8px">${list.length} customer(s) · latest order first · Active = bought in the last ${CFG.activeDays || 40} days, or plan expired ${CFG.graceDays || 10} days ago or less</div>
         <div class="scroll"><table class="tbl"><thead><tr><th>CID</th><th>Name</th><th>Contact</th><th class="hide-sm">Email</th><th class="hide-sm">Last order</th><th class="right">Total purchased</th><th class="right">Due</th><th></th></tr></thead><tbody>
         ${list.map(c => `<tr><td class="mono nowrap"><div class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</div></td>
-          <td><div class="cname">${custAvImg(c, 30)}<div><b>${esc(c.name)}</b>
+          <td><div class="cname">${custAvImg(c, 30)}<div><div class="cp"><b>${esc(c.name)}</b>${copyBtn(c.name, 'name')}</div>
             ${c.type === 'Company' ? `<div class="muted" style="font-size:11px">Company · ${esc(c.repName || '')}</div>` : ''}
             ${c.deleteInHours !== undefined ? delTag(c) : !isActive(c) ? '<span class="badge b-Expired">Inactive</span>' : ''}</div></div></td>
           <td>${contactIcons(c)}</td>
