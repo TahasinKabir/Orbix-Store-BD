@@ -559,6 +559,34 @@
   function bindMsgr(){}
   const monthName = ym => { const [y, m] = String(ym || '').split('-').map(Number); return y ? new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' }) : ''; };
   /** Donut chart (SVG). segs = [{label, value, color}] — percentages are each part's share of the total. */
+  /** "This month at a glance": monthly sales bars (this vs last month) + semicircle gauge (profit / expenses / due) */
+  function glance(s, LM){
+    const cur = Math.max(0, s.monthSales || 0), prev = Math.max(0, s.lastMonthSales || 0), mx = Math.max(cur, prev) || 1;
+    const ym = D.today.slice(0, 7), full = new Date(ym + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const bar = (label, v, on) => `<div class="gl-bar"><div class="gl-bl"><span>${esc(label)}</span><b>${esc(money(v))}</b></div>
+      <div class="gl-track"><i class="${on ? 'on' : ''}" style="width:${v ? Math.max(2, v / mx * 100) : 0}%"></i></div></div>`;
+    const segs = [['Profit', Math.max(0, s.monthProfit || 0), '#30D158'], ['Expenses', Math.max(0, s.monthExpenses || 0), '#8E8E93'], ['Due', Math.max(0, s.monthDue || 0), '#FF453A']];
+    const tot = segs.reduce((x, y) => x + y[1], 0), nz = segs.filter(x => x[1] > 0), gap = nz.length > 1 ? 1 : 0;
+    // butt-capped segments (a small slice stays visible) + round caps only at the two ends
+    const lens = nz.map(x => Math.max(x[1] / tot * 100, 2.5)), k = 100 / (lens.reduce((a, b) => a + b, 0) || 1);
+    let off = 0;
+    const arcs = tot ? nz.map(([l, v, c], i) => { const len = lens[i] * k, d = Math.max(len - (i < nz.length - 1 ? gap : 0), 0.5);
+      const el = `<path d="M12 62 A48 48 0 0 1 108 62" pathLength="100" fill="none" stroke="${c}" stroke-width="10" stroke-dasharray="${d} 200" stroke-dashoffset="${-off}"><title>${esc(l)}: ${esc(money(v))}</title></path>`;
+      off += len; return el; }).join('') + `<circle cx="12" cy="62" r="5" fill="${nz[0][2]}"/><circle cx="108" cy="62" r="5" fill="${nz[nz.length - 1][2]}"/>` : '';
+    const pct = tot ? Math.round(segs[0][1] / tot * 100) + '%' : '—';
+    return `<div class="card gl-card" style="margin-bottom:14px">
+      <div class="gl-head"><h3>This month at a glance</h3><span class="muted">${esc(full)}</span></div>
+      <div class="gl-grid">
+        <div class="gl-sales"><div class="gl-t">Monthly sales</div><div class="gl-big">${esc(money(cur))}</div>
+          ${bar(monthName(ym), cur, true)}${bar(LM, prev, false)}</div>
+        <div class="gl-fin"><div class="gl-t">Financial breakdown</div>
+          <div class="gl-fb"><svg viewBox="0 0 120 70" class="gl-gauge" role="img" aria-label="Financial breakdown">
+              <path d="M12 62 A48 48 0 0 1 108 62" fill="none" stroke="var(--line)" stroke-width="10" stroke-linecap="round"/>${arcs}
+              <text x="60" y="56" text-anchor="middle" class="gl-pct">${pct}</text><text x="60" y="67" text-anchor="middle" class="gl-pl">Profit</text></svg>
+            <div class="gl-leg">${segs.map(([l, v, c]) => `<div><span><i style="background:${c}"></i>${l}</span><b>${esc(money(v))}</b></div>`).join('')}</div></div>
+        </div>
+      </div></div>`;
+  }
   function donut(title, segs, centerTop, centerSub){
     const total = segs.reduce((a, x) => a + Math.max(0, Number(x.value) || 0), 0);
     const r = 42, C = 2 * Math.PI * r, gap = total && segs.filter(x => x.value > 0).length > 1 ? 1.5 : 0;
@@ -845,20 +873,7 @@
         <div class="stat"><div class="k">This year's sales</div><div class="v">${money(s.yearSales || 0)}</div><div class="sub">${esc(D.today.slice(0, 4))}</div></div>
       </div>
 
-      <div class="card" style="margin-bottom:14px">
-        <h3 style="margin-top:0">This month at a glance</h3>
-        <div class="grid g2">
-          ${donut('Sales: this month vs last month', [
-              { label: 'This month · ' + monthName(D.today.slice(0, 7)), value: s.monthSales || 0, color: 'var(--text)' },
-              { label: 'Last month · ' + LM, value: s.lastMonthSales || 0, color: 'var(--faint)' }],
-            salesChange, 'vs last month')}
-          ${donut('Profit vs expenses vs due (this month)', [
-              { label: 'Profit', value: s.monthProfit || 0, color: '#34C759' },
-              { label: 'Expenses', value: s.monthExpenses || 0, color: '#8E8E93' },
-              { label: 'Due (unpaid)', value: s.monthDue || 0, color: '#FF3B30' }],
-            moneyPct(s.monthProfit, (s.monthProfit || 0) + (s.monthExpenses || 0) + (s.monthDue || 0)), 'is profit')}
-        </div>
-      </div>
+      ${glance(s, LM)}
 
       <div class="card" style="margin-bottom:14px" id="remSent">
         <div class="row between" style="margin-bottom:6px;gap:10px;flex-wrap:wrap">
