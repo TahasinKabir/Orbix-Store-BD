@@ -116,7 +116,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.5';
+const SERVER_VERSION = '3.6';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -537,8 +537,10 @@ function adminLogout(token) {
 /** Everything the admin panel needs in one call */
 function adminDashboard(token) {
   requireAdmin_(token);
+  try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   const today = todayStr_();
   const customers = readRows_(SHEETS.CUSTOMERS);
+  const pendingDelete = unconvertedCustomers_(customers);
   const invoices = readRows_(SHEETS.BILLS).map(adminInvoice_).sort(byDesc_('invoiceId'));
   const payments = readRows_(SHEETS.PAYMENTS).map(function (p) { p.amount = num_(p.amount); return p; });
   const subs = readRows_(SHEETS.SUBS).map(function (s) { return subView_(s, today); });
@@ -568,6 +570,8 @@ function adminDashboard(token) {
     c.lastPurchase = a.last || '';
     c.lastExpiry = lastExp[c.cid] || '';
     c.active = isActiveCustomer_(c, today);
+    // No orders yet: hours until the account is deleted automatically (shown as a tag in the Customers tab)
+    if (pendingDelete[c.cid] !== undefined) c.deleteInHours = Math.max(0, Math.ceil(pendingDelete[c.cid] / 36e5));
   });
   // Active customers card = the same rule as the Customers tab Active filter
   const activeCids = {};
@@ -1082,6 +1086,93 @@ function markInactiveCustomers_() {
   return n;
 }
 
+/* ================== AUTO-DELETE UNCONVERTED ACCOUNTS ==================
+ * A customer who made a CID but never ordered anything is permanently deleted 7 days after sign-up.
+ * "Never ordered" = no request, invoice, subscription or payment, no Ready Mail ever given, no review,
+ * and no company accounts / bills typed in by an admin. One record of any kind (even expired, unpaid
+ * or cancelled) keeps the customer forever. Customers with no sign-up time are never deleted.
+ * Runs in dailyJob and every time the admin panel loads or refreshes (adminDashboard).
+ */
+const UNCONVERTED_DELETE_DAYS = 7;
+
+/** Wall-clock 'yyyy-MM-dd HH:mm[:ss]' (business time zone) → ms on a UTC scale, or NaN */
+function wallMs_(s) {
+  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : NaN;
+}
+function nowWallMs_() { return wallMs_(Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss')); }
+
+/** cidKey_ of every customer that has ANY record anywhere (orders, money, mails, reviews). */
+function customerActivityKeys_() {
+  const keys = {};
+  const add = function (cid) { const k = cidKey_(cid); if (k) keys[k] = 1; };
+  const scan = function (def, also) {
+    let rows = [];
+    try { rows = readRows_(def); } catch (e) { return; }
+    rows.forEach(function (r) { add(r.cid); if (also) also(r); });
+  };
+  scan(SHEETS.REQUESTS); scan(SHEETS.BILLS); scan(SHEETS.SUBS); scan(SHEETS.PAYMENTS); scan(SHEETS.REVIEWS);
+  scan(SHEETS.READY_MAILS, function (r) { readyMailHistory_(r).forEach(function (h) { add(h && h.cid); }); });
+  return keys;
+}
+function hasActivity_(c, keys) {
+  const k = cidKey_(c.cid);
+  if (!k || keys[k]) return true;
+  // records made for a company's Sub-CIDs (CID-2605D-ORB-01) also count
+  for (const x in keys) if (x.indexOf(k) === 0) return true;
+  // company accounts or bills typed in by an admin count as business too
+  let acc = []; try { acc = JSON.parse(c.accountsJson || '[]'); } catch (e) { acc = [1]; }
+  if (Array.isArray(acc) ? acc.length : true) return true;
+  return ['customPrice', 'costBill', 'sellBill', 'billProfit'].some(function (f) { return String(c[f] === undefined || c[f] === null ? '' : c[f]).trim() !== ''; });
+}
+
+/**
+ * Zero-activity customers: { cid: ms left before deletion } (0 or less = due now).
+ * Customers with any record, or without a readable sign-up time, are left out.
+ */
+function unconvertedCustomers_(customers, keys) {
+  keys = keys || customerActivityKeys_();
+  const now = nowWallMs_(), out = {};
+  (customers || readRows_(SHEETS.CUSTOMERS)).forEach(function (c) {
+    const reg = wallMs_(c.registeredAt);
+    if (!c.cid || !isFinite(reg) || hasActivity_(c, keys)) return;
+    out[c.cid] = reg + UNCONVERTED_DELETE_DAYS * 864e5 - now;
+  });
+  return out;
+}
+
+/** Permanently deletes every zero-activity customer older than 7 days. Returns how many were deleted. */
+function purgeUnconvertedCustomers_() {
+  return withLock_(function () {
+    const pending = unconvertedCustomers_();
+    const gone = Object.keys(pending).filter(function (cid) { return pending[cid] <= 0; });
+    if (!gone.length) return 0;
+    const set = {}; gone.forEach(function (cid) { set[cid] = 1; });
+    // Keep the CID numbers used, so a deleted CID is never given to someone else
+    gone.forEach(function (cid) {
+      const m = cidKey_(cid).match(/^(\d{2})(\d+)[A-Z]$/);
+      if (!m) return;
+      const prop = 'CID_FLOOR_' + m[1], was = parseInt(getProp_(prop), 10) || 0;
+      if (parseInt(m[2], 10) > was) PropertiesService.getScriptProperties().setProperty(prop, String(parseInt(m[2], 10)));
+    });
+    deleteWhere_(SHEETS.CUSTOMERS, function (r) { return set[r[0]] === 1; });
+    const cache = CacheService.getScriptCache();
+    gone.forEach(function (cid) { cache.remove('REQ_' + cid); cache.remove('REV_' + cid); });
+    purgeLogFor_(gone);
+    log_('system', 'AUTO_DELETE', gone.length + ' account(s) with no orders in ' + UNCONVERTED_DELETE_DAYS + ' days permanently deleted');
+    return gone.length;
+  });
+}
+
+/** Removes log lines that name these CIDs (sign-up line with the name, edits, emails). */
+function purgeLogFor_(cids) {
+  try {
+    deleteWhere_(SHEETS.LOG, function (r) {
+      return cids.some(function (cid) { return r[1] === cid || new RegExp('(^|[^A-Z0-9])' + cid + '([^A-Z0-9]|$)').test(r[3]); });
+    });
+  } catch (e) {}
+}
+
 function addDaysStr_(dateStr, days) {
   const p = String(dateStr).split('-');
   const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + days));
@@ -1138,6 +1229,7 @@ function adminCreateRequest(token, r) {
 
 /** Runs every day (trigger): emails customers, then emails you the digest. */
 function dailyJob() {
+  try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { autoReleaseReadyMails_(todayStr_()); } catch (e) { log_('system', 'READY_MAIL_RELEASE_FAIL', e.message); }
   try { markInactiveCustomers_(); } catch (e) { log_('system', 'INACTIVE_FAIL', e.message); }
   const result = sendPendingReminders_();
@@ -2424,7 +2516,7 @@ function nextCid_(rows) {
   const now = new Date();
   const yy = Utilities.formatDate(now, tz_(), 'yy');
   const month = +Utilities.formatDate(now, tz_(), 'M');
-  let max = 0;
+  let max = parseInt(getProp_('CID_FLOOR_' + yy), 10) || 0;   // numbers of auto-deleted accounts are never reused
   rows.forEach(function (r) {
     const m = cidKey_(r.cid).match(/^(\d{2})(\d+)[A-Z]$/);
     if (m && m[1] === yy) max = Math.max(max, parseInt(m[2], 10));

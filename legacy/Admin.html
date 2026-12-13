@@ -828,6 +828,11 @@
   }
   let CUST_F = 'active', CUST_MONTH = false;
   const lastAct = c => [String(c.lastPurchase || ''), String(c.registeredAt || '').slice(0, 10)].sort().pop();
+  /** Muted tag for accounts with no orders: they are deleted automatically 7 days after sign-up */
+  const ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>';
+  function delIn(h){ return h >= 24 ? 'in ' + Math.floor(h / 24) + 'd' : h > 0 ? 'in ' + h + 'h' : 'today'; }
+  function delTag(c){ return `<span class="tag-del" title="No orders yet. This account and all its details are deleted permanently 7 days after sign-up unless the customer orders.">${ICON_CLOCK}No orders · Deletes ${delIn(c.deleteInHours)}</span>`; }
+
   function renderCustomers(q){
     q = (q ?? $('#custQ')?.value ?? '').toLowerCase();
     const month = D.today.slice(0, 7);
@@ -852,7 +857,7 @@
         ${list.map(c => `<tr><td class="mono nowrap"><div class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</div></td>
           <td><div class="cname">${custAvImg(c, 30)}<div><b>${esc(c.name)}</b>
             ${c.type === 'Company' ? `<div class="muted" style="font-size:11px">Company · ${esc(c.repName || '')}</div>` : ''}
-            ${!isActive(c) ? '<span class="badge b-Expired">Inactive</span>' : ''}</div></div></td>
+            ${c.deleteInHours !== undefined ? delTag(c) : !isActive(c) ? '<span class="badge b-Expired">Inactive</span>' : ''}</div></div></td>
           <td>${contactIcons(c)}</td>
           <td class="hide-sm"><div class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</div>${c.type === 'Company' && c.emails ? `<div class="muted" style="font-size:11px">${String(c.emails).split(',').length} emails</div>` : ''}</td>
           <td class="hide-sm">${esc(c.lastPurchase || '—')}</td>
@@ -886,7 +891,7 @@
     const sum = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
     const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0">${esc(c.name)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${badge(c.status || 'Active')}</h3>
-        <div class="muted"><span class="mono">${esc(c.cid)}</span>${copyBtn(c.cid, 'CID')} · customer since ${esc(fmtWhen(c.registeredAt))}</div></div></div>
+        <div class="muted"><span class="mono">${esc(c.cid)}</span>${copyBtn(c.cid, 'CID')} · customer since ${esc(fmtWhen(c.registeredAt))}</div>${c.deleteInHours !== undefined ? delTag(c) : ''}</div></div>
         <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn ghost sm" data-close>Close</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
