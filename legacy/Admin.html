@@ -1294,7 +1294,8 @@
             ${it.dur === 'custom' ? `<input data-k="days" type="number" min="1" value="${esc(it.days)}" placeholder="Days, e.g. 45" style="margin-top:6px">` : ''}</div>
         </div>
         <div class="grid g3">
-          <div class="field"><label>Start</label><button type="button" class="dp-input" data-dp="startDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.startDate) || 'Pick a date')}</span></button></div>
+          <div class="field"><label>Start date</label><button type="button" class="dp-input" data-dp="startDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.startDate) || 'Pick a date')}</span></button>
+            ${it.renewFrom ? `<a href="#" class="muted" data-renfrom="${i}" style="display:inline-block;margin-top:6px;font-size:12px">${it.startDate === it.renewFrom ? 'Start today instead' : 'Continue from current expiry (' + esc(fmtDate(it.renewFrom)) + ')'}</a>` : ''}</div>
           <div class="field"><label>Expiry <span class="muted">· auto</span></label><button type="button" class="dp-input" data-dp="expiryDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.expiryDate) || 'Pick a date')}</span></button></div>
           <div class="field"><label>Price (${esc(CFG.currency)})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}"></div>
         </div>
@@ -1333,6 +1334,8 @@
       if (k === 'costUsd' || k === 'usdRate') { if (k === 'costUsd' && !v) it.cost = ''; costFromUsd(it); $('[data-k="cost"]', row).value = it.cost; }
       if (live || e.type === 'change') recalc();
     });
+    $$('#items [data-renfrom]').forEach(a => a.onclick = e => { e.preventDefault(); const it = INV.items[+a.dataset.renfrom];
+      it.startDate = it.startDate === it.renewFrom ? today() : it.renewFrom; setExpiry(it); renderItems(); recalc(); });
     $$('#items [data-rm]').forEach(b => b.onclick = () => { INV.items.splice(+b.dataset.rm, 1); renderItems(); recalc(); });
     // custom calendar: picking Start recalculates Expiry from the Duration
     $$('#items [data-dp]').forEach(b => b.onclick = () => {
@@ -1401,7 +1404,7 @@
 
   function startRenew(subId){
     const s = D.subscriptions.find(x => x.subId === subId); if (!s) return;
-    const start = s.expiryDate && s.expiryDate >= D.today ? s.expiryDate : D.today;
+    const start = D.today;   // renewals start today by default; the Start date stays editable
     let months = 1;
     if (s.startDate && s.expiryDate) {
       const [a, b] = [s.startDate, s.expiryDate].map(d => d.split('-').map(Number));
@@ -1411,7 +1414,7 @@
     const variant = String(s.plan || '').split(' · ')[0];
     renderNewInvoice({ cid: s.cid, renewOf: [s.subId],
       items: [{ service: s.service, plan: variant, dur, months: +dur, startDate: start, expiryDate: addMonths(start, +dur),
-                price: s.price, cost: s.cost || '', costUsd: '', details: '', accountEmail: '' }] });
+                renewFrom: s.expiryDate && s.expiryDate > start ? s.expiryDate : '', price: s.price, cost: s.cost || '', costUsd: '', details: '', accountEmail: '' }] });
     go('newinv');
   }
 
@@ -1580,8 +1583,10 @@
           ${it.accountEmail ? row('Account email', esc(it.accountEmail)) : ''}</div>
         <div class="item"><b>Subscription</b>
           ${row('Plan', esc(s.service))}${row('Plan type', esc(s.plan))}
-          ${row('Start', esc(s.startDate))}${row('Expiry', esc(s.expiryDate))}
+          <div class="sumrow"><span class="muted">Start</span><span class="sv-date">${esc(s.startDate || '—')}<button type="button" class="btn ghost sm icon-only sv-edit" id="svEdit" title="Edit start date" aria-label="Edit start date">${ICON_PEN}</button></span></div>
+          ${row('Expiry', esc(s.expiryDate || '—'))}
           ${row('Days left', s.daysLeft == null ? '—' : s.daysLeft >= 0 ? s.daysLeft : 'expired ' + (-s.daysLeft) + ' day(s) ago')}
+          <div id="svEditBox" class="sv-editbox" hidden></div>
           ${row('Price', money(s.price))}${row('Your cost', money(s.cost || it.cost || 0))}${it.costUsd ? row('Your cost ($)', '$' + it.costUsd) : ''}
           ${row('Profit', money((s.price || 0) - (s.cost || it.cost || 0)))}</div>
       </div>
@@ -1595,6 +1600,53 @@
     $$('[data-renew]', m).forEach(b => b.addEventListener('click', () => m.remove()));
     bindCommon('.modal');
     if ($('#svInv', m)) $('#svInv', m).onclick = e => { e.preventDefault(); m.remove(); openInvoice(inv.invoiceId); };
+    $('#svEdit', m).onclick = () => subDatesEditor(m, s, it);
+  }
+
+  /** Plan length of a subscription: from its invoice line, else from its current start → expiry */
+  function subDur(s, it){
+    if (Number(it.days)) return { days: Number(it.days) };
+    if (Number(it.months)) return { months: Number(it.months) };
+    if (s.startDate && s.expiryDate) {
+      const [a, b] = [s.startDate, s.expiryDate].map(d => d.split('-').map(Number));
+      const mo = (b[0] - a[0]) * 12 + (b[1] - a[1]);
+      if (mo > 0 && addMonths(s.startDate, mo) === s.expiryDate) return { months: mo };
+      const d = dayDiff(s.startDate, s.expiryDate);
+      if (d > 0) return { days: d };
+    }
+    return { months: 1 };
+  }
+  const dayDiff = (a, b) => { const [x, y] = [a, b].map(d => d.split('-').map(Number)); return Math.round((Date.UTC(y[0], y[1] - 1, y[2]) - Date.UTC(x[0], x[1] - 1, x[2])) / 864e5); };
+  const durText = d => d.days ? d.days + ' day' + (d.days > 1 ? 's' : '') : d.months + ' month' + (d.months > 1 ? 's' : '');
+
+  /** Inline editor in Subscription Details: a new Start recalculates Expiry (plan length), Days left and Status */
+  function subDatesEditor(m, s, it){
+    const box = $('#svEditBox', m); if (!box.hidden) return;
+    const dur = subDur(s, it), plus = d => dur.days ? addDays(d, dur.days) : addMonths(d, dur.months);
+    const st = { startDate: s.startDate || today(), expiryDate: s.expiryDate || plus(s.startDate || today()) }, auto = { on: true };
+    box.hidden = false;
+    box.innerHTML = `<div class="grid g2">${dpField('startDate', 'Start date', st.startDate)}${dpField('expiryDate', 'Expiry date', st.expiryDate)}</div>
+      <div class="muted" id="svAuto" style="font-size:12px;margin:-2px 0 6px"></div>
+      <div class="sumrow"><span class="muted nowrap">After saving</span><span id="svPrev" class="row" style="gap:8px;justify-content:flex-end"></span></div>
+      <div id="svMsg"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:6px"><button type="button" class="btn ghost sm" id="svCancel">Cancel</button><button type="button" class="btn sm" id="svSave">Save dates</button></div>`;
+    const draw = () => {
+      $('[data-dp="startDate"] span', box).textContent = fmtDate(st.startDate) || 'Pick a date';
+      $('[data-dp="expiryDate"] span', box).textContent = fmtDate(st.expiryDate) || 'Pick a date';
+      $('#svAuto', box).innerHTML = auto.on ? `Expiry follows the plan length: start + ${durText(dur)}. Pick an expiry to override it.` : `Expiry set by hand. <a href="#" id="svReset">Use start + ${durText(dur)}</a>`;
+      if ($('#svReset', box)) $('#svReset', box).onclick = e => { e.preventDefault(); auto.on = true; st.expiryDate = plus(st.startDate); draw(); };
+      const dl = st.expiryDate ? dayDiff(D.today, st.expiryDate) : null, bad = !st.expiryDate || dayDiff(st.startDate, st.expiryDate) <= 0;
+      $('#svPrev', box).innerHTML = bad ? '<span style="color:var(--neg)">Expiry must be after the start</span>'
+        : `${dl >= 0 ? dl + ' day(s) left' : 'expired ' + (-dl) + ' day(s) ago'} ${subBadge(Object.assign({}, s, { daysLeft: dl }))}`;
+      $('#svSave', box).disabled = !!bad;
+    };
+    bindDp(box, st, 'startDate', v => { if (v && auto.on) st.expiryDate = plus(v); draw(); });
+    bindDp(box, st, 'expiryDate', () => { auto.on = st.expiryDate === plus(st.startDate); draw(); });
+    draw();
+    $('#svCancel', box).onclick = () => { box.hidden = true; box.innerHTML = ''; };
+    $('#svSave', box).onclick = e => busy(e.currentTarget, () => api('adminUpdateSubDates', s.subId, st.startDate, st.expiryDate)
+      .then(async () => { toast('Dates saved: ' + fmtDate(st.startDate) + ' → ' + fmtDate(st.expiryDate)); await load(); m.remove(); subView(s.subId); },
+        err => { $('#svMsg', box).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
   }
 
   /* ---------------- READY MAILS (pre-made accounts for 1-month subscriptions) ---------------- */

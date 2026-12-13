@@ -116,7 +116,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.6';
+const SERVER_VERSION = '3.7';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -851,6 +851,34 @@ function adminSetSubStatus(token, subId, status) {
   updateRow_(SHEETS.SUBS, subId, { status: status });
   log_(admin, 'SUB_STATUS', subId + ' ' + status);
   return true;
+}
+
+/** Change a subscription's start / expiry dates (admin). Also keeps the matching invoice line in step,
+ *  so the invoice, Overview, Subscriptions tab and customer portal all show the same period. */
+function adminUpdateSubDates(token, subId, startDate, expiryDate) {
+  const admin = requireAdmin_(token);
+  const ok = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && parseDate_(d); };
+  if (!ok(startDate)) throw new Error('Pick a valid start date.');
+  if (!ok(expiryDate)) throw new Error('Pick a valid expiry date.');
+  if (daysBetween_(startDate, expiryDate) <= 0) throw new Error('Expiry must be after the start date.');
+  return withLock_(function () {
+    const sub = findBy_(SHEETS.SUBS, 'subId', subId) || fail_('Subscription not found.');
+    const oldStart = sub.startDate, oldExp = sub.expiryDate;
+    updateRow_(SHEETS.SUBS, subId, { startDate: parseDate_(startDate), expiryDate: parseDate_(expiryDate) });
+    const inv = sub.invoiceId && findBy_(SHEETS.BILLS, 'invoiceId', sub.invoiceId);
+    if (inv) {
+      let items = [];
+      try { items = JSON.parse(inv.itemsJson || '[]'); } catch (e) { items = []; }
+      const it = items.find(function (x) { return x.service === sub.service && x.expiryDate === oldExp && (!oldStart || x.startDate === oldStart); })
+        || items.find(function (x) { return x.service === sub.service && x.expiryDate === oldExp; });
+      if (it) {
+        it.startDate = startDate; it.expiryDate = expiryDate;
+        updateRow_(SHEETS.BILLS, sub.invoiceId, { itemsJson: JSON.stringify(items), itemsText: itemsText_(items) });
+      }
+    }
+    log_(admin, 'SUB_DATES', subId + ' ' + (oldStart || '?') + '→' + (oldExp || '?') + ' => ' + startDate + '→' + expiryDate);
+    return subView_(findBy_(SHEETS.SUBS, 'subId', subId), todayStr_());
+  });
 }
 
 /** Send one reminder email now */
