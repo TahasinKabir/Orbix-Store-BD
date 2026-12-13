@@ -291,7 +291,7 @@
         <div class="inv-brand"><img src="${ORBIX_MARK}" alt="Orbix logo"><div><div class="inv-store">${esc(storeTitle())}</div>
           <div class="muted">${esc(CFG.tagline)}</div>${invContactRow()}</div></div>
         <div class="right"><div style="font-size:20px;font-weight:800">INVOICE</div>
-          <div class="mono">${esc(inv.invoiceId)}</div><div class="muted">${esc(String(inv.date).slice(0,10))}</div>
+          <div class="mono">${esc(inv.invoiceId)}</div>${inv.orderId ? `<div class="mono muted">${esc(inv.orderId)}</div>` : ''}<div class="muted">${esc(String(inv.date).slice(0,10))}</div>
           <div style="margin-top:4px">${badge(inv.status)}</div></div>
       </div>
       <div class="inv-cols">
@@ -302,6 +302,7 @@
           ${addr && hasAiPlan(inv) ? `<div><span>Billing address</span><b>${esc(addr)}</b></div>` : ''}</div></div>
         <div><div class="inv-h">Invoice details</div>
           <div class="inv-kv tight"><div><span>Invoice number</span><b class="mono">${esc(inv.invoiceId)}</b></div>
+          ${inv.orderId ? `<div><span>Order ID</span><b class="mono">${esc(inv.orderId)}</b></div>` : ''}
           <div><span>Date of issue</span><b>${esc(String(inv.date).slice(0,10))}</b></div>
           <div><span>Payment method</span><b>${PaymentMethodBadge(pm.type === 'Mobile' ? 'bKash' : 'Bank', { plain: true })}</b></div></div></div>
       </div>

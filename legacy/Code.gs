@@ -43,6 +43,7 @@ const CONFIG = {
   CURRENCY: '৳',
   CID_PREFIX: 'CID-',                   // CID-2601J = year 26 · customer no. 01 · J (month joined)
   INV_PREFIX: 'INV-',
+  OID_PREFIX: 'OID-',      // one Order ID per order (store request or admin order); a request keeps it when billed
 
   DEFAULT_ADMIN_ID: 'admin',            // used only the first time setup() runs
   DEFAULT_ADMIN_PASSWORD: 'Orbix@2026', // change after first login (Admin → Settings)
@@ -123,7 +124,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.23';
+const SERVER_VERSION = '3.24';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -140,9 +141,9 @@ const SHEETS = {
   BILLS: {
     name: 'Invoices',
     headers: ['Invoice ID', 'Date', 'CID', 'Customer Name', 'Items', 'Subtotal', 'Discount', 'Payment Method',
-              'Charge %', 'Charge', 'Total', 'Paid', 'Due', 'Status', 'Notes', 'Created By', 'Items JSON', 'Cost', 'Profit', 'Charge ৳ (flat)', 'Charge Cost'],
+              'Charge %', 'Charge', 'Total', 'Paid', 'Due', 'Status', 'Notes', 'Created By', 'Items JSON', 'Cost', 'Profit', 'Charge ৳ (flat)', 'Charge Cost', 'Order ID'],
     keys:    ['invoiceId', 'date', 'cid', 'name', 'itemsText', 'subtotal', 'discount', 'method',
-              'feePct', 'fee', 'total', 'paid', 'due', 'status', 'notes', 'createdBy', 'itemsJson', 'cost', 'profit', 'feeFlat', 'feeCost'],
+              'feePct', 'fee', 'total', 'paid', 'due', 'status', 'notes', 'createdBy', 'itemsJson', 'cost', 'profit', 'feeFlat', 'feeCost', 'orderId'],
     textCols: [1, 3],
   },
   PAYMENTS: {
@@ -171,10 +172,10 @@ const SHEETS = {
     name: 'Requests',
     headers: ['Request ID', 'Date', 'CID', 'Customer Name', 'WhatsApp', 'Product ID', 'Product', 'Plan', 'Months',
               'Price', 'Cost', 'Payment Method', 'Customer Note', 'Status', 'Invoice ID', 'Handled By',
-              'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit'],
+              'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
-              'fee', 'feeCost', 'total', 'profit'],
+              'fee', 'feeCost', 'total', 'profit', 'orderId'],
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -374,7 +375,7 @@ function registerCustomer(form) {
   if (res.existing) return res;
   const c = findBy_(SHEETS.CUSTOMERS, 'cid', res.cid);
   const req = createRequest_(c, p, plan, data.paymentMethod, 'New registration', { isNew: true });
-  res.requestId = req.requestId; res.product = p.name; res.plan = plan.name;
+  res.requestId = req.requestId; res.orderId = req.orderId; res.product = p.name; res.plan = plan.name;
   try { sendWelcome_(res.cid, data); } catch (e) {}
   return res;
 }
@@ -435,6 +436,46 @@ function assignMissingAvatars_() {
     return n;
   });
 }
+/* ---------- Order IDs (OID-00001) ----------
+   One number sequence over requests (store / admin) and invoices. An invoice made from a request keeps the
+   request's OID. Numbers are never reused: ORDER_SEQ remembers the highest one ever given out. */
+function nextOrderId_() {
+  let max = Math.max(parseInt(getProp_('ORDER_SEQ'), 10) || 0,
+    maxNum_(readRows_(SHEETS.REQUESTS), 'orderId'), maxNum_(readRows_(SHEETS.BILLS), 'orderId'));
+  max++;
+  PropertiesService.getScriptProperties().setProperty('ORDER_SEQ', String(max));
+  return CONFIG.OID_PREFIX + String(max).padStart(5, '0');
+}
+/** Gives older requests and invoices an OID, oldest first (runs on dashboard load + daily job). */
+function assignMissingOrderIds_() {
+  const has = function (r) { return String(r.orderId || '').trim() !== ''; };
+  if (readRows_(SHEETS.REQUESTS).every(has) && readRows_(SHEETS.BILLS).every(has)) return 0;
+  return withLock_(function () {
+    const reqs = readRows_(SHEETS.REQUESTS), bills = readRows_(SHEETS.BILLS);
+    const reqOfInv = {};
+    reqs.forEach(function (r) { if (r.invoiceId) reqOfInv[r.invoiceId] = r; });
+    const t = function (d) { const x = d instanceof Date || Object.prototype.toString.call(d) === '[object Date]' ? d.getTime() : Date.parse(String(d || '')); return isNaN(x) ? 0 : x; };
+    const todo = [];
+    reqs.forEach(function (r) { if (r.requestId && !has(r)) todo.push({ k: 'r', row: r, at: t(r.date), id: r.requestId }); });
+    bills.forEach(function (b) { if (b.invoiceId && !has(b) && !reqOfInv[b.invoiceId]) todo.push({ k: 'b', row: b, at: t(b.date), id: b.invoiceId }); });
+    todo.sort(function (a, b) { return a.at - b.at || String(a.id).localeCompare(String(b.id)); });
+    let n = 0;
+    todo.forEach(function (x) {
+      const oid = nextOrderId_();
+      x.row.orderId = oid;
+      if (x.k === 'r') updateRow_(SHEETS.REQUESTS, x.id, { orderId: oid }); else updateRow_(SHEETS.BILLS, x.id, { orderId: oid });
+      n++;
+    });
+    // invoices billed from a request share its OID
+    bills.forEach(function (b) {
+      const r = reqOfInv[b.invoiceId];
+      if (r && !has(b) && has(r)) { updateRow_(SHEETS.BILLS, b.invoiceId, { orderId: r.orderId }); n++; }
+    });
+    if (n) log_('system', 'ORDER_IDS_ASSIGNED', n + ' order(s)');
+    return n;
+  });
+}
+
 /** Customer portal: change my avatar (CID + an avatar for their gender) */
 function setCustomerAvatar(cidInput, avatar) {
   const cid = normCid_(cidInput);
@@ -493,7 +534,7 @@ function lookupCustomer(cidInput, by) {
   const purchases = [];
   invoices.forEach(function (inv) {
     inv.items.forEach(function (it) {
-      const p = { invoiceId: inv.invoiceId, date: String(inv.date).slice(0, 10), service: it.service, plan: it.plan,
+      const p = { invoiceId: inv.invoiceId, orderId: inv.orderId || '', date: String(inv.date).slice(0, 10), service: it.service, plan: it.plan,
         months: num_(it.months), startDate: it.startDate, expiryDate: it.expiryDate, paymentStatus: inv.status };
       if (show) p.price = num_(it.price);
       purchases.push(p);
@@ -511,7 +552,7 @@ function lookupCustomer(cidInput, by) {
     purchases: purchases,
     subscriptions: subs,
     requests: readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }).map(function (r) {
-      return { requestId: r.requestId, date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status) }; })
+      return { requestId: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status) }; })
       .sort(byDesc_('requestId')),
     summary: {
       purchases: purchases.length,
@@ -570,6 +611,7 @@ function adminDashboard(token) {
   requireAdmin_(token);
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
+  try { assignMissingOrderIds_(); } catch (e) { log_('system', 'ORDER_ID_FAIL', e.message); }
   const today = todayStr_();
   const customers = readRows_(SHEETS.CUSTOMERS);
   const pendingDelete = unconvertedCustomers_(customers);
@@ -783,8 +825,10 @@ function adminCreateInvoice(token, b) {
 
   const res = withLock_(function () {
     const invoiceId = nextId_(readRows_(SHEETS.BILLS), 'invoiceId', CONFIG.INV_PREFIX, 5);
+    const fromReq = b.requestId ? findBy_(SHEETS.REQUESTS, 'requestId', b.requestId) : null;
+    const orderId = (fromReq && String(fromReq.orderId || '').trim()) || nextOrderId_();
     appendRow_(SHEETS.BILLS, {
-      invoiceId: invoiceId, date: new Date(), cid: cid, name: customer.name, itemsText: itemsText_(items),
+      invoiceId: invoiceId, orderId: orderId, date: new Date(), cid: cid, name: customer.name, itemsText: itemsText_(items),
       subtotal: calc.subtotal, discount: calc.discount, method: calc.method, feePct: calc.feePct, feeFlat: calc.feeFlat, fee: calc.fee,
       total: calc.total, paid: paid, due: round2_(calc.total - paid), status: statusOf_(calc.total, paid),
       notes: clean_(b.notes), createdBy: admin, itemsJson: JSON.stringify(items),
@@ -811,8 +855,8 @@ function adminCreateInvoice(token, b) {
     [].concat(b.renewOf || []).forEach(function (subId) {
       if (subId && findBy_(SHEETS.SUBS, 'subId', subId)) updateRow_(SHEETS.SUBS, subId, { status: 'Renewed' });
     });
-    log_(admin, 'CREATE_INVOICE', invoiceId + ' ' + cid + ' total=' + calc.total);
-    return { invoiceId: invoiceId };
+    log_(admin, 'CREATE_INVOICE', invoiceId + ' ' + orderId + ' ' + cid + ' total=' + calc.total);
+    return { invoiceId: invoiceId, orderId: orderId };
   });
 
   if (b.emailInvoice) {
@@ -1292,6 +1336,7 @@ function adminCreateRequest(token, r) {
 function dailyJob() {
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
+  try { assignMissingOrderIds_(); } catch (e) { log_('system', 'ORDER_ID_FAIL', e.message); }
   try { autoReleaseReadyMails_(todayStr_()); } catch (e) { log_('system', 'READY_MAIL_RELEASE_FAIL', e.message); }
   try { markInactiveCustomers_(); } catch (e) { log_('system', 'INACTIVE_FAIL', e.message); }
   const result = sendPendingReminders_();
@@ -1700,6 +1745,7 @@ function emailInvoice_(invoiceId) {
   totals.push(['Total', money_(inv.total)], ['Paid', money_(inv.paid)], ['Due', money_(inv.due)]);
   const addr = [c.address, c.city, c.postalCode].filter(String).join(', ');
   const billTo = [['CID', c.cid], ['Name', c.name]];
+  if (inv.orderId) billTo.unshift(['Order ID', inv.orderId]);
   if (c.email) billTo.push(['Email', c.email]);
   if (addr && invItemsMatch_(inv, /claude|chat\s*gpt|\bgpt\b/i)) billTo.push(['Billing address', addr]);
   let pay = '<p style="color:#047857"><b>Paid in full — thank you!</b></p>';
@@ -1723,7 +1769,7 @@ function emailInvoice_(invoiceId) {
     '<li><b>Full Policy:</b> For complete guidelines, please review the <a href="' + CLAUDE_POLICY_URL_ + '">Claude Usage Policy</a>.</li></ul></div>' : '';
   const mail = {
     to: c.email, name: CONFIG.BRAND, replyTo: replyTo_(),
-    subject: CONFIG.BRAND + ' invoice ' + inv.invoiceId + ' — ' + inv.status,
+    subject: CONFIG.BRAND + ' invoice ' + inv.invoiceId + (inv.orderId ? ' · ' + inv.orderId : '') + ' — ' + inv.status,
     htmlBody: wrapEmail_('<h2 style="margin:0">Invoice ' + inv.invoiceId + '</h2><p style="color:#6b7280;margin:2px 0 12px">' + inv.date.slice(0, 10) + '</p>' +
       '<p style="margin:0 0 4px"><b>Bill to</b></p>' + table_(billTo) + '<br>' +
       table_(rows, true) + '<br>' + table_(totals) + pay + claude),
@@ -1922,7 +1968,7 @@ function requestProduct(r) {
   cache.put(rl, String(n + 1), 600);
   const res = createRequest_(c, p, plan, method ? method.name : '', r.note);
   // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
-  return { requestId: res.requestId, product: res.product, plan: res.plan, price: res.price, months: res.months, cid: cid };
+  return { requestId: res.requestId, orderId: res.orderId, product: res.product, plan: res.plan, price: res.price, months: res.months, cid: cid };
 }
 
 /* ============================== REVIEWS ==============================
@@ -2010,14 +2056,15 @@ function createRequest_(c, p, plan, methodName, note, src) {
   const res = withLock_(function () {
     ensureHeaders_(SHEETS.REQUESTS);               // adds the new charge / profit column titles on older sheets
     const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
-    appendRow_(SHEETS.REQUESTS, { requestId: id, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
+    const orderId = nextOrderId_();
+    appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
       productId: p.productId, product: p.name, plan: plan.name, months: plan.months, price: plan.price, cost: plan.cost,
       method: methodName || '', note: clean_(note), status: 'Processing', invoiceId: '', handledBy: '',
       fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit });
-    return { requestId: id, product: p.name, plan: plan.name, price: plan.price, months: plan.months, total: q.total, profit: q.profit };
+    return { requestId: id, orderId: orderId, product: p.name, plan: plan.name, price: plan.price, months: plan.months, total: q.total, profit: q.profit };
   });
   // The website's admin panel turns Log lines into notifications (bell + pop-up): NEW_ORDER = new customer, REQUEST = existing customer.
-  log_(src.by || c.cid, src.isNew ? 'NEW_ORDER' : 'REQUEST', res.requestId + ' · ' + c.name + ' (' + c.cid + ') · ' + p.name + ' / ' + plan.name +
+  log_(src.by || c.cid, src.isNew ? 'NEW_ORDER' : 'REQUEST', res.orderId + ' · ' + c.name + ' (' + c.cid + ') · ' + p.name + ' / ' + plan.name +
     ' · ' + money_(q.total || plan.price));
   if (!src.by) orderEmail_(c, p, plan, methodName, note, res, !!src.isNew);
   return res;
@@ -2030,7 +2077,7 @@ function orderEmail_(c, p, plan, methodName, note, res, isNew) {
     if (!to) throw new Error('No admin email is set. Add one in Settings → Contact.');
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Daily email limit reached.');
     const url = String(ScriptApp.getService().getUrl() || '').replace(/\/+$/, '');
-    const rows = [['Request', res.requestId], ['Customer', c.name + ' (' + c.cid + ')' + (isNew ? ' · NEW customer' : '')],
+    const rows = [['Order ID', res.orderId], ['Request', res.requestId], ['Customer', c.name + ' (' + c.cid + ')' + (isNew ? ' · NEW customer' : '')],
       ['WhatsApp', c.whatsapp ? { html: '<a href="https://wa.me/' + c.whatsapp + '">+' + c.whatsapp + '</a>' } : '—']];
     if (c.email) rows.push(['Email', c.email]);
     rows.push(['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)]);
@@ -2038,7 +2085,7 @@ function orderEmail_(c, p, plan, methodName, note, res, isNew) {
     const pm = methodByName_(methodName);
     rows.push(['Payment method', pm ? (pm.label || pm.name) : (methodName || '—')], ['Note', note || '—'], ['Time', Utilities.formatDate(new Date(), tz_(), 'd MMM yyyy, h:mm a')]);
     MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
-      subject: (isNew ? '🆕 New customer order ' : '🛒 New order ') + res.requestId + ': ' + p.name + ' — ' + c.name + ' (' + c.cid + ')',
+      subject: (isNew ? '🆕 New customer order ' : '🛒 New order ') + res.orderId + ': ' + p.name + ' — ' + c.name + ' (' + c.cid + ')',
       htmlBody: wrapEmail_('<h3 style="margin-top:0">' + (isNew ? 'New customer just registered and ordered' : 'New order from the store') + '</h3>' +
         table_(rows) + (url ? '<p style="margin-top:16px"><a href="' + url + '/admin" style="background:#22d3ee;color:#04111d;padding:10px 16px;' +
         'border-radius:8px;text-decoration:none;font-weight:700">Open Admin Panel</a></p>' : '')) });

@@ -564,7 +564,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister }) {
     <Modal open onOpenChange={o => { if (!o) onClose(); }} title={done ? 'Request sent' : 'Order'} size="lg">
       {done ? <div className="mform center">
         <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
-        <p>Your request <b className="mono">{done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you shortly.</p>
+        <p>Your order <b className="mono">{done.orderId || done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you shortly.</p>
         <div className="mrow">
           <Button size="lg" onClick={onClose}>Close</Button>
           <a className="btn lg" target="_blank" rel="noopener" href={MESSENGER}>Message us on Messenger</a>
@@ -746,7 +746,7 @@ function Account({ acc, onBack, onShop, onReview, onSwitch, onAvatar }) {
   const canPick = true;
   const saveAv = async () => { setAvBusy(true); setAvErr(''); try { const r = await run('setCustomerAvatar', c.cid, avSel); onAvatar(r.avatar); setAvOpen(false); toast('Avatar updated'); } catch (x) { setAvErr(errMsg(x)); } finally { setAvBusy(false); } };
   const invs = {};
-  purchases.forEach(p => { const i = invs[p.invoiceId] = invs[p.invoiceId] || { id: p.invoiceId, date: p.date, status: p.paymentStatus, items: [] }; i.items.push(p); });
+  purchases.forEach(p => { const i = invs[p.invoiceId] = invs[p.invoiceId] || { id: p.invoiceId, oid: p.orderId, date: p.date, status: p.paymentStatus, items: [] }; i.items.push(p); });
   const invList = Object.values(invs).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
   const left = x => x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago';
   return (
@@ -782,15 +782,15 @@ function Account({ acc, onBack, onShop, onReview, onSwitch, onAvatar }) {
       {tab === 'inv' && <div className="card tabfade">
         <h3>My invoices</h3>
         {invList.length ? <div className="inv-list">{invList.map(i => <div className="inv-row" key={i.id}>
-          <div><div className="mono b">{i.id}</div><div className="muted small">{i.date}</div></div>
+          <div><div className="mono b">{i.id}</div>{i.oid && <div className="mono muted small">{i.oid}</div>}<div className="muted small">{i.date}</div></div>
           <div className="inv-items">{i.items.map((p, k) => <div key={k}><b>{p.service}</b>{p.plan && <span className="muted"> · {p.plan}</span>}{p.expiryDate && <span className="muted small"> · until {p.expiryDate}</span>}</div>)}</div>
-          <div className="mrow"><Html html={badge(i.status)} /><a className="btn line sm" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, please send me invoice ${i.id}. My CID is ${c.cid}.`)}>Get PDF</a></div>
+          <div className="mrow"><Html html={badge(i.status)} /><a className="btn line sm" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, please send me invoice ${i.id}${i.oid ? ' (' + i.oid + ')' : ''}. My CID is ${c.cid}.`)}>Get PDF</a></div>
         </div>)}</div> : <p className="muted">No invoices yet.</p>}
       </div>}
       {tab === 'req' && <div className="card tabfade">
         <h3>My product requests</h3>
-        {requests.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Request</th><th>Product / plan</th><th className="hide-sm">Date</th><th>Status</th></tr></thead><tbody>
-          {requests.map(r => <tr key={r.requestId}><td className="mono">{r.requestId}</td><td><b>{r.product}</b><div className="muted">{r.plan}</div></td>
+        {requests.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Order ID</th><th>Product / plan</th><th className="hide-sm">Date</th><th>Status</th></tr></thead><tbody>
+          {requests.map(r => <tr key={r.requestId}><td className="mono">{r.orderId || r.requestId}</td><td><b>{r.product}</b><div className="muted">{r.plan}</div></td>
             <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>)}
         </tbody></table></div> : <p className="muted">No requests yet. <a href="#products" onClick={onShop}>Browse products</a></p>}
       </div>}

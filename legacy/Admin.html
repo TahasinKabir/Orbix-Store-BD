@@ -70,7 +70,7 @@
   <div id="app" class="hidden">
     <div class="tabs">
       <button class="tab on" data-tab="overview">Overview</button>
-      <button class="tab" data-tab="requests">Requests <span id="reqCount"></span></button>
+      <button class="tab" data-tab="requests">Order Updates <span id="reqCount"></span></button>
       <button class="tab" data-tab="customers">Customers</button>
       <button class="tab" data-tab="newinv">New Order</button>
       <button class="tab" data-tab="invoices">Invoices</button>
@@ -865,7 +865,7 @@
         <div class="stat click" onclick="go('customers')"><div class="k">Active customers</div><div class="v">${s.activeSubs ?? s.customers ?? 0}</div><div class="sub">bought in the last ${CFG.activeDays || 40} days</div></div>
         <div class="stat click" onclick="go('customers')"><div class="k">Last month's users</div><div class="v">${s.lastMonthUsers ?? 0}</div><div class="sub">new in ${esc(LM)} · ${s.lastMonthBuyers ?? 0} bought</div></div>
         <div class="stat click" onclick="go('subs')"><div class="k">Expiring soon</div><div class="v" style="color:var(--amber)">${(R.soon || []).length}</div><div class="sub">${SD} days or less left</div></div>
-        <div class="stat click" onclick="go('requests')"><div class="k">Requests processing</div><div class="v" style="color:var(--cyan)">${s.newRequests ?? 0}</div></div>
+        <div class="stat click" onclick="go('requests')"><div class="k">Orders processing</div><div class="v" style="color:var(--cyan)">${s.newRequests ?? 0}</div></div>
         <div class="stat"><div class="k">Sales this month</div><div class="v">${money(s.monthSales)}</div><div class="sub">invoices this month</div></div>
         <div class="stat click" onclick="go('reports')"><div class="k">Profit this month</div><div class="v" style="color:var(--pos)">${money(s.monthProfit || 0)}</div></div>
         <div class="stat click" onclick="go('reports')"><div class="k">Last month's profit</div><div class="v" style="color:var(--pos)">${money(s.lastMonthProfit || 0)}</div><div class="sub">${esc(LM)}</div></div>
@@ -1100,6 +1100,8 @@
   const copyIcon = (text, label) => text ? `<button class="copy-btn" data-copy="${esc(text)}" title="Copy ${esc(label)}" aria-label="Copy ${esc(label)}">${COPY_SVG}</button>` : '';
   /** Click-to-copy: clicking the text in the surrounding .cp copies it (no icon) */
   const copyBtn = (text, label) => text ? `<span class="copy-src" hidden data-copy-text="${esc(text)}" data-copy-label="${esc(label)}"></span>` : '';
+  /** Order ID tag (OID-00001): click the tag to copy it, like CID / INV */
+  const oidTag = (oid, cls) => oid ? `<span class="cp mono oid-tag${cls ? ' ' + cls : ''}" title="Click to copy">${esc(oid)}${copyBtn(oid, 'Order ID')}</span>` : '';
   function copyText(t){
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied: ' + t), () => {
       const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Copied: ' + t);
@@ -1459,14 +1461,12 @@
     const p = D.products.find(x => x.plans.some(pl => Number(pl.price) > 0)) || D.products[0];
     const pl0 = p && p.plans[0];
     const it = { service: p ? p.name : '', plan: pl0 ? pl0.name : '', dur: String(pl0 ? planMonths(pl0) : 1), months: pl0 ? planMonths(pl0) : 1, days: '', startDate: today(),
-                 expiryDate: '', details: '', accountEmail: '', price: '', cost: '', costUsd: '', usdRate: defRate() };
+                 expiryDate: '', details: '', accountEmail: '', price: '', cost: '' };
     setExpiry(it); autoPrice(it); return it;
   }
   /** BDT per US$ — from Settings (USD rate), 122 if not set */
   const defRate = () => Number(CFG.usdRate) > 0 ? Number(CFG.usdRate) : 122;
   const r2c = n => Math.round((Number(n) || 0) * 100) / 100;
-  /** Your cost (৳) = Dollar price × BDT rate, whenever a dollar price is given */
-  const costFromUsd = it => { if (Number(it.costUsd) > 0) it.cost = r2c(Number(it.costUsd) * (Number(it.usdRate) || defRate())); };
   function addMonths(dateStr, m){
     if (!dateStr || !m) return '';
     const [y, mo, d] = dateStr.split('-').map(Number);
@@ -1488,26 +1488,38 @@
     if (!v) return;
     // Each plan is priced for its own duration — no per-month multiplying.
     if (Number(v.price)) it.price = Number(v.price);
-    if (Number(v.costUsd)) it.costUsd = Number(v.costUsd);
+    // Costing price (৳) straight from the product; older plans saved only in $ are converted once with the USD rate
     if (Number(v.cost)) it.cost = Number(v.cost);
-    costFromUsd(it);
+    else if (Number(v.costUsd)) it.cost = r2c(Number(v.costUsd) * defRate());
   }
 
+  /** The next Order ID (shown on a new order before it is saved; the server gives the real one) */
+  function nextOid(){
+    let max = 0;
+    [].concat(D.requests || [], D.invoices || []).forEach(x => { const n = parseInt(String(x.orderId || '').replace(/\D/g, ''), 10); if (n > max) max = n; });
+    return 'OID-' + String(max + 1).padStart(5, '0');
+  }
   function renderNewInvoice(prefill){
     if (prefill || !INV) INV = Object.assign({ cid: '', items: [blankItem()], discount: 0, discountPct: 0, method: CFG.methods[0].name, payStatus: 'due', paid: 0, trxId: '', notes: '', renewOf: [], emailInvoice: true }, prefill || {});
-    INV.items.forEach(it => { if (!it.dur) it.dur = it.days ? 'custom' : String(it.months || 1); if (!it.expiryDate) setExpiry(it); if (!it.usdRate) it.usdRate = defRate(); });
+    INV.items.forEach(it => { if (!it.dur) it.dur = it.days ? 'custom' : String(it.months || 1); if (!it.expiryDate) setExpiry(it); delete it.costUsd; delete it.usdRate; });
+    const oid = INV.orderId || nextOid();
     $('#tab-newinv').innerHTML = `
       <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)" id="invGrid">
         <div class="card">
-          <h3>New order ${INV.renewOf.length ? '<span class="badge b-Renewed">Renewal</span>' : ''}${INV.requestId ? ' <span class="badge b-New">From ' + esc(INV.requestId) + '</span>' : ''}</h3>
+          <h3>New order ${INV.renewOf.length ? '<span class="badge b-Renewed">Renewal</span>' : ''}${INV.requestId ? ' <span class="badge b-New">From Order Updates</span>' : ''}</h3>
           <div class="field"><label>Customer (CID, Email, or Phone) *</label>
             <div id="iCidPick"></div>
             <div id="iCust" class="muted" style="margin-top:6px"></div></div>
-          <div id="items"></div>
-          <div class="row"><button class="btn ghost sm" id="addItem">+ Add item</button><span id="bulkWrap"></span></div>
+          <div id="iLocked" class="ol-locked ${INV.cid ? 'hidden' : ''}">Pick a customer first. The product list opens right after.</div>
+          <div id="iLines" class="${INV.cid ? '' : 'hidden'}">
+            <div class="ol-title"><b>Product list</b><span class="muted">One line per item</span></div>
+            <div id="items"></div>
+            <div class="row"><button class="btn ghost sm" id="addItem">+ Add item</button><span id="bulkWrap"></span></div>
+          </div>
         </div>
         <div class="card">
-          <h3>Final bill</h3>
+          <div class="row between" style="margin-bottom:12px"><h3 style="margin:0">Final bill</h3>
+            <span class="oid-wrap">${INV.orderId ? oidTag(oid) : `<span class="mono oid-tag oid-next" title="This Order ID is given when you create the order">${esc(oid)}</span>`}</span></div>
           <div class="field"><label>Payment method</label>
             <div class="seg seg-2" id="iPm">${CFG.methods.map(x => `<button type="button" data-pm="${esc(x.name)}" class="${INV.method === x.name ? 'on' : ''}">${pmLogo(x.name)}${esc(pmLabel(x.name))}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ''}</button>`).join('')}</div></div>
           <div id="iWarn">${invWarn(INV.method)}</div>
@@ -1530,8 +1542,13 @@
       </div>`;
     if (innerWidth < 760) $('#invGrid').style.gridTemplateColumns = '1fr';
     renderItems(); recalc(); showCust();
-    custPicker($('#iCidPick'), { cid: INV.cid, onChange: cid => { INV.cid = cid; showCust(); } });
-    $('#addItem').onclick = () => { INV.items.push(blankItem()); renderItems(); recalc(); };
+    custPicker($('#iCidPick'), { cid: INV.cid, onChange: cid => {
+      const was = !!INV.cid; INV.cid = cid; showCust();
+      $('#iLocked').classList.toggle('hidden', !!cid); $('#iLines').classList.toggle('hidden', !cid);
+      if (cid && !was) { renderItems(true); $('#iLines').classList.add('ol-in'); }
+    } });
+    $('#addItem').onclick = () => { INV.items.push(blankItem()); renderItems(); recalc();
+      const last = $$('#items .oline').pop(); if (last) { last.classList.add('ol-new'); $('select', last)?.focus(); } };
     $$('#iPm [data-pm]').forEach(b => b.onclick = () => { INV.method = b.dataset.pm; $$('#iPm [data-pm]').forEach(x => x.classList.toggle('on', x === b)); $('#iWarn').innerHTML = invWarn(INV.method); recalc(); });
     $('#iDisc').oninput = e => { INV.discountPct = e.target.value; recalc(); };
     $('#iPaid').oninput = e => { INV.paid = e.target.value; recalc(); };
@@ -1669,62 +1686,68 @@
     };
   }
 
-  function renderItems(){
+  function renderItems(stagger){
     const prodOpts = it => D.products.map(p => `<option ${it.service === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
       `<option value="__other" ${!productByName(it.service) ? 'selected' : ''}>Others…</option>`;
+    const cur = esc(CFG.currency);
     $('#items').innerHTML = INV.items.map((it, i) => {
       const p = productByName(it.service), other = it.service !== '' && !p;
+      const more = it.showMore || it.accountEmail || it.details;
       return `
-      <div class="item" data-i="${i}">
-        <div class="row between" style="margin-bottom:8px"><b>Item ${i + 1}</b>${INV.items.length > 1 ? `<button class="btn ghost sm" data-rm="${i}">Remove</button>` : ''}</div>
-        <div class="grid g3">
-          <div class="field"><label>Plan</label><select data-k="svcSel">${prodOpts(it)}</select>
+      <div class="item oline${stagger ? ' ol-stag' : ''}" data-i="${i}" style="${stagger ? `animation-delay:${i * 60}ms` : ''}">
+        <div class="ol-head"><span class="ol-n">${i + 1}</span>
+          <span class="ol-sum"><b>${esc(it.service || 'New item')}</b>${it.plan ? `<span class="muted"> · ${esc(it.plan)}</span>` : ''}</span>
+          <span class="ol-lp" data-lp></span>
+          ${INV.items.length > 1 ? `<button class="btn ghost sm icon-only ol-rm" data-rm="${i}" title="Remove item" aria-label="Remove item">${CP_ICO.x}</button>` : ''}</div>
+        <div class="ol-grid">
+          <div class="field"><label>Product</label><select data-k="svcSel">${prodOpts(it)}</select>
             ${other || it.service === '' ? `<input data-k="service" value="${esc(it.service)}" placeholder="Product / website name" style="margin-top:6px">` : ''}</div>
           <div class="field"><label>Plan</label>${p && p.plans.length ? `<select data-k="plan">${p.plans.map(v => `<option ${it.plan === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>`
             : `<input data-k="plan" value="${esc(it.plan)}" placeholder="Personal / Shared">`}</div>
           <div class="field"><label>Duration</label><select data-k="dur">${[1,2,3,6,12].map(d => `<option value="${d}" ${String(it.dur) === String(d) ? 'selected' : ''}>${durLabel(d)}</option>`).join('')}<option value="custom" ${it.dur === 'custom' ? 'selected' : ''}>Custom days</option></select>
             ${it.dur === 'custom' ? `<input data-k="days" type="number" min="1" value="${esc(it.days)}" placeholder="Days, e.g. 45" style="margin-top:6px">` : ''}</div>
-        </div>
-        <div class="grid g3">
           <div class="field"><label>Start date</label><button type="button" class="dp-input" data-dp="startDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.startDate) || 'Pick a date')}</span></button>
             ${it.renewFrom ? `<a href="#" class="muted" data-renfrom="${i}" style="display:inline-block;margin-top:6px;font-size:12px">${it.startDate === it.renewFrom ? 'Start today instead' : 'Continue from current expiry (' + esc(fmtDate(it.renewFrom)) + ')'}</a>` : ''}</div>
           <div class="field"><label>Expiry <span class="muted">· auto</span></label><button type="button" class="dp-input" data-dp="expiryDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.expiryDate) || 'Pick a date')}</span></button></div>
-          <div class="field"><label>Price (${esc(CFG.currency)})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}"></div>
         </div>
-        <div class="grid g3">
-          <div class="field"><label>Dollar Price ($) <span class="muted">· private</span></label><input type="number" min="0" step="0.01" data-k="costUsd" value="${esc(it.costUsd)}" placeholder="18"></div>
-          <div class="field"><label>BDT Rate per Dollar (${esc(CFG.currency)}/$)</label><input type="number" min="0" step="0.01" data-k="usdRate" value="${esc(it.usdRate)}" placeholder="${esc(defRate())}"></div>
-          <div class="field"><label>Your cost (${esc(CFG.currency)}) <span class="muted">· $ × rate</span></label><input type="number" min="0" step="0.01" data-k="cost" value="${esc(it.cost)}" placeholder="0"></div>
+        <div class="ol-price">
+          <div class="field"><label>Costing Price (${cur}) <span class="ol-priv">admin only</span></label><input type="number" min="0" step="0.01" data-k="cost" value="${esc(it.cost)}" placeholder="0"></div>
+          <div class="field"><label>Selling Price (${cur})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}" placeholder="0"></div>
+          <button type="button" class="ol-more-btn" data-more="${i}" aria-expanded="${more ? 'true' : 'false'}">${more ? 'Hide' : 'Add'} account email &amp; notes</button>
         </div>
-        <div class="field"><label>Account email <span class="muted">(optional)</span></label><input data-k="accountEmail" value="${esc(it.accountEmail)}" placeholder="staff1@company.com"></div>
-        <div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (profile, screen, login notes…)</span></label>
-          <textarea data-k="details" style="min-height:56px" placeholder="Profile 2, 4K, renew on the 7th">${esc(it.details)}</textarea></div>
+        ${more ? `<div class="ol-more">
+          <div class="field"><label>Account email <span class="muted">(optional)</span></label><input data-k="accountEmail" value="${esc(it.accountEmail)}" placeholder="staff1@company.com"></div>
+          <div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (profile, screen, login notes…)</span></label>
+            <textarea data-k="details" style="min-height:48px" placeholder="Profile 2, 4K, renew on the 7th">${esc(it.details)}</textarea></div></div>` : ''}
       </div>`; }).join('');
+    lineProfits();
+    $$('#items [data-more]').forEach(b => b.onclick = () => { const it = INV.items[+b.dataset.more];
+      it.showMore = !(it.showMore || it.accountEmail || it.details); if (!it.showMore) { it.accountEmail = ''; it.details = ''; } renderItems(); recalc(); });
     $$('#items [data-k]').forEach(inp => inp.oninput = inp.onchange = e => {
       const i = +e.target.closest('[data-i]').dataset.i, k = e.target.dataset.k, it = INV.items[i], v = e.target.value;
       const live = e.type === 'input' && e.target.tagName !== 'SELECT';
       if (k === 'svcSel') {
         if (e.type !== 'change') return;
-        if (v === '__other') { it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; it.costUsd = ''; }
-        else { it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.costUsd = ''; it.cost = '';
+        if (v === '__other') { it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; }
+        else { it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = '';
           if (p && p.plans[0]) { it.dur = String(planMonths(p.plans[0])); setExpiry(it); } autoPrice(it); }
         return renderItems(), recalc();
       }
       if (k === 'dur') { if (e.type !== 'change') return; it.dur = v; setExpiry(it);
         const p = productByName(it.service), cur = p && p.plans.find(x => x.name === it.plan);
         const twin = p && v !== 'custom' && p.plans.find(x => planMonths(x) === +v && (!cur || planType(x) === planType(cur)));
-        if (twin && twin.name !== it.plan) { it.plan = twin.name; it.costUsd = ''; it.cost = ''; autoPrice(it); }
+        if (twin && twin.name !== it.plan) { it.plan = twin.name; it.cost = ''; autoPrice(it); }
         return renderItems(), recalc(); }
-      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.costUsd = ''; it.cost = '';
+      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.cost = '';
         const p = productByName(it.service), pl = p && p.plans.find(x => x.name === v);
         if (pl) { it.dur = String(planMonths(pl)); setExpiry(it); }
         autoPrice(it); return renderItems(), recalc(); }
       it[k] = v;
       const row = $(`[data-i="${i}"]`);
       if (k === 'days') { setExpiry(it); autoPrice(it); $('[data-dp="expiryDate"] span', row).textContent = fmtDate(it.expiryDate);
-        $('[data-k="price"]', row).value = it.price; $('[data-k="cost"]', row).value = it.cost; $('[data-k="costUsd"]', row).value = it.costUsd; }
-      if (k === 'costUsd' || k === 'usdRate') { if (k === 'costUsd' && !v) it.cost = ''; costFromUsd(it); $('[data-k="cost"]', row).value = it.cost; }
-      if (live || e.type === 'change') recalc();
+        $('[data-k="price"]', row).value = it.price; $('[data-k="cost"]', row).value = it.cost; }
+      if (k === 'service' || k === 'plan') { const sm = $('.ol-sum', row); if (sm) sm.innerHTML = `<b>${esc(it.service || 'New item')}</b>${it.plan ? `<span class="muted"> · ${esc(it.plan)}</span>` : ''}`; }
+      if (live || e.type === 'change') { recalc(); lineProfits(); }
     });
     $$('#items [data-renfrom]').forEach(a => a.onclick = e => { e.preventDefault(); const it = INV.items[+a.dataset.renfrom];
       it.startDate = it.startDate === it.renewFrom ? today() : it.renewFrom; setExpiry(it); renderItems(); recalc(); });
@@ -1743,6 +1766,12 @@
     });
   }
 
+  /** Small per-line profit (selling − costing) in each item header */
+  function lineProfits(){
+    $$('#items .oline').forEach(row => { const it = INV.items[+row.dataset.i], el = $('[data-lp]', row); if (!it || !el) return;
+      const pr = (Number(it.price) || 0) - (Number(it.cost) || 0);
+      el.innerHTML = Number(it.price) ? `<span style="color:${pr >= 0 ? 'var(--pos)' : 'var(--neg)'}">${pr >= 0 ? '+' : '−'}${money(Math.abs(pr))}</span>` : ''; });
+  }
   function calc(subtotal, discount, methodName){
     const m = methodOf(methodName) || { fee: 0, flat: 0 };
     const r2 = n => Math.round(n * 100) / 100;
@@ -1760,18 +1789,17 @@
     if (INV.payStatus === 'full') INV.paid = c.total;
     const paid = Number(INV.paid) || 0;
     const costSum = INV.items.reduce((t, it) => t + (Number(it.cost) || 0), 0);
-    const usdSum = INV.items.reduce((t, it) => t + (Number(it.costUsd) || 0), 0);
-    const profit = c.base - costSum + c.fee - c.feeCost;
+    const margin = r2c(c.fee - c.feeCost);                   // bKash: 1.85% charged = 0.85% cash-out cost + 1% to your profit
+    const profit = r2c(c.base - costSum + margin);           // (selling − discount − costing) + bKash 1%
     $('#iSum').innerHTML = `
-      <div class="sumrow"><span>Subtotal (${INV.items.length} item${INV.items.length > 1 ? 's' : ''})</span><span>${money(sub)}</span></div>
+      <div class="sumrow"><span>Subtotal · selling (${INV.items.length} item${INV.items.length > 1 ? 's' : ''})</span><span>${money(sub)}</span></div>
       ${Number(INV.discount) ? `<div class="sumrow"><span>Discount (${esc(pct)}%)</span><span>− ${money(INV.discount)}</span></div>` : ''}
       <div class="sumrow"><span>${pmLogo(INV.method)}${esc(pmLabel(INV.method))} charge${(c.feePct || c.feeFlat) ? ' (' + chargeText(c.feePct, c.feeFlat) + ')' : ''}</span><span>${money(c.fee)}</span></div>
       <div class="sumrow total"><span>Customer pays</span><span>${money(c.total)}</span></div>
       <div class="private">
-        <div class="sumrow"><span>Your cost${usdSum ? ` ($${Math.round(usdSum * 100) / 100})` : ''}</span><span>${money(costSum)}</span></div>
-        ${c.fee ? `<div class="sumrow"><span>bKash cash-out you pay (${chargeText((methodOf(INV.method) || {}).costPct, 0) || '0%'})</span><span>${money(c.feeCost)}</span></div>
-        <div class="sumrow"><span>bKash processing margin</span><span>${money(c.fee - c.feeCost)}</span></div>` : ''}
+        <div class="sumrow"><span>Total costing price</span><span>${money(costSum)}</span></div>
         <div class="sumrow" style="color:${profit >= 0 ? 'var(--pos)' : 'var(--neg)'};font-weight:700"><span>Your profit</span><span>${money(profit)}</span></div>
+        ${margin ? `<div class="profit-note">includes +${esc(r2c((Number((methodOf(INV.method) || {}).fee) || 0) - (Number((methodOf(INV.method) || {}).costPct) || 0)))}% ${esc(pmLabel(INV.method))} processing margin (${money(margin)})</div>` : ''}
       </div>
       <div class="sumrow"><span>Paid now</span><span>${money(paid)}</span></div>
       <div class="sumrow" style="font-weight:800;color:${c.total - paid > 0 ? 'var(--neg)' : 'var(--pos)'}"><span>Due</span><span>${money(Math.max(0, c.total - paid))}</span></div>
@@ -1790,7 +1818,7 @@
       INV = null;
       await load();
       go('invoices');
-      toast(`${r.invoiceId} created${r.emailed ? ' & emailed' : ''}${r.emailError ? ' (email failed: ' + r.emailError + ')' : ''}`);
+      toast(`${r.orderId ? r.orderId + ' · ' : ''}${r.invoiceId} created${r.emailed ? ' & emailed' : ''}${r.emailError ? ' (email failed: ' + r.emailError + ')' : ''}`);
       openInvoice(r.invoiceId);
     } catch (err) { $('#iMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
   }
@@ -1815,7 +1843,7 @@
   function invoiceWaText(inv, c){
     const bdt = n => 'BDT ' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
     const mm = methodOf(inv.method) || {};
-    const lines = [`*Invoice ${inv.invoiceId} – ${CFG.storeName || CFG.brand}*`, '', `*CID:* ${c.cid}`, `*Name:* ${c.name}`, `*Date:* ${String(inv.date).slice(0, 10)}`, '', '*Items:*'];
+    const lines = [`*Invoice ${inv.invoiceId} – ${CFG.storeName || CFG.brand}*`, '', ...(inv.orderId ? [`*Order ID:* ${inv.orderId}`] : []), `*CID:* ${c.cid}`, `*Name:* ${c.name}`, `*Date:* ${String(inv.date).slice(0, 10)}`, '', '*Items:*'];
     (inv.items || []).forEach((it, i) => lines.push(`${i + 1}. ${it.service}${it.plan ? ' – ' + it.plan : ''}${it.accountEmail ? ' (' + it.accountEmail + ')' : ''}`,
       `   ${it.startDate}${it.expiryDate ? ' → ' + it.expiryDate : ''} · ${bdt(it.price)}`));
     lines.push('', `*Subtotal:* ${bdt(inv.subtotal)}`);
@@ -1838,17 +1866,17 @@
   /* ---------------- INVOICES ---------------- */
   function renderInvoices(){
     const q = ($('#invQ')?.value || '').toLowerCase(), st = $('#invSt')?.value || '';
-    const list = D.invoices.filter(b => (!st || b.status === st) && (!q || [b.invoiceId, b.cid, b.name, b.itemsText].join(' ').toLowerCase().includes(q)));
+    const list = D.invoices.filter(b => (!st || b.status === st) && (!q || [b.invoiceId, b.orderId, b.cid, b.name, b.itemsText].join(' ').toLowerCase().includes(q)));
     const keepFocus = document.activeElement?.id === 'invQ';
     $('#tab-invoices').innerHTML = `
       <div class="card">
         <div class="row" style="margin-bottom:12px">
-          <input id="invQ" placeholder="Search invoice, CID, name, service…" value="${esc(q)}" style="max-width:320px">
+          <input id="invQ" placeholder="Search OID, invoice, CID, name, service…" value="${esc(q)}" style="max-width:320px">
           <select id="invSt" style="max-width:160px"><option value="">All status</option>${['Unpaid','Partial','Paid'].map(s => `<option ${st === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
           <span class="muted">${list.length} invoice(s) · due ${money(list.reduce((s, b) => s + b.due, 0))}</span>
         </div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="hide-sm">Items</th><th class="hide-sm">Method</th><th>Total</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>
-        ${list.map(b => `<tr><td class="mono">${esc(b.invoiceId)}<div class="muted">${esc(String(b.date).slice(0,10))}</div></td>
+        ${list.map(b => `<tr><td class="mono nowrap">${esc(b.invoiceId)}${b.orderId ? `<div>${oidTag(b.orderId, 'sm')}</div>` : ''}<div class="muted">${esc(String(b.date).slice(0,10))}</div></td>
           <td><b>${esc(b.name)}</b><div class="muted mono">${esc(b.cid)}</div></td>
           <td class="hide-sm" style="max-width:260px">${esc(b.itemsText)}</td><td class="hide-sm">${methodBadge(b.method)}</td>
           <td>${money(b.total)}<div class="muted" style="font-size:11px">profit ${money(b.profit)}</div></td><td>${money(b.due)}</td><td>${badge(b.status)}</td>
@@ -2311,17 +2339,17 @@
     $('#tab-requests').innerHTML = `
       <div class="card">
         <div class="row between" style="margin-bottom:10px">
-          <h3 style="margin:0">Product requests</h3>
+          <h3 style="margin:0">Order Updates</h3>
           <button class="btn" id="newReq">+ New request</button>
         </div>
         <div class="filters" style="margin-bottom:12px">
-          <input id="reqQ" type="search" placeholder="Search CID or name…" value="${esc(REQ_Q)}" autocomplete="off">
+          <input id="reqQ" type="search" placeholder="Search OID, CID or name…" value="${esc(REQ_Q)}" autocomplete="off">
           <select id="reqS" aria-label="Status">${REQ_STATUSES.map(([v, l]) => `<option value="${v}" ${REQ_F === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <select id="reqP" aria-label="Product"><option value="">All products</option>${prods.map(p => `<option ${REQ_P === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
           <button class="btn ghost sm hidden" id="reqClear">Clear filters</button>
           <span class="muted" id="reqCountTxt"></span>
         </div>
-        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th>Request</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th class="hide-sm">Pays via</th><th>Status</th><th class="right">Actions</th></tr></thead>
+        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th>Order</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th class="hide-sm">Pays via</th><th>Status</th><th class="right">Actions</th></tr></thead>
         <tbody id="reqRows"></tbody></table></div>
       </div>`;
     $('#reqQ').oninput = e => { REQ_Q = e.target.value; renderReqRows(); };
@@ -2335,11 +2363,11 @@
     const q = REQ_Q.trim().toLowerCase(), qs = squash(REQ_Q);
     const list = D.requests.filter(r =>
       (REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
-      (!q || [r.cid, r.name, r.requestId].join(' ').toLowerCase().includes(q) || (qs && [r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
+      (!q || [r.orderId, r.cid, r.name, r.requestId].join(' ').toLowerCase().includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
     $('#reqRows').innerHTML = list.map(r => `<tr>
-          <td class="mono"><b>${esc(r.requestId)}</b></td>
+          <td class="nowrap">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></td>
           <td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
           <td><b>${esc(r.product)}</b><div class="muted">${esc(r.plan)}</div></td>
           <td class="right"><b>${money(Number(r.total) || r.price)}</b></td>
@@ -2363,8 +2391,8 @@
     const total = Number(r.total) || sell + fee, net = r.profit !== '' && r.profit != null ? Number(r.profit) : sell - cost + fee - feeCost;
     const row = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const when = String(r.date || '');
-    const m = modal(`<div class="row between"><div><h3 style="margin:0">${esc(r.requestId)} ${badge(r.status)}</h3>
-        <div class="muted">Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
+    const m = modal(`<div class="row between"><div><h3 style="margin:0" class="row">${r.orderId ? oidTag(r.orderId, 'lg') : esc(r.requestId)} ${badge(r.status)}</h3>
+        <div class="muted">${r.orderId ? 'Request ' + esc(r.requestId) + ' · ' : ''}Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
         <button class="btn ghost sm" data-close>Close</button></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Customer</b>
@@ -2372,7 +2400,7 @@
           ${row('Contact', contactCell(Object.assign({}, c, { name: c.name || r.name })))}</div>
         <div class="item"><b>Request</b>
           ${row('Product', esc(r.product))}${row('Plan', esc(r.plan))}
-          ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}</div>
+          ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}${r.orderId ? row('Order ID', oidTag(r.orderId)) : ''}</div>
       </div>
       <div class="item"><b>Price breakdown</b>
         ${row('Selling price', money(sell))}
@@ -2391,7 +2419,7 @@
     bindCopy('.modal');
     $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
       if (b.dataset.st === r.status) return;
-      busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast(r.requestId + ' → ' + b.dataset.st); await load(); },
+      busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast((r.orderId || r.requestId) + ' → ' + b.dataset.st); await load(); },
         e => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }));
     });
     $('#rvDel', m).onclick = e => {
@@ -2402,10 +2430,10 @@
     if ($('#rvInv', m)) $('#rvInv', m).onclick = () => {
       m.remove();
       const months = Number(r.months) || 1, dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
-      renderNewInvoice({ cid: r.cid, requestId: r.requestId, method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
+      renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
         notes: r.note ? 'Request note: ' + r.note : '',
         items: [{ service: r.product, plan: String(r.plan || ''), dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
-                  price: r.price, cost: r.cost || '', costUsd: '', details: r.note || '', accountEmail: '' }] });
+                  price: r.price, cost: r.cost || '', details: r.note || '', accountEmail: '' }] });
       go('newinv');
     };
   }

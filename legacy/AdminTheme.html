@@ -715,6 +715,35 @@
   .cp:has(> .copy-src){cursor:copy;border-radius:6px;transition:background .15s ease,color .15s ease}
   .cp:has(> .copy-src):hover{background:var(--panel2)}
   .cp.cp-done{background:rgba(48,209,88,.16)!important}
+  /* Order ID tag (OID-00001) */
+  .oid-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:7px;font-size:12px;font-weight:600;letter-spacing:.2px;
+    background:rgba(10,132,255,.10);color:var(--blue,#0a84ff);border:1px solid rgba(10,132,255,.22);white-space:nowrap;line-height:1.5}
+  .oid-tag.sm{font-size:11px;padding:0 6px;margin-top:3px}
+  .oid-tag.lg{font-size:15px;padding:3px 10px}
+  .oid-tag.oid-next{background:transparent;color:var(--muted);border-style:dashed;cursor:help}
+  .oid-tag.cp:has(> .copy-src):hover{background:rgba(10,132,255,.18)}
+  /* New order: customer first, then the product list line by line */
+  .ol-locked{margin-top:14px;padding:18px;border:1.5px dashed var(--line);border-radius:12px;color:var(--muted);text-align:center;font-size:13px}
+  .ol-title{display:flex;align-items:baseline;gap:10px;margin:16px 0 8px} .ol-title .muted{font-size:12px}
+  #iLines.ol-in{animation:olIn .28s ease both}
+  .oline{padding:12px 14px;margin-bottom:10px;border-radius:12px}
+  .oline.ol-stag,.oline.ol-new{animation:olIn .32s ease both}
+  @keyframes olIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .ol-head{display:flex;align-items:center;gap:10px;margin-bottom:8px;min-height:28px}
+  .ol-n{width:22px;height:22px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--ink,#1d1d1f);color:var(--on-ink,#fff)}
+  .ol-sum{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+  .ol-lp{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+  .ol-rm{width:28px;height:28px;padding:0}.ol-rm svg{width:14px;height:14px}
+  .ol-grid{display:grid;grid-template-columns:1.3fr 1.2fr 1fr 1fr 1fr;gap:8px}
+  .ol-grid .field,.ol-price .field{margin-bottom:6px}
+  .ol-grid label,.ol-price label{font-size:11px}
+  .ol-price{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;padding-top:6px;border-top:1px dashed var(--line)}
+  .ol-priv{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:0 5px;margin-left:4px}
+  .ol-more-btn{background:none;border:0;color:var(--blue,#0a84ff);font-size:12px;cursor:pointer;padding:0 0 14px;white-space:nowrap}
+  .ol-more{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:4px}
+  .profit-note{font-size:11.5px;color:var(--muted);text-align:right;margin:-2px 0 4px}
+  @media(max-width:1100px){.ol-grid{grid-template-columns:repeat(3,1fr)}}
+  @media(max-width:600px){.ol-grid{grid-template-columns:1fr 1fr}.ol-price{grid-template-columns:1fr 1fr}.ol-more-btn{grid-column:1/-1;text-align:left;padding:0 0 6px}.ol-more{grid-template-columns:1fr}}
 </style>
 
 
