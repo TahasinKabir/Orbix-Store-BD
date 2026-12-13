@@ -135,7 +135,7 @@ app.get('/api/live', async (req, res) => {
  * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
-const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE'];   // REGISTER is covered by its NEW_ORDER line
+const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
 async function adminSession(req, res) {
   const token = String(req.get('x-admin-token') || '').trim().slice(0, 200);
   res.set('Cache-Control', 'no-store');
