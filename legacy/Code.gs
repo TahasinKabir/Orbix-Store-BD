@@ -56,7 +56,8 @@ const CONFIG = {
   RENEWAL_GRACE_DAYS: 10,               // a plan that expired 10 days ago or less still counts as active
   EXPIRED_WATCH_DAYS: 7,                // show expired-not-renewed subs in your digest (and Today's reminders) for 7 days
   SOON_DAYS: 3,                         // Overview "Expiring within 3 days" card + manual reminder queue
-  SENT_KEEP_DAYS: 30,                   // "Reminders Sent" keeps a notified, unrenewed sub up to 30 days after expiry
+  SENT_KEEP_DAYS: 15,                   // Reminders Sent / Follow-up drop a sub that is still not renewed 15 days after expiry,
+                                        // and a reminder with no reply 15 days after it was sent
   FOLLOWUP_DAYS: 2,                     // Today's reminders keeps expired subs through day 2 after expiry (follow-up), then only in Expired
   DAILY_HOUR: 9,                        // daily job runs ~9 AM (sheet time zone)
 
@@ -119,7 +120,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.15';
+const SERVER_VERSION = '3.16';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -1300,7 +1301,7 @@ function dailyJob() {
 function buildReminders_(today) {
   const customers = {};
   readRows_(SHEETS.CUSTOMERS).forEach(function (c) { customers[c.cid] = c; });
-  const due = [], expired = [], soon = [], queue = [], sentList = [], waitList = [];
+  const due = [], expired = [], soon = [], queue = [], sentList = [], waitList = [], followList = [];
   readRows_(SHEETS.SUBS).forEach(function (s) {
     if (s.status !== 'Active' || !s.expiryDate) return;
     const v = subView_(s, today);
@@ -1320,14 +1321,22 @@ function buildReminders_(today) {
     // Where the sub goes on the Overview:
     //  queue (Today's reminders) = needs a message now; sentList (Reminders Sent) = notified, waiting for / tracking the reply;
     //  waitList = "Will let us know" (out of the follow-up queue). Declined subs go nowhere.
+    //  followList (Follow-up) = said "Renew later": each with its note and check-back date.
+    //  Auto-remove after SENT_KEEP_DAYS (15): not renewed 15 days after expiry, or no reply 15 days after the reminder.
     const off = v.declined || v.reply === 'Wait';
-    const snoozed = v.reply === 'Later' && v.replyDate && v.replyDate > today;
-    v.checkBack = !off && v.reply === 'Later' && !!v.replyDate && v.replyDate <= today && v.daysLeft >= -CONFIG.SENT_KEEP_DAYS &&
-      !(v.last && v.last.at.slice(0, 10) === today);
-    const needsAction = !off && !snoozed && ((((inSoon || followUp) && !v.sent)) || v.checkBack);
+    const K = CONFIG.SENT_KEEP_DAYS;
+    const sentDays = v.last ? daysBetween_(v.last.at.slice(0, 10), today) : 0;
+    const keepUntil = v.reply ? addDaysStr_(v.expiryDate, K)                                   // replied: 15 days after expiry
+      : (v.last ? [addDaysStr_(v.last.at.slice(0, 10), K), addDaysStr_(v.expiryDate, K)].sort()[0] : today);   // no reply: 15 days after sent
+    v.dropIn = daysBetween_(today, keepUntil);                                                   // days until auto-removed
+    const kept = v.inCycle && v.dropIn >= 0;
+    v.checkBack = false;
+    const needsAction = !off && v.reply !== 'Later' && (inSoon || followUp) && !v.sent;
     if (needsAction) queue.push(v);
-    else if (!off && v.inCycle && v.daysLeft >= -CONFIG.SENT_KEEP_DAYS) sentList.push(v);
+    else if (!off && kept && v.reply === 'Later') followList.push(v);
+    else if (!off && kept) sentList.push(v);
     else if (v.reply === 'Wait' && v.inCycle && !v.declined) waitList.push(v);
+    v.sentDays = sentDays;
   });
   const unpaid = readRows_(SHEETS.BILLS).map(adminInvoice_).filter(function (b) { return b.due > 0; })
     .map(function (b) { const c = customers[b.cid] || {}; b.whatsapp = c.whatsapp || ''; b.messenger = c.messenger || ''; return b; });
@@ -1341,6 +1350,8 @@ function buildReminders_(today) {
   return {
     due: due, expired: expired, soon: soon, queue: queue, unpaid: unpaid,
     sent: sentList.sort(function (a, b) { return String(b.last.at).localeCompare(String(a.last.at)); }),
+    follow: followList.sort(function (a, b) { return String(a.replyDate || '9999').localeCompare(String(b.replyDate || '9999')) || a.daysLeft - b.daysLeft; }),
+    keepDays: CONFIG.SENT_KEEP_DAYS,
     wait: waitList.sort(function (a, b) { return String(b.replyAt).localeCompare(String(a.replyAt)); }), soonDays: CONFIG.SOON_DAYS, followUpDays: CONFIG.FOLLOWUP_DAYS,
     pending: due.filter(function (d) { return !d.sentToday && d.email; }).length,
     unpaidTotal: sum_(unpaid, 'due'),
