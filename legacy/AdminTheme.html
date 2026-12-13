@@ -511,11 +511,14 @@
     .cpick .cp-rtop b,.cpick .cp-pname b{white-space:normal}
     .cpick .cp-meta{flex-direction:column;gap:3px}
     .cpick .cp-meta span{white-space:normal;word-break:break-all;overflow:visible}
+  }
   /* ---- Reminders Sent (v3.11) ---- */
   .cnt-badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 7px;margin-left:6px;border-radius:980px;background:var(--line);color:var(--text);font-size:12px;font-weight:700;vertical-align:2px;font-variant-numeric:tabular-nums}
   .rp-pend{background:var(--line);color:var(--muted)} .rp-wait{background:var(--line);color:var(--text)} .rp-dec{background:var(--bad-bg);color:var(--bad-fg)}
   .rs-at{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;white-space:nowrap}
-  .rs-at svg{width:14px;height:14px;color:var(--ok-fg);flex:none}
+  .rs-at svg{width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;display:block}
+  .rs-at .tk-1{color:var(--muted)} .rs-at .tk-2{color:#34B7F1}
+  :root:not([data-theme=dark]) .rs-at .tk-2{color:#0A84D6}
   .rp-note{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);max-width:260px}
   .rp-note span:first-child{color:var(--text);white-space:normal}
   .rp-date{display:inline-flex;align-items:center;gap:4px} .rp-date svg{width:12px;height:12px}
