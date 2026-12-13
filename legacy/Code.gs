@@ -56,6 +56,7 @@ const CONFIG = {
   RENEWAL_GRACE_DAYS: 10,               // a plan that expired 10 days ago or less still counts as active
   EXPIRED_WATCH_DAYS: 7,                // show expired-not-renewed subs in your digest (and Today's reminders) for 7 days
   SOON_DAYS: 3,                         // Overview "Expiring within 3 days" card + manual reminder queue
+  SENT_KEEP_DAYS: 30,                   // "Reminders Sent" keeps a notified, unrenewed sub up to 30 days after expiry
   FOLLOWUP_DAYS: 2,                     // Today's reminders keeps expired subs through day 2 after expiry (follow-up), then only in Expired
   DAILY_HOUR: 9,                        // daily job runs ~9 AM (sheet time zone)
 
@@ -149,9 +150,11 @@ const SHEETS = {
   SUBS: {
     name: 'Subscriptions',
     headers: ['Sub ID', 'CID', 'Customer Name', 'Service', 'Plan', 'Start Date', 'Expiry Date', 'Price',
-              'Invoice ID', 'Status', 'Last Reminder', 'Reminders Sent', 'Cost', 'Manual Reminder At', 'Manual Reminder Via', 'Declined At'],
+              'Invoice ID', 'Status', 'Last Reminder', 'Reminders Sent', 'Cost', 'Manual Reminder At', 'Manual Reminder Via', 'Declined At',
+              'Reply Status', 'Reply Note', 'Reply Check Back', 'Reply At'],
     keys:    ['subId', 'cid', 'name', 'service', 'plan', 'startDate', 'expiryDate', 'price',
-              'invoiceId', 'status', 'lastReminder', 'remindersSent', 'cost', 'nudgeAt', 'nudgeVia', 'declinedAt'],
+              'invoiceId', 'status', 'lastReminder', 'remindersSent', 'cost', 'nudgeAt', 'nudgeVia', 'declinedAt',
+              'replyStatus', 'replyNote', 'replyDate', 'replyAt'],
     textCols: [1, 2, 9],
   },
   PRODUCTS: {
@@ -238,7 +241,7 @@ function doPost(e) {
     adminAddExpense: adminAddExpense, adminDeleteExpense: adminDeleteExpense,
     adminSaveProduct: adminSaveProduct, adminDeleteProduct: adminDeleteProduct,
     adminUpdateRequest: adminUpdateRequest, adminDeleteRequest: adminDeleteRequest, adminSavePolicy: adminSavePolicy,
-    adminSendEmail: adminSendEmail, adminCreateRequest: adminCreateRequest, adminRenewalDraft: adminRenewalDraft, adminMarkReminderSent: adminMarkReminderSent, adminSetReminderDeclined: adminSetReminderDeclined, adminGetQr: adminGetQr, adminSaveSettings: adminSaveSettings,
+    adminSendEmail: adminSendEmail, adminCreateRequest: adminCreateRequest, adminRenewalDraft: adminRenewalDraft, adminMarkReminderSent: adminMarkReminderSent, adminSetReminderDeclined: adminSetReminderDeclined, adminSetReminderReply: adminSetReminderReply, adminGetQr: adminGetQr, adminSaveSettings: adminSaveSettings,
     adminMonthlyReport: adminMonthlyReport, adminEmailMonthlyReport: adminEmailMonthlyReport,
     adminSaveReadyMail: adminSaveReadyMail, adminAssignReadyMail: adminAssignReadyMail,
     adminReleaseReadyMail: adminReleaseReadyMail, adminDeleteReadyMail: adminDeleteReadyMail, adminRenewReadyMail: adminRenewReadyMail,
@@ -1273,7 +1276,7 @@ function dailyJob() {
 function buildReminders_(today) {
   const customers = {};
   readRows_(SHEETS.CUSTOMERS).forEach(function (c) { customers[c.cid] = c; });
-  const due = [], expired = [], soon = [], queue = [];
+  const due = [], expired = [], soon = [], queue = [], sentList = [], waitList = [];
   readRows_(SHEETS.SUBS).forEach(function (s) {
     if (s.status !== 'Active' || !s.expiryDate) return;
     const v = subView_(s, today);
@@ -1286,10 +1289,21 @@ function buildReminders_(today) {
     v.sentToday = s.lastReminder === today;
     Object.assign(v, reminderState_(s, v, today));
     delete v.nudgeAt; delete v.nudgeVia; delete v.declinedAt;
+    delete v.replyStatus;
     if (CONFIG.REMIND_DAYS_BEFORE.indexOf(v.daysLeft) >= 0) due.push(v);
     if (inSoon) soon.push(v);
     if (v.daysLeft < 0) expired.push(v);
-    if ((inSoon || followUp) && !v.declined) queue.push(v);
+    // Where the sub goes on the Overview:
+    //  queue (Today's reminders) = needs a message now; sentList (Reminders Sent) = notified, waiting for / tracking the reply;
+    //  waitList = "Will let us know" (out of the follow-up queue). Declined subs go nowhere.
+    const off = v.declined || v.reply === 'Wait';
+    const snoozed = v.reply === 'Later' && v.replyDate && v.replyDate > today;
+    v.checkBack = !off && v.reply === 'Later' && !!v.replyDate && v.replyDate <= today && v.daysLeft >= -CONFIG.SENT_KEEP_DAYS &&
+      !(v.last && v.last.at.slice(0, 10) === today);
+    const needsAction = !off && !snoozed && ((((inSoon || followUp) && !v.sent)) || v.checkBack);
+    if (needsAction) queue.push(v);
+    else if (!off && v.inCycle && v.daysLeft >= -CONFIG.SENT_KEEP_DAYS) sentList.push(v);
+    else if (v.reply === 'Wait' && v.inCycle && !v.declined) waitList.push(v);
   });
   const unpaid = readRows_(SHEETS.BILLS).map(adminInvoice_).filter(function (b) { return b.due > 0; })
     .map(function (b) { const c = customers[b.cid] || {}; b.whatsapp = c.whatsapp || ''; b.messenger = c.messenger || ''; return b; });
@@ -1301,7 +1315,9 @@ function buildReminders_(today) {
     return (a.sent ? 1 : 0) - (b.sent ? 1 : 0) || (a.daysLeft < 0) - (b.daysLeft < 0) || Math.abs(a.daysLeft) - Math.abs(b.daysLeft);
   });
   return {
-    due: due, expired: expired, soon: soon, queue: queue, unpaid: unpaid, soonDays: CONFIG.SOON_DAYS, followUpDays: CONFIG.FOLLOWUP_DAYS,
+    due: due, expired: expired, soon: soon, queue: queue, unpaid: unpaid,
+    sent: sentList.sort(function (a, b) { return String(b.last.at).localeCompare(String(a.last.at)); }),
+    wait: waitList.sort(function (a, b) { return String(b.replyAt).localeCompare(String(a.replyAt)); }), soonDays: CONFIG.SOON_DAYS, followUpDays: CONFIG.FOLLOWUP_DAYS,
     pending: due.filter(function (d) { return !d.sentToday && d.email; }).length,
     unpaidTotal: sum_(unpaid, 'due'),
   };
@@ -1483,7 +1499,9 @@ function reminderState_(s, v, today) {
     if (v.daysLeft < 0) sent = d === today ? last : null;
     else sent = d >= addDaysStr_(s.expiryDate, -CONFIG.SOON_DAYS) ? last : null;
   }
-  return { sent: sent, last: last, followUp: !!(v.daysLeft < 0 && last && !sent), declined: String(s.declinedAt || '') };
+  return { sent: sent, last: last, followUp: !!(v.daysLeft < 0 && last && !sent), declined: String(s.declinedAt || ''),
+    inCycle: !!(last && d >= addDaysStr_(s.expiryDate, -CONFIG.SOON_DAYS)),
+    reply: String(s.replyStatus || ''), replyNote: String(s.replyNote || ''), replyDate: String(s.replyDate || ''), replyAt: String(s.replyAt || '') };
 }
 
 /** Admin: note that a renewal reminder was sent by hand (WhatsApp / Messenger / Email) for a subscription. */
@@ -1497,8 +1515,29 @@ function adminMarkReminderSent(token, subId, via) {
   const at = clear ? '' : Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
   updateRow_(SHEETS.SUBS, subId, { nudgeAt: at, nudgeVia: via });
   log_(admin, clear ? 'REMINDER_UNMARK' : 'REMINDER_MANUAL', subId + (via ? ' ' + via : ''));
+  return reminderResult_(subId);
+}
+
+/** After a reminder action: the fresh Overview lists + that subscription (for Subscription Details) */
+function reminderResult_(subId) {
   const today = todayStr_();
-  return Object.assign({ subId: subId }, reminderState_(Object.assign({}, sub, { nudgeAt: at, nudgeVia: via }), subView_(sub, today), today));
+  const sub = findBy_(SHEETS.SUBS, 'subId', subId);
+  return { subId: subId, reminders: buildReminders_(today), sub: sub ? subView_(sub, today) : null };
+}
+
+/** Admin: the customer's reply to a renewal reminder.
+ *  status: '' Pending reply · 'Renew' Wants to renew · 'Later' Renew later (note + optional check-back date) · 'Wait' Will let us know */
+function adminSetReminderReply(token, subId, status, note, date) {
+  const admin = requireAdmin_(token);
+  const sub = findBy_(SHEETS.SUBS, 'subId', subId) || fail_('Subscription not found.');
+  status = ['', 'Renew', 'Later', 'Wait'].indexOf(status || '') >= 0 ? (status || '') : fail_('Bad reply status.');
+  date = String(date || '').trim();
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('Check-back date must be a date.');
+  const ch = { replyStatus: status, replyNote: status === 'Later' || status === 'Wait' ? clean_(note || '').slice(0, 200) : '',
+    replyDate: status === 'Later' ? date : '', replyAt: status ? Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss') : '' };
+  updateRow_(SHEETS.SUBS, subId, ch);
+  log_(admin, 'RENEW_REPLY', subId + ' ' + (status || 'Pending') + (ch.replyNote ? ': ' + ch.replyNote : '') + (ch.replyDate ? ' (check ' + ch.replyDate + ')' : ''));
+  return reminderResult_(subId);
 }
 
 /** Admin: customer said they won't renew (on = true), or undo that. Declined subs leave Today's reminders for good. */
@@ -1508,8 +1547,7 @@ function adminSetReminderDeclined(token, subId, on) {
   const at = on ? Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss') : '';
   updateRow_(SHEETS.SUBS, subId, { declinedAt: at });
   log_(admin, on ? 'RENEW_DECLINED' : 'RENEW_DECLINED_UNDO', subId + ' ' + (sub.name || sub.cid));
-  const today = todayStr_();
-  return Object.assign({ subId: subId }, reminderState_(Object.assign({}, sub, { declinedAt: at }), subView_(sub, today), today));
+  return reminderResult_(subId);
 }
 
 function sendAdminDigest_(rem, result) {

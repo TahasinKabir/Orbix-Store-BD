@@ -511,6 +511,35 @@
     .cpick .cp-rtop b,.cpick .cp-pname b{white-space:normal}
     .cpick .cp-meta{flex-direction:column;gap:3px}
     .cpick .cp-meta span{white-space:normal;word-break:break-all;overflow:visible}
+  /* ---- Reminders Sent (v3.11) ---- */
+  .cnt-badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 7px;margin-left:6px;border-radius:980px;background:var(--line);color:var(--text);font-size:12px;font-weight:700;vertical-align:2px;font-variant-numeric:tabular-nums}
+  .rp-pend{background:var(--line);color:var(--muted)} .rp-wait{background:var(--line);color:var(--text)} .rp-dec{background:var(--bad-bg);color:var(--bad-fg)}
+  .rs-at{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;white-space:nowrap}
+  .rs-at svg{width:14px;height:14px;color:var(--ok-fg);flex:none}
+  .rp-note{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);max-width:260px}
+  .rp-note span:first-child{color:var(--text);white-space:normal}
+  .rp-date{display:inline-flex;align-items:center;gap:4px} .rp-date svg{width:12px;height:12px}
+  .act.rp .ct-ico{color:var(--muted)}
+  .act.rp-r:hover .ct-ico{color:var(--ok-fg)} .act.rp-l:hover .ct-ico{color:var(--warn-fg)} .act.rp-w:hover .ct-ico{color:var(--text)}
+  .act.rp-r.on{background:var(--ok-bg);border-color:transparent} .act.rp-r.on .ct-ico{color:var(--ok-fg)}
+  .act.rp-l.on{background:var(--warn-bg);border-color:transparent} .act.rp-l.on .ct-ico{color:var(--warn-fg)}
+  .act.rp-w.on{background:var(--line);border-color:transparent} .act.rp-w.on .ct-ico{color:var(--text)}
+  .rs-tbl td{vertical-align:top} .rs-tbl td:last-child{vertical-align:middle}
+  .rs-tbl tr.rs-renew td:first-child{box-shadow:inset 3px 0 0 var(--ok-fg)}
+  .rs-tbl tr.rs-later td:first-child{box-shadow:inset 3px 0 0 var(--warn-fg)}
+  .rs-edit td{background:var(--card2,var(--bg));padding:12px 14px!important}
+  .rs-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px}
+  .rs-form .field{margin:0;flex:1 1 280px} .rs-form .rs-dt{flex:0 0 190px}
+  .rs-quick{display:flex;gap:6px;padding-bottom:6px} .rs-quick .chip-btn{font-size:12px}
+  .rs-btns{gap:8px;margin-left:auto;padding-bottom:2px}
+  .rs-waitbox summary{color:var(--muted)}
+  .rs-waitbox .rl-row{align-items:center}
+  @media(max-width:760px){
+    .rs-tbl tr{grid-template-columns:1fr auto}
+    .rs-tbl td:nth-child(4),.rs-tbl td:nth-child(5){grid-column:1 / -1}
+    .rs-tbl td:nth-child(6){grid-column:1 / -1;text-align:left;margin-top:6px}
+    .rs-edit{display:block!important} .rs-edit td{display:block}
+    .rs-tbl tr td:first-child{box-shadow:none!important}
   }
 </style>
 
