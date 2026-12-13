@@ -726,6 +726,8 @@
   const ICON_TICK2B = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>';
   const ICON_TICK1B = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
   let FU_TAB = 'due';
+  /* FU_MENU_CLOSE: click outside closes the Follow-up ⋯ menu */
+  document.addEventListener('click', e => { if (!e.target.closest('.fu-more')) document.querySelectorAll('.fu-more[open]').forEach(d => { d.open = false; }); });
   /** Follow-up timeline: expiry line + check-back line */
   function fuTimeline(r){
     const n = r.daysLeft, exp = esc(dShort(r.expiryDate).replace(/, \d{4}$/, ''));
@@ -738,30 +740,35 @@
     }
     return `<div class="fu-tl"><div class="fu-exp">${top}</div>${cb}${dropTag(r)}</div>`;
   }
-  /** One Follow-up row (reference design: avatar + CID + occupation · plan · timeline · note box · last contact · actions) */
-  function fuRow(r, past){
-    const c = custOf(r.cid), plain = String(r.waText || renewMsg(r)).replace(/[*_]/g, ''), mu = msgrUrl(r.messenger);
-    const ib = (cls, ico, tip, attrs) => `<span class="fu-ib ${cls}" ${attrs} data-tip="${tip}" aria-label="${tip}">${ico}</span>`;
-    const wa = r.whatsapp ? `<a class="fu-ib" target="_blank" rel="noopener" href="${waUrl(r.whatsapp, r.waText || renewMsg(r))}" data-nudge="${esc(r.subId)}" data-via="WhatsApp" data-tip="WhatsApp" aria-label="WhatsApp">${ICON_WA}</a>` : ib('off', ICON_WA, 'No WhatsApp number saved', '');
-    const ms = mu ? `<a class="fu-ib" target="_blank" rel="noopener" href="${esc(mu)}" data-msgr-text="${esc(plain)}" data-nudge="${esc(r.subId)}" data-via="Messenger" data-tip="Messenger · copies the message" aria-label="Messenger">${ICON_MS}</a>` : ib('off', ICON_MS, 'No Messenger saved', '');
-    const em = r.email ? `<button type="button" class="fu-ib" data-rmail="${esc(r.subId)}" data-tip="Email" aria-label="Email">${ICON_MAIL}</button>` : ib('off', ICON_MAIL, 'No email saved', '');
-    const replied = !!r.reply;
-    return `<div class="fu-row${past ? ' fu-past' : ''}" data-row="${esc(r.subId)}">
-      <div class="fu-c fu-cust">${custAvImg(c, 38)}<div class="fu-who"><b>${esc(r.name)}</b>
-        <div class="fu-cid">${esc(r.cid)}${copyBtn(r.cid, 'CID')}</div>${c.occupation ? `<span class="fu-occ">${esc(c.occupation)}</span>` : ''}</div></div>
-      <div class="fu-c fu-plan"><b>${esc(r.service)}</b>${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</div>
-      <div class="fu-c">${fuTimeline(r)}</div>
-      <div class="fu-c"><div class="fu-notebox">${past ? '' : `<button type="button" class="fu-pen" data-reply="Later" data-sub="${esc(r.subId)}" data-tip="Edit note / check-back date" aria-label="Edit note">${ICON_PEN}</button>`}
-        <div class="fu-q"${r.replyNote ? ` title="${esc(r.replyNote)}"` : ''}>${r.replyNote ? '“' + esc(r.replyNote) + '”' : '<span class="muted">No note</span>'}</div>
-        <span class="fu-pill">${past ? 'Removed after ' + (D.reminders.followKeepDays || 14) + ' days' : 'Renew Later'}</span></div></div>
-      <div class="fu-c fu-last"><span class="fu-tick ${replied ? 'two' : 'one'}">${replied ? ICON_TICK2B : ICON_TICK1B}</span>
-        <div><b>${esc(sentAt(r.last.at))}</b><div class="muted">${replied ? 'Confirmed reply' : 'Awaiting reply'}</div><div class="muted">via ${esc(r.last.via && r.last.via !== 'Marked' ? r.last.via : 'manual mark')}</div></div></div>
-      <div class="fu-c fu-acts">${past ? '' : `<button type="button" class="fu-ib fu-up" data-fuup="${esc(r.subId)}" data-tip="Wants to renew" aria-label="Wants to renew">${ICON_THUMB}</button><button type="button" class="fu-ib fu-dn" data-fudn="${esc(r.subId)}" data-tip="Won't renew · remove from list" aria-label="Won't renew">${ICON_THUMB}</button><button type="button" class="fu-ib" data-reply="Later" data-sub="${esc(r.subId)}" data-tip="Edit note or check-back date" aria-label="Edit">${ICON_PEN}</button><span class="fu-div"></span>`}${wa}${ms}${em}
-        <button class="btn sm fu-renew" data-renew="${esc(r.subId)}">Renew</button></div>
+  const ICON_DOTS = '<svg class="ct-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  /** One Follow-up card (Option C): who · big check-back date · note (only if any) · expiry + last contact · actions */
+  function fuCard(r, past){
+    const c = custOf(r.cid), plain = String(r.waText || renewMsg(r)).replace(/[*_]/g, ''), mu = msgrUrl(r.messenger), id = esc(r.subId);
+    const off = (ico, tip) => `<span class="fu-ib off" data-tip="${tip}" aria-label="${tip}">${ico}</span>`;
+    const wa = r.whatsapp ? `<a class="fu-ib wa" target="_blank" rel="noopener" href="${waUrl(r.whatsapp, r.waText || renewMsg(r))}" data-nudge="${id}" data-via="WhatsApp" data-tip="WhatsApp" aria-label="WhatsApp">${ICON_WA}</a>` : off(ICON_WA, 'No WhatsApp number saved');
+    const ms = mu ? `<a class="fu-ib ms" target="_blank" rel="noopener" href="${esc(mu)}" data-msgr-text="${esc(plain)}" data-nudge="${id}" data-via="Messenger" data-tip="Messenger · copies the message" aria-label="Messenger">${ICON_MS}</a>` : off(ICON_MS, 'No Messenger saved');
+    const menu = past ? '' : `<details class="fu-more"><summary class="fu-ib" aria-label="More actions">${ICON_DOTS}</summary><div class="fu-menu">
+        <button type="button" data-fuup="${id}">${ICON_THUMB}Wants to renew</button>
+        <button type="button" class="red" data-fudn="${id}"><span class="dn">${ICON_THUMB}</span>Won't renew</button>
+        <button type="button" data-reply="Later" data-sub="${id}">${ICON_PEN}Edit note / date</button>
+        ${r.email ? `<button type="button" data-rmail="${id}">${ICON_MAIL}Send email</button>` : `<button type="button" disabled>${ICON_MAIL}No email saved</button>`}
+      </div></details>`;
+    let when;
+    if (r.replyDate) {
+      const m = dayDiff(D.today, r.replyDate), d = m === 0 ? 'Today' : esc(dShort(r.replyDate).replace(/, \d{4}$/, ''));
+      when = `<div class="fc-date${m <= 0 ? ' due' : ''}"><span class="muted">Check back</span><b>${d}</b>${m === 0 ? '' : `<span class="fc-tag">${m < 0 ? -m + 'd overdue' : 'in ' + m + 'd'}</span>`}</div>`;
+    } else when = `<div class="fc-date due"><span class="muted">Check back</span><b>Any time</b></div>`;
+    const n = r.daysLeft, exp = esc(dShort(r.expiryDate).replace(/, \d{4}$/, ''));
+    const expTxt = n < 0 ? `Expired ${exp} (${-n}d ago)` : n === 0 ? `Expires today` : `Expires ${exp} (in ${n}d)`;
+    return `<div class="fc${past ? ' fu-past' : ''}" data-row="${id}">
+      <div class="fc-top">${custAvImg(c, 40)}<div class="fc-who"><b>${esc(r.name)}</b><span class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</span></div></div>
+      ${when}
+      ${r.replyNote ? `<div class="fc-note">“${esc(r.replyNote)}”</div>` : ''}
+      <div class="fc-meta muted">${expTxt}${r.last && r.last.at ? ' · <span class="nw">last contact ' + esc(sentAt(r.last.at)) + '</span>' : ''}${past ? ' · removed after ' + (D.reminders.followKeepDays || 14) + ' days' : ''}</div>${past ? '' : dropTag(r)}
+      <div class="fc-acts">${wa}${ms}${menu}<button class="btn fc-renew" data-renew="${id}">Renew</button></div>
     </div>`;
   }
-  const fuList = (rows, past) => `<div class="fu-tbl2"><div class="fu-head"><span>Customer</span><span>Plan</span><span>Timeline</span><span>Follow-up note</span><span>Last contact</span><span class="right">Response &amp; actions</span></div>
-    ${rows.map(r => fuRow(r, past)).join('')}</div>`;
+  const fuList = (rows, past) => `<div class="fc-grid">${rows.map(r => fuCard(r, past)).join('')}</div>`;
   /** Inline "Renew later" editor under a Reminders Sent row */
   function laterEditor(subId){
     const tr = $(`#tab-overview [data-row="${CSS.escape(subId)}"]`); if (!tr) return;
@@ -866,7 +873,7 @@
       <div class="card fu-card" style="margin-bottom:14px" id="remFollow">
         <div class="fu-top">
           <div><h3 style="margin:0">Follow-up <span class="cnt-badge">${RF.length}</span>${RF.length ? '<span class="fu-live" data-tip="Active follow-ups"></span>' : ''}</h3>
-            <div class="muted fu-sub">Customers renewing later (within ${R.followKeepDays || 14} days of expiry) · Auto-removes after ${R.followKeepDays || 14} days</div></div>
+            <div class="muted fu-sub">Customers renewing later · auto-removed ${R.followKeepDays || 14} days after expiry</div></div>
           <div class="row fu-tools">
             <div class="seg fu-seg" role="tablist">${[['due', 'Due now', FDUE.length], ['up', 'Upcoming', FUP.length], ['past', 'Past', FPAST.length]].map(([k, t, n]) =>
               `<button type="button" role="tab" data-futab="${k}" class="${FU_TAB === k ? 'on' : ''}" aria-selected="${FU_TAB === k}">${t} (${n})</button>`).join('')}</div>
@@ -913,6 +920,8 @@
       if (st === 'Later') return laterEditor(id);
       busy(b, () => setReply(id, st === 'Renew' && r.reply === 'Renew' ? '' : st));
     });
+    $$('#tab-overview .fu-menu button').forEach(x => x.addEventListener('click', () => { const d = x.closest('details'); if (d) d.open = false; }));
+    $$('#tab-overview .fu-more').forEach(d => d.addEventListener('toggle', () => { if (d.open) $$('#tab-overview .fu-more[open]').forEach(o => { if (o !== d) o.open = false; }); }));
     $$('#tab-overview [data-fuup]').forEach(b => b.onclick = () => busy(b, async () => {
       const id = b.dataset.fuup, r = (D.reminders.follow || []).find(x => x.subId === id) || {};
       await setReply(id, 'Renew', r.replyNote, r.replyDate);
