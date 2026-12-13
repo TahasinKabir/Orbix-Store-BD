@@ -544,6 +544,19 @@
     .rs-edit{display:block!important} .rs-edit td{display:block}
     .rs-tbl tr td:first-child{box-shadow:none!important}
   }
+  /* ---- Reminders Sent: channel chip + reply dot (v3.15) ---- */
+  .sc{display:flex;align-items:center;gap:10px;white-space:nowrap}
+  .sc-ch{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 30px;border:1px solid var(--line2);background:var(--card)}
+  .sc-ch .ct-ico{width:15px;height:15px;flex:none}
+  .sc-ch.wa{background:rgba(37,211,102,.12);border-color:transparent} .sc-ch.wa .ct-ico{color:#1DA851;fill:currentColor}
+  .sc-ch.ms{background:rgba(8,102,255,.12);border-color:transparent} .sc-ch.ms .ct-ico{color:#0866FF;fill:currentColor}
+  .sc-ch.em .ct-ico,.sc-ch.mk .ct-ico{color:var(--text)}
+  .sc-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .sc-time{font-size:13px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+  .sc-st{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+  .sc-st i{width:7px;height:7px;border-radius:50%;flex:none}
+  .sc-st.wait i{background:var(--amber)} .sc-st.ok i{background:var(--pos)}
+  .rs-tbl td:first-child b{white-space:nowrap}
 </style>
 
 

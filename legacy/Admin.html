@@ -589,7 +589,16 @@
   const ICON_CHECK_C = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>';
   const ICON_X = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12"/></svg>';
   const ICON_CLOCK_S = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>';
-  // WhatsApp-style ticks for Reminders Sent: one = sent, two = customer replied
+  /** Sent column: channel chip (WhatsApp / Messenger / Email / marked by hand) + time, and a reply-status dot */
+  function sentChip(r){
+    const v = r.last.via || 'Marked';
+    const [cls, ico, name] = v === 'WhatsApp' ? ['wa', ICON_WA, 'WhatsApp'] : v === 'Messenger' ? ['ms', ICON_MS, 'Messenger']
+      : v === 'Email' ? ['em', ICON_MAIL, 'Email'] : ['mk', ICON_CHECK_C, 'Marked by you'];
+    return `<div class="sc"><span class="sc-ch ${cls}" data-tip="Sent ${v === 'Marked' || !r.last.via ? '· marked by you' : 'via ' + name}" aria-label="${esc(name)}">${ico}</span>
+      <div class="sc-txt"><span class="sc-time">${esc(sentAt(r.last.at))}</span>
+      <span class="sc-st ${r.reply ? 'ok' : 'wait'}"><i></i>${r.reply ? 'Replied' : 'Awaiting reply'}</span></div></div>`;
+  }
+  // (old tick icons, unused)
   const ICON_TICK1 = '<svg class="tk-1" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-label="Sent"><path d="M20 6 9 17l-5-5"/></svg>';
   const ICON_TICK2 = '<svg class="tk-2" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-label="Replied"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>';
   const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg>';
@@ -702,7 +711,7 @@
     ${rows.map(r => `<tr class="rs-${(r.reply || 'pend').toLowerCase()}" data-row="${esc(r.subId)}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
       <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
       <td><div class="rq-exp">${esc(dShort(r.expiryDate))} ${dlBadge(r.daysLeft)}</div></td>
-      <td><div class="rq-st"><span class="rs-at" data-tip="${r.reply ? 'Customer replied' : 'Sent · waiting for a reply'}">${r.reply ? ICON_TICK2 : ICON_TICK1}${esc(sentAt(r.last.at))}</span><small class="muted">${esc(viaTxt(r.last.via))}</small></div></td>
+      <td>${sentChip(r)}</td>
       <td><div class="rq-st">${replyBadge(r)}${replyNoteLine(r)}</div></td>
       <td class="right"><div class="row rq-act">${replyActs(r)}<span class="rq-sep"></span>${subActs(r)}<span class="rq-sep"></span>${stActs(r).replace(/<button[^>]*data-decline[\s\S]*?<\/button>/, '')}<button class="btn sm${r.reply === 'Renew' ? ' rs-go' : ''}" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table></div>`;
   /** Inline "Renew later" editor under a Reminders Sent row */
