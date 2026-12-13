@@ -715,7 +715,7 @@
       <td><div class="rq-st">${replyBadge(r)}${replyNoteLine(r)}</div></td>
       <td class="right"><div class="row rq-act">${replyActs(r)}<span class="rq-sep"></span>${subActs(r)}<span class="rq-sep"></span>${stActs(r).replace(/<button[^>]*data-decline[\s\S]*?<\/button>/, '')}<button class="btn sm${r.reply === 'Renew' ? ' rs-go' : ''}" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table></div>`;
   /** "Removes in Xd" (auto-clean after 15 days without renewal / reply) */
-  const dropTag = r => r.dropIn != null && r.dropIn <= 7 ? `<div class="drop-tag" data-tip="${r.reply ? 'Not renewed' : 'No reply'} · leaves this list automatically after ${D.reminders.keepDays || 15} days">${r.dropIn === 0 ? 'Removes today' : 'Removes in ' + r.dropIn + 'd'}</div>` : '';
+  const dropTag = r => r.dropIn != null && r.dropIn <= 7 ? `<div class="drop-tag" data-tip="${r.reply ? 'Not renewed' : 'No reply'} · leaves this list automatically after ${r.reply === 'Later' ? (D.reminders.followKeepDays || 14) : (D.reminders.keepDays || 15)} days">${r.dropIn === 0 ? 'Removes today' : 'Removes in ' + r.dropIn + 'd'}</div>` : '';
   /** Check-back chip for the Follow-up list: Due today / Overdue 2d / In 3 days / No date */
   function cbChip(r){
     if (!r.replyDate) return '<span class="cb cb-none">No date set</span>';
@@ -740,10 +740,14 @@
     $$('#tab-overview tr.rs-edit').forEach(x => x.remove());
     const r = (D.reminders.sent || []).concat(D.reminders.follow || []).find(x => x.subId === subId) || {};
     const ed = document.createElement('tr'); ed.className = 'rs-edit';
-    const quick = [2, 4, 7].map(n => { const d = new Date(); d.setDate(d.getDate() + n); const v = d.toLocaleDateString('en-CA'); return `<button type="button" class="chip-btn rs-q" data-d="${v}">+${n} days</button>`; }).join('');
+    // Check-back date is capped at expiry + 14 days (Follow-up window)
+    const FK = D.reminders.followKeepDays || 14;
+    const maxD = r.expiryDate ? (d => { d.setDate(d.getDate() + FK); return d.toLocaleDateString('en-CA'); })(new Date(r.expiryDate + 'T00:00:00')) : '';
+    const quick = [2, 4, 7].map(n => { const d = new Date(); d.setDate(d.getDate() + n); const v = d.toLocaleDateString('en-CA'); const off = maxD && v > maxD;
+      return `<button type="button" class="chip-btn rs-q"${off ? ' disabled' : ''} data-d="${v}"${off ? ` data-tip="After the ${FK}-day window"` : ''}>+${n} days</button>`; }).join('');
     ed.innerHTML = `<td colspan="${tr.children.length}"><form class="rs-form">
         <div class="field"><label>Note</label><input name="note" maxlength="200" placeholder="Will renew after 4 days / Paying on Dec 18" value="${esc(r.replyNote || '')}"></div>
-        <div class="field rs-dt"><label>Check back on <span class="muted">· optional</span></label><input name="date" type="date" min="${esc(D.today)}" value="${esc(r.replyDate || '')}"></div>
+        <div class="field rs-dt"><label>Check back on <span class="muted">${maxD ? '· by ' + esc(dShort(maxD).replace(/, \d{4}$/, '')) : '· optional'}</span></label><input name="date" type="date" min="${esc(D.today)}"${maxD ? ` max="${esc(maxD)}"` : ''} value="${esc(r.replyDate || '')}"></div>
         <div class="rs-quick">${quick}</div>
         <div class="row rs-btns"><button type="button" class="btn ghost sm" data-x>Cancel</button><button class="btn sm" type="submit">Save</button></div>
       </form></td>`;
@@ -751,7 +755,9 @@
     const f = $('form', ed); f.note.focus();
     $$('.rs-q', ed).forEach(b => b.onclick = () => { f.date.value = b.dataset.d; });
     $('[data-x]', ed).onclick = () => ed.remove();
-    f.onsubmit = e => { e.preventDefault(); busy(e.submitter, () => setReply(subId, 'Later', f.note.value.trim(), f.date.value)); };
+    f.onsubmit = e => { e.preventDefault();
+      if (maxD && f.date.value && f.date.value > maxD) { toast(`Pick a date up to ${dShort(maxD)} (${FK} days after expiry)`); return; }
+      busy(e.submitter, () => setReply(subId, 'Later', f.note.value.trim(), f.date.value)); };
   }
   let OPEN_WAIT = false;
   /** Today's reminders table */
@@ -830,7 +836,7 @@
           <h3 style="margin:0">Follow-up <span class="cnt-badge">${RF.length}</span></h3>
           <span class="muted rq-count">${RF.filter(r => r.replyDate && r.replyDate <= D.today).length} due now · ${RF.filter(r => r.replyDate && r.replyDate > D.today).length} upcoming</span>
         </div>
-        <p class="muted rq-sub">Customers who said they will <b>renew later</b>, each with their own note and check-back date. Due ones are on top. They leave this list automatically if not renewed ${R.keepDays || 15} days after expiry.</p>
+        <p class="muted rq-sub">Customers who said they will <b>renew later</b>, each with their own note and check-back date. Due ones are on top. Only for customers renewing within ${R.followKeepDays || 14} days of expiry—they leave this list automatically after ${R.followKeepDays || 14} days.</p>
         ${RF.length ? fuTable(RF) : '<p class="muted" style="margin-bottom:0">No one to follow up. Mark a reply as <b>Renew later</b> in Reminders Sent to add them here.</p>'}
       </div>
 

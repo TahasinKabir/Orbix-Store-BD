@@ -56,6 +56,7 @@ const CONFIG = {
   RENEWAL_GRACE_DAYS: 10,               // a plan that expired 10 days ago or less still counts as active
   EXPIRED_WATCH_DAYS: 7,                // show expired-not-renewed subs in your digest (and Today's reminders) for 7 days
   SOON_DAYS: 3,                         // Overview "Expiring within 3 days" card + manual reminder queue
+  FOLLOW_KEEP_DAYS: 14,                 // Follow-up (Renew later) keeps a sub only up to 14 days after expiry; gone from day 15
   SENT_KEEP_DAYS: 15,                   // Reminders Sent / Follow-up drop a sub that is still not renewed 15 days after expiry,
                                         // and a reminder with no reply 15 days after it was sent
   FOLLOWUP_DAYS: 2,                     // Today's reminders keeps expired subs through day 2 after expiry (follow-up), then only in Expired
@@ -120,7 +121,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.16';
+const SERVER_VERSION = '3.17';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -1326,7 +1327,8 @@ function buildReminders_(today) {
     const off = v.declined || v.reply === 'Wait';
     const K = CONFIG.SENT_KEEP_DAYS;
     const sentDays = v.last ? daysBetween_(v.last.at.slice(0, 10), today) : 0;
-    const keepUntil = v.reply ? addDaysStr_(v.expiryDate, K)                                   // replied: 15 days after expiry
+    const keepUntil = v.reply === 'Later' ? addDaysStr_(v.expiryDate, CONFIG.FOLLOW_KEEP_DAYS)   // Follow-up: 14 days after expiry
+      : v.reply ? addDaysStr_(v.expiryDate, K)                                   // replied: 15 days after expiry
       : (v.last ? [addDaysStr_(v.last.at.slice(0, 10), K), addDaysStr_(v.expiryDate, K)].sort()[0] : today);   // no reply: 15 days after sent
     v.dropIn = daysBetween_(today, keepUntil);                                                   // days until auto-removed
     const kept = v.inCycle && v.dropIn >= 0;
@@ -1351,7 +1353,7 @@ function buildReminders_(today) {
     due: due, expired: expired, soon: soon, queue: queue, unpaid: unpaid,
     sent: sentList.sort(function (a, b) { return String(b.last.at).localeCompare(String(a.last.at)); }),
     follow: followList.sort(function (a, b) { return String(a.replyDate || '9999').localeCompare(String(b.replyDate || '9999')) || a.daysLeft - b.daysLeft; }),
-    keepDays: CONFIG.SENT_KEEP_DAYS,
+    keepDays: CONFIG.SENT_KEEP_DAYS, followKeepDays: CONFIG.FOLLOW_KEEP_DAYS,
     wait: waitList.sort(function (a, b) { return String(b.replyAt).localeCompare(String(a.replyAt)); }), soonDays: CONFIG.SOON_DAYS, followUpDays: CONFIG.FOLLOWUP_DAYS,
     pending: due.filter(function (d) { return !d.sentToday && d.email; }).length,
     unpaidTotal: sum_(unpaid, 'due'),
@@ -1568,6 +1570,8 @@ function adminSetReminderReply(token, subId, status, note, date) {
   status = ['', 'Renew', 'Later', 'Wait'].indexOf(status || '') >= 0 ? (status || '') : fail_('Bad reply status.');
   date = String(date || '').trim();
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('Check-back date must be a date.');
+  if (date && sub.expiryDate && date > addDaysStr_(sub.expiryDate, CONFIG.FOLLOW_KEEP_DAYS))
+    fail_('Check-back date can be at most ' + CONFIG.FOLLOW_KEEP_DAYS + ' days after expiry (' + addDaysStr_(sub.expiryDate, CONFIG.FOLLOW_KEEP_DAYS) + ').');
   const ch = { replyStatus: status, replyNote: status === 'Later' || status === 'Wait' ? clean_(note || '').slice(0, 200) : '',
     replyDate: status === 'Later' ? date : '', replyAt: status ? Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss') : '' };
   updateRow_(SHEETS.SUBS, subId, ch);
