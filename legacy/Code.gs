@@ -1303,7 +1303,7 @@ function dailyJob() {
 function buildReminders_(today) {
   const customers = {};
   readRows_(SHEETS.CUSTOMERS).forEach(function (c) { customers[c.cid] = c; });
-  const due = [], expired = [], soon = [], queue = [], sentList = [], waitList = [], followList = [];
+  const due = [], expired = [], soon = [], queue = [], sentList = [], waitList = [], followList = [], pastList = [];
   readRows_(SHEETS.SUBS).forEach(function (s) {
     if (s.status !== 'Active' || !s.expiryDate) return;
     const v = subView_(s, today);
@@ -1337,6 +1337,7 @@ function buildReminders_(today) {
     const needsAction = !off && v.reply !== 'Later' && (inSoon || followUp) && !v.sent;
     if (needsAction) queue.push(v);
     else if (!off && kept && v.reply === 'Later') followList.push(v);
+    else if (!off && v.inCycle && v.reply === 'Later' && v.dropIn < 0 && v.dropIn >= -30) pastList.push(v);   // Follow-up "Past": auto-removed in the last 30 days
     else if (!off && kept) sentList.push(v);
     else if (v.reply === 'Wait' && v.inCycle && !v.declined) waitList.push(v);
     v.sentDays = sentDays;
@@ -1355,6 +1356,7 @@ function buildReminders_(today) {
     sent: sentList.sort(function (a, b) { return String(b.last.at).localeCompare(String(a.last.at)); }),
     follow: followList.sort(function (a, b) { return String(a.replyDate || '9999').localeCompare(String(b.replyDate || '9999')) || a.daysLeft - b.daysLeft; }),
     keepDays: CONFIG.SENT_KEEP_DAYS, followKeepDays: CONFIG.FOLLOW_KEEP_DAYS,
+    followPast: pastList.sort(function (a, b) { return a.dropIn - b.dropIn; }).reverse(),
     wait: waitList.sort(function (a, b) { return String(b.replyAt).localeCompare(String(a.replyAt)); }), soonDays: CONFIG.SOON_DAYS, followUpDays: CONFIG.FOLLOWUP_DAYS,
     pending: due.filter(function (d) { return !d.sentToday && d.email; }).length,
     unpaidTotal: sum_(unpaid, 'due'),
@@ -1611,6 +1613,13 @@ function sendAdminDigest_(rem, result) {
         { html: waLink(r.whatsapp, 'Hi ' + r.name + ', your ' + r.service + ' expires on ' + r.expiryDate +
           '. Renew now for ' + money_(r.price) + '. — ' + CONFIG.BRAND, r.messenger) }];
     })), true) : '<p>None 🎉</p>');
+
+  const fu = rem.follow || [];
+  html += '<h3>Follow-up · renew later (' + fu.length + ')</h3>' + (fu.length ? table_(
+    [['CID', 'Customer', 'Service', 'Expiry', 'Check back', 'Note', 'Chat']].concat(fu.map(function (r) {
+      return [r.cid, r.name, r.service + (r.plan ? ' — ' + r.plan : ''), r.expiryDate, r.replyDate || '—', r.replyNote || '—',
+        { html: waLink(r.whatsapp, 'Hi ' + r.name + ', just checking in about renewing your ' + r.service + '. — ' + CONFIG.BRAND, r.messenger) }];
+    })), true) : '<p>None</p>');
 
   rem = Object.assign({}, rem, { expired: rem.expired.filter(function (r) { return r.daysLeft >= -CONFIG.EXPIRED_WATCH_DAYS; }) });
   html += '<h3>Expired, not renewed (' + rem.expired.length + ')</h3>' + (rem.expired.length ? table_(

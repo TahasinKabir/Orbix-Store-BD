@@ -571,6 +571,81 @@
     .fu-tbl tr td:first-child{box-shadow:none!important}
   }
   .rs-quick .chip-btn:disabled{opacity:.4;cursor:not-allowed}
+  /* ---- Follow-up card, reference layout (v3.18) ---- */
+  .fu-card{padding:0;overflow:hidden}
+  .fu-top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:22px 24px 18px}
+  .fu-top h3{display:flex;align-items:center;gap:8px}
+  .fu-top .cnt-badge{margin-left:2px}
+  .fu-live{width:9px;height:9px;border-radius:50%;background:var(--pos);box-shadow:0 0 0 4px var(--ok-bg)}
+  .fu-sub{font-size:13px;margin-top:6px}
+  .fu-tools{gap:10px;flex-wrap:wrap}
+  .fu-seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--line);gap:2px}
+  .fu-seg button{all:unset;cursor:pointer;padding:6px 12px;border-radius:8px;font-size:13px;font-weight:500;color:var(--muted);white-space:nowrap}
+  .fu-seg button.on{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+  .fu-mail{display:inline-flex;align-items:center;gap:7px;border-radius:10px}
+  .fu-mail .ct-ico{width:15px;height:15px}
+  .fu-empty{padding:0 24px 22px;margin:0}
+  .fu-tbl2{border-top:1px solid var(--line)}
+  .fu-head,.fu-row{display:grid;grid-template-columns:minmax(165px,1.1fr) minmax(88px,.7fr) minmax(175px,1.2fr) minmax(150px,1.1fr) minmax(130px,.9fr) auto;gap:14px;align-items:center;padding:0 20px}
+  .fu-head{padding-top:11px;padding-bottom:11px;background:var(--bg);border-bottom:1px solid var(--line);font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .fu-head .right{text-align:center}
+  .fu-row{padding-top:18px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+  .fu-row:last-child{border-bottom:0}
+  .fu-past{opacity:.7}
+  .fu-cust{display:flex;align-items:center;gap:12px;min-width:0}
+  .fu-cust .cav,.fu-cust .avatar{flex:none;border-radius:50%;box-shadow:0 0 0 1px var(--line2)}
+  .fu-who{min-width:0} .fu-who b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fu-cid{display:flex;align-items:center;gap:4px;font-size:12.5px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+  .fu-cid .copy-btn{opacity:.7}
+  .fu-occ{display:inline-block;margin-top:5px;padding:1px 6px;border:1px solid var(--line2);border-radius:5px;font-size:10.5px;color:var(--muted)}
+  .fu-plan b{font-size:14px} .fu-plan .muted{font-size:12.5px;margin-top:3px}
+  .fu-tl{display:flex;flex-direction:column;gap:7px;font-size:13.5px}
+  .fu-exp{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .fu-rel{color:var(--muted)}
+  .fu-cb{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap;flex-wrap:wrap;row-gap:4px}
+  .fu-st{font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:980px;background:var(--line);color:var(--muted)}
+  .fu-cb.due .fu-st{background:var(--warn-bg);color:var(--warn-fg)}
+  .fu-cb svg{width:15px;height:15px;flex:none}
+  .fu-cb.due{color:var(--warn-fg)}
+  .fu-tl .drop-tag{margin-top:0}
+  .fu-notebox{position:relative;border:1px solid var(--line2);border-radius:12px;padding:10px 30px 10px 12px;background:var(--card)}
+  .fu-q{font-size:12.5px;font-style:italic;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;color:var(--text)}
+  .fu-pill{display:inline-block;margin-top:7px;padding:1px 7px;border-radius:5px;background:var(--warn-bg);color:var(--warn-fg);border:1px solid rgba(234,179,8,.2);font-size:11px;font-weight:600}
+  .fu-past .fu-pill{background:var(--line);color:var(--muted)}
+  .fu-pen{all:unset;cursor:pointer;position:absolute;top:10px;right:10px;color:var(--muted);display:flex}
+  .fu-pen:hover{color:var(--text)} .fu-pen .ct-ico{width:15px;height:15px}
+  .fu-last{display:flex;align-items:center;gap:10px;font-size:13.5px}
+  .fu-last .muted{font-size:12.5px;margin-top:3px;white-space:nowrap}
+  .fu-last b{white-space:nowrap}
+  .fu-tick{display:flex;flex:none} .fu-tick.two{color:#34B7F1} .fu-tick.one{color:var(--muted)}
+  :root:not([data-theme=dark]) .fu-tick.two{color:#0A84D6}
+  .fu-acts{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:nowrap}
+  .fu-ib{all:unset;box-sizing:border-box;cursor:pointer;width:32px;height:32px;border-radius:9px;border:1px solid var(--line2);display:inline-flex;align-items:center;justify-content:center;color:var(--text);background:var(--card)}
+  .fu-ib:hover{border-color:var(--line3,var(--muted))}
+  .fu-ib .ct-ico{width:16px;height:16px;color:currentColor;fill:none}
+  .fu-ib svg[viewBox="0 0 24 24"] path[fill="currentColor"]{fill:currentColor}
+  .fu-ib.off{opacity:.3;cursor:not-allowed}
+  .fu-renew{border-radius:980px;margin-left:4px;font-weight:600}
+  .fu-div{width:1px;height:24px;background:var(--line2);margin:0 3px;flex:none}
+  .fu-up{color:#10B981} .fu-up:hover{border-color:rgba(16,185,129,.5);background:rgba(16,185,129,.12)}
+  .fu-dn{color:#F43F5E} .fu-dn:hover{border-color:rgba(244,63,94,.5);background:rgba(244,63,94,.12)} .fu-dn .ct-ico{transform:rotate(180deg)}
+  .fu-acts a.fu-ib[data-via=WhatsApp]:hover{background:rgba(16,185,129,.12)} .fu-acts a.fu-ib[data-via=Messenger]:hover{background:rgba(59,130,246,.14)}
+  .fu-tag{font-size:11px;font-weight:600;padding:1px 6px;border-radius:5px;border:1px solid var(--line2);color:var(--muted)}
+  .fu-tag.bad{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.25);color:#EF4444}
+  .fu-edit{padding:14px 24px;border-bottom:1px solid var(--line);background:var(--bg)}
+  .fu-edit .rs-btns .btn{display:inline-flex;align-items:center;gap:6px} .fu-edit .rs-btns .ct-ico{width:14px;height:14px}
+  @media(max-width:1200px){
+    .fu-head{display:none}
+    .fu-row{grid-template-columns:1fr 1fr;gap:12px 18px}
+    .fu-cust{grid-column:1} .fu-plan{grid-column:2}
+    .fu-acts{grid-column:1 / -1;justify-content:flex-start}
+  }
+  @media(max-width:760px){
+    .fu-row{grid-template-columns:1fr;padding:16px}
+    .fu-plan{grid-column:1}
+    .fu-top{padding:18px 16px 14px} .fu-empty{padding:0 16px 18px}
+    .fu-seg button{padding:6px 9px;font-size:12.5px}
+  }
 </style>
 
 
