@@ -66,7 +66,7 @@
     const m = methodOf(methodName);
     if (!m || !(m.fee || m.flat)) return '';
     const txt = (CFG.feeWarning || '').replace('{method}', m.label).replace('{charge}', chargeText(m.fee, m.flat)).replace('{note}', m.note || 'charge');
-    return `<div class="warn">⚠️ <div><b>Extra charge:</b> ${esc(txt)}</div></div>`;
+    return `<div class="warn">⚠️ <div><b>Payment surcharge:</b> ${esc(txt)}</div></div>`;
   }
   /** 24 built-in digital avatars (original SVG designs: hair styles, hijab, cap, beard, glasses) */
   const AVATAR_COUNT = 24;

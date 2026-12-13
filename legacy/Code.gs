@@ -83,7 +83,7 @@ const CONFIG = {
   ],
   PAYMENT_NOTE: 'After paying, send your TrxID with your CID on WhatsApp.',
   // Shown whenever a method with an extra charge (bKash) is selected. {fee} is replaced with the %.
-  FEE_WARNING: '{method} adds a {charge} {note}. Pay with Bank to avoid extra charges.',
+  FEE_WARNING: 'A {charge} surcharge applies to {method} payments. Pay via bank to avoid additional charges.',
   USD_RATE: 122,                        // BDT per 1 USD — used to turn your $ cost into ৳ (edit in Settings)
   SHOW_AMOUNTS_TO_CUSTOMER: false,
   // Starting text for Policy & Rules. Edit it any time in Admin → Settings (no code needed).

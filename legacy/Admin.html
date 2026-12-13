@@ -1553,7 +1553,7 @@
   function invWarn(methodName){
     const m = methodOf(methodName); if (!m || !(Number(m.fee) || Number(m.flat))) return '';
     const share = r2c((Number(m.fee) || 0) - (Number(m.costPct) || 0));
-    return `<div class="warn"><div><b>Extra charge:</b> ${esc(m.label)} adds a ${esc(chargeText(m.fee, m.flat))} charge on the bill. ${esc(m.costPct)}% is the cash-out cost you pay and ${esc(share)}% goes to your profit. Pay with Bank to avoid extra charges.</div></div>`;
+    return `<div class="warn"><div><b>Payment surcharge:</b> A ${esc(chargeText(m.fee, m.flat))} surcharge applies to ${esc(m.label)} payments. Pay via bank to avoid additional charges.</div></div>`;
   }
 
   /* ---------------- CUSTOMER PICKER ----------------
