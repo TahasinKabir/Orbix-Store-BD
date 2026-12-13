@@ -6,7 +6,7 @@
  * Rules: solid surfaces, no gradients, only transform/opacity animate, Glisse used for nav glass, segmented control,
  * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
  */
-/* global CUST_AV_IDS, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
+/* global CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
@@ -656,12 +656,13 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
 /* ------------------------------ register ------------------------------ */
 const OCCUPATIONS = ['Student', 'Self-Employed', 'Job Holder'];
 const avatarSrc = c => custAvatar(c && (c.avatar || custAvatarFor(c.gender, c.cid)));
-/** Grid of the 8 avatars for a gender */
+/** Grid of the avatars for a gender (real-style first), all real-style ones when gender isn't known */
 function AvatarGrid({ gender, value, onPick }) {
-  const ids = CUST_AV_IDS[gender] || [];
+  const ids = CUST_AV_IDS[gender] || CUST_AV_IDS.Any;
   return <div className="avgrid" role="radiogroup" aria-label="Avatar">
-    {ids.map(id => <button key={id} type="button" role="radio" aria-checked={value === id} className={value === id ? 'on' : ''}
-      onClick={() => onPick(id)} aria-label={'Avatar ' + id.slice(1)}><img src={custAvatar(id)} alt="" /></button>)}
+    {ids.map((id, i) => <button key={id} type="button" role="radio" aria-checked={value === id} className={value === id ? 'on' : ''}
+      onClick={() => onPick(id)} aria-label={'Avatar ' + (i + 1)}><img src={custAvatar(id)} alt="" loading="lazy" /></button>)}
+    <a className="av-credit muted small" href="/assets/avatars/CREDITS.txt" target="_blank" rel="noopener">Avatar credits</a>
   </div>;
 }
 
@@ -669,7 +670,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
   const [gender, setGender] = useState('');
   const [avatar, setAvatar] = useState('');
   const [pickAv, setPickAv] = useState(false);
-  const chooseGender = g => { setGender(g); const ids = CUST_AV_IDS[g]; setAvatar(ids[Math.floor(Math.random() * ids.length)]); };
+  const chooseGender = g => { setGender(g); const ids = CUST_AV_REAL[g]; setAvatar(ids[Math.floor(Math.random() * ids.length)]); };
   const [err, setErr] = useState(''); const [existing, setExisting] = useState(false);
   const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
   const pp = preset && catalog.find(x => x.productId === preset.productId);
@@ -742,7 +743,7 @@ function Account({ acc, onBack, onShop, onReview, onSwitch, onAvatar }) {
   const { customer: c, purchases, subscriptions: subs, requests, summary: s } = acc;
   const [tab, setTab] = useState('subs');
   const [avOpen, setAvOpen] = useState(false); const [avSel, setAvSel] = useState(''); const [avBusy, setAvBusy] = useState(false); const [avErr, setAvErr] = useState('');
-  const canPick = !!CUST_AV_IDS[c.gender];
+  const canPick = true;
   const saveAv = async () => { setAvBusy(true); setAvErr(''); try { const r = await run('setCustomerAvatar', c.cid, avSel); onAvatar(r.avatar); setAvOpen(false); toast('Avatar updated'); } catch (x) { setAvErr(errMsg(x)); } finally { setAvBusy(false); } };
   const invs = {};
   purchases.forEach(p => { const i = invs[p.invoiceId] = invs[p.invoiceId] || { id: p.invoiceId, date: p.date, status: p.paymentStatus, items: [] }; i.items.push(p); });

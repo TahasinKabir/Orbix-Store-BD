@@ -96,10 +96,16 @@
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
   /** Customer avatars: 8 male (m1–m8) and 8 female (f1–f8) flat illustrations, original SVG. The id is what's saved. */
-  const CUST_AV_IDS = { Male: ['m1','m2','m3','m4','m5','m6','m7','m8'], Female: ['f1','f2','f3','f4','f5','f6','f7','f8'] };
+  /* Real-style avatars rm01–rm24 / rf01–rf24: self-hosted SVGs in legacy/avatars (Avataaars by Pablo Stanley,
+     ToonHead by Johan Melin, CC BY 4.0; credits at /assets/avatars/CREDITS.txt). Shown first; the drawn ones follow. */
+  const CUST_AV_REAL = (() => { const l = p => Array.from({ length: 24 }, (_, i) => p + String(i + 1).padStart(2, '0'));
+    return { Male: l('rm'), Female: l('rf') }; })();
+  const CUST_AV_IDS = { Male: [...CUST_AV_REAL.Male, 'm1','m2','m3','m4','m5','m6','m7','m8'],
+    Female: [...CUST_AV_REAL.Female, 'f1','f2','f3','f4','f5','f6','f7','f8'], Any: [...CUST_AV_REAL.Male, ...CUST_AV_REAL.Female] };
   const CUST_AV_CACHE = {};
   function custAvatar(id){
     id = String(id || '');
+    if (/^r[mf](0[1-9]|1\d|2[0-4])$/.test(id)) return '/assets/avatars/' + id + '.svg';
     if (CUST_AV_CACHE[id]) return CUST_AV_CACHE[id];
     const m = id.match(/^([mf])([1-8])$/); if (!m) return '';
     const fem = m[1] === 'f', n = +m[2] - 1;
@@ -146,9 +152,10 @@
       + `<path d="M54 67c3.5 3 8.5 3 12 0" stroke="${n === 5 && !fem ? '#fde7d9' : ink}" stroke-width="2.2" fill="none" stroke-linecap="round"/>${extra}</svg>`;
     return (CUST_AV_CACHE[id] = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg));
   }
-  /** A default avatar for a gender, picked from a seed (the CID) so it never changes on its own */
+  /** A default avatar, picked from a seed (the CID) so it never changes on its own; any gender when unknown.
+   *  Same rule as avatarFor_ in Code.gs. */
   function custAvatarFor(gender, seed){
-    const ids = CUST_AV_IDS[gender]; if (!ids) return '';
+    const ids = CUST_AV_REAL[gender] || CUST_AV_IDS.Any;
     let h = 0; String(seed || '').split('').forEach(ch => { h = (h * 31 + ch.charCodeAt(0)) >>> 0; });
     return ids[h % ids.length];
   }

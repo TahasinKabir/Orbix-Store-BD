@@ -119,7 +119,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.12';
+const SERVER_VERSION = '3.13';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -361,6 +361,7 @@ function registerCustomer(form) {
     const rows = readRows_(SHEETS.CUSTOMERS);
     if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
     const cid = nextCid_(rows);
+    if (!data.avatar) data.avatar = avatarFor_(data.gender, cid);
     appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, product: p.name + ' — ' + plan.name, registeredAt: new Date(),
       status: 'Active', notes: 'Accepted Policy & Rules on ' + todayStr_() }, data));
     log_('customer', 'REGISTER', cid + ' ' + data.name);
@@ -393,21 +394,42 @@ function registerAccount_(form) {
 }
 
 const OCCUPATIONS_ = ['Student', 'Self-Employed', 'Job Holder'];
-/** Avatar ids: m1–m8 (male), f1–f8 (female). The pictures are drawn in the pages (Shared.html custAvatar). */
+/** Avatar ids: rm01–rm24 / rf01–rf24 (real-style pictures in legacy/avatars, served at /assets/avatars/<id>.svg)
+ *  and the older drawn ones m1–m8 / f1–f8 (Shared.html custAvatar). The id is what's saved. */
+const AVATAR_REAL_COUNT_ = 24;
 function validAvatar_(v, gender) {
   const s = String(v || '').trim();
-  if (!/^[mf][1-8]$/.test(s)) return '';
-  if (gender === 'Male' && s[0] !== 'm') return '';
-  if (gender === 'Female' && s[0] !== 'f') return '';
+  const real = s.match(/^r([mf])(\d\d)$/);
+  if (real && !(+real[2] >= 1 && +real[2] <= AVATAR_REAL_COUNT_)) return '';
+  if (!real && !/^[mf][1-8]$/.test(s)) return '';
+  const g = real ? real[1] : s[0];
+  if (gender === 'Male' && g !== 'm') return '';
+  if (gender === 'Female' && g !== 'f') return '';
   return s;
 }
-/** Default avatar for a gender, picked from the CID (same rule as custAvatarFor in Shared.html) */
+/** Default avatar, picked from the CID so it never changes on its own (same rule as custAvatarFor in Shared.html).
+ *  Real-style set; any gender when it isn't known, so nobody is left without one. */
 function avatarFor_(gender, seed) {
-  const p = gender === 'Male' ? 'm' : gender === 'Female' ? 'f' : '';
-  if (!p) return '';
   let h = 0; const s = String(seed || '');
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return p + (h % 8 + 1);
+  const pad = function (n) { return (n < 10 ? '0' : '') + n; };
+  if (gender === 'Male' || gender === 'Female') return 'r' + (gender === 'Male' ? 'm' : 'f') + pad(h % AVATAR_REAL_COUNT_ + 1);
+  const n = h % (AVATAR_REAL_COUNT_ * 2);
+  return 'r' + (n < AVATAR_REAL_COUNT_ ? 'm' : 'f') + pad(n % AVATAR_REAL_COUNT_ + 1);
+}
+/** Gives every customer without a saved avatar their default one (runs on dashboard load + daily job) */
+function assignMissingAvatars_() {
+  const missing = readRows_(SHEETS.CUSTOMERS).filter(function (c) { return c.cid && !String(c.avatar || '').trim(); });
+  if (!missing.length) return 0;
+  return withLock_(function () {
+    let n = 0;
+    readRows_(SHEETS.CUSTOMERS).forEach(function (c) {
+      if (!c.cid || String(c.avatar || '').trim()) return;
+      updateRow_(SHEETS.CUSTOMERS, c.cid, { avatar: avatarFor_(c.gender, c.cid) }); n++;
+    });
+    if (n) log_('system', 'AVATARS_ASSIGNED', n + ' customer(s)');
+    return n;
+  });
 }
 /** Customer portal: change my avatar (CID + an avatar for their gender) */
 function setCustomerAvatar(cidInput, avatar) {
@@ -543,6 +565,7 @@ function adminLogout(token) {
 function adminDashboard(token) {
   requireAdmin_(token);
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
+  try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
   const today = todayStr_();
   const customers = readRows_(SHEETS.CUSTOMERS);
   const pendingDelete = unconvertedCustomers_(customers);
@@ -700,7 +723,7 @@ function adminSaveCustomer(token, form) {
     if (dup) throw new Error('WhatsApp number already belongs to ' + dup.cid + ' (' + dup.name + ').');
     const extra = { status: clean_(form.status) || 'Active', notes: clean_(form.notes) };
     if (co) extra.accountsJson = JSON.stringify(withSubCids_(co.accounts, cid || nextCid_(rows), data.name));
-    if (!data.avatar && data.gender) data.avatar = avatarFor_(data.gender, cid || nextCid_(rows));
+    if (!data.avatar) data.avatar = avatarFor_(data.gender, cid || nextCid_(rows));
     if (cid) {
       if (!rows.some(function (r) { return r.cid === cid; })) throw new Error('Customer ' + cid + ' not found.');
       updateRow_(SHEETS.CUSTOMERS, cid, Object.assign({}, data, extra));
@@ -1263,6 +1286,7 @@ function adminCreateRequest(token, r) {
 /** Runs every day (trigger): emails customers, then emails you the digest. */
 function dailyJob() {
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
+  try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
   try { autoReleaseReadyMails_(todayStr_()); } catch (e) { log_('system', 'READY_MAIL_RELEASE_FAIL', e.message); }
   try { markInactiveCustomers_(); } catch (e) { log_('system', 'INACTIVE_FAIL', e.message); }
   const result = sendPendingReminders_();

@@ -328,10 +328,12 @@
     .gpick button.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
     .avrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     .avrow .av-now{width:56px;height:56px;border-radius:50%}
-    .avgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px;max-width:360px}
+    .avgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:12px;max-width:480px;max-height:330px;overflow-y:auto;padding:4px;overscroll-behavior:contain}
+    @media(max-width:520px){.avgrid{grid-template-columns:repeat(4,1fr)}}
     .avgrid button{padding:0;border:3px solid transparent;border-radius:50%;background:none;cursor:pointer;aspect-ratio:1;transition:transform .15s,border-color .15s}
     .avgrid button img{width:100%;height:100%;border-radius:50%;display:block}
     .avgrid button.on{border-color:var(--ink)}
+    .avgrid .av-credit{grid-column:1/-1;font-size:11px;text-decoration:none;opacity:.7}
     .avgrid button:hover{transform:scale(1.05)}
     .acc-who .av{width:52px;height:52px;font-size:20px;border-radius:50%;background:var(--ink);color:var(--on-ink);display:inline-flex;align-items:center;justify-content:center}
     .acc-name{font-size:22px;font-weight:700;letter-spacing:-.01em}

@@ -1227,8 +1227,8 @@
       $('#coCustom', m).classList.toggle('hidden', !coIsCustom());
     };
     $$('#cType [data-t]', m).forEach(b => b.onclick = () => { type = b.dataset.t; sync(); });
-    const drawAv = () => { const ids = CUST_AV_IDS[gender] || []; if (avatar && !ids.includes(avatar)) avatar = '';
-      $('#cAvWrap', m).innerHTML = ids.length ? `<label>Avatar <span class="muted">(${avatar ? 'chosen' : 'auto from the CID if none is picked'})</span></label><div class="avgrid">${ids.map(id => `<button type="button" data-av="${id}" class="${avatar === id ? 'on' : ''}" title="Avatar ${id.slice(1)}"><img src="${custAvatar(id)}" alt=""></button>`).join('')}</div>` : '';
+    const drawAv = () => { const ids = CUST_AV_IDS[gender] || CUST_AV_IDS.Any; if (avatar && !ids.includes(avatar)) avatar = '';
+      $('#cAvWrap', m).innerHTML = ids.length ? `<label>Avatar <span class="muted">(${avatar ? 'chosen' : 'auto from the CID if none is picked'})</span></label><div class="avgrid">${ids.map(id => `<button type="button" data-av="${id}" class="${avatar === id ? 'on' : ''}" title="Avatar"><img src="${custAvatar(id)}" alt="" loading="lazy"></button>`).join('')}</div>` : '';
       $$('#cAvWrap [data-av]', m).forEach(b => b.onclick = () => { avatar = b.dataset.av; drawAv(); }); };
     $$('#cGender [data-g]', m).forEach(b => b.onclick = () => { gender = b.dataset.g; $$('#cGender [data-g]', m).forEach(x => x.classList.toggle('on', x === b)); drawAv(); });
     drawAv();

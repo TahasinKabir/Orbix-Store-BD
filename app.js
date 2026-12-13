@@ -37,6 +37,11 @@ app.get('/assets/store.js', (req, res) => {
   } catch (e) { console.error('[store.js] ' + e.message); res.status(404).type('text').send('// not built'); }
 });
 
+app.get('/assets/avatars/:file', (req, res) => {
+  const f = String(req.params.file);
+  if (!/^(r[mf]\d\d\.svg|CREDITS\.txt)$/.test(f)) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=604800').sendFile(path.join(__dirname, 'legacy', 'avatars', f), e => { if (e && !res.headersSent) res.status(404).end(); });
+});
 app.get('/assets/founder.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, 'legacy', 'store', 'founder.jpg')));
 
 function render(page, config) {
