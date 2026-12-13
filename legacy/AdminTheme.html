@@ -711,6 +711,10 @@
   .gl-leg b{font-variant-numeric:tabular-nums}
   @media(max-width:900px){.gl-grid{grid-template-columns:1fr;gap:26px}}
   @media(max-width:480px){.gl-fb{flex-direction:column;align-items:stretch;gap:16px}.gl-gauge{align-self:center}}
+  /* click-to-copy text */
+  .cp:has(> .copy-src){cursor:copy;border-radius:6px;transition:background .15s ease,color .15s ease}
+  .cp:has(> .copy-src):hover{background:var(--panel2)}
+  .cp.cp-done{background:rgba(48,209,88,.16)!important}
 </style>
 
 

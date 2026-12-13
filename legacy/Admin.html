@@ -537,17 +537,17 @@
   /** Table cell: WhatsApp and/or Messenger badge with a one-click copy icon, or — when neither is saved */
   const contactCell = c => {
     const out = [];
-    if (c && c.whatsapp) out.push(`<div class="cp">${waBtn(c.whatsapp, `Hi ${c.name}, `, '+' + esc(c.whatsapp))}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</div>`);
-    if (c && msgrUrl(c.messenger)) out.push(`<div class="cp">${msgrBtn(c.messenger, '', esc(msgrHandle(c.messenger)))}${copyBtn(msgrUrl(c.messenger), 'Messenger link')}</div>`);
+    if (c && c.whatsapp) out.push(`<div class="cp">${waBtn(c.whatsapp, `Hi ${c.name}, `, '+' + esc(c.whatsapp))}${copyIcon('0' + String(c.whatsapp).slice(-10), 'number')}</div>`);
+    if (c && msgrUrl(c.messenger)) out.push(`<div class="cp">${msgrBtn(c.messenger, '', esc(msgrHandle(c.messenger)))}${copyIcon(msgrUrl(c.messenger), 'Messenger link')}</div>`);
     return out.length ? `<div class="ct-cell">${out.join('')}</div>` : '<span class="muted">—</span>';
   };
   const ICON_EYE = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/><path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>';
   /** Compact contact cell: WhatsApp icon + copy, Messenger icon + copy, on one row; — when neither is saved */
   const contactIcons = c => {
     const out = [];
-    if (c && c.whatsapp) out.push(`<span class="ci-pair"><a class="icon-chat wa" target="_blank" rel="noopener" href="${waUrl(c.whatsapp, `Hi ${c.name}, `)}" title="WhatsApp +${esc(c.whatsapp)}" aria-label="WhatsApp">${ICON_WA}</a>${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>`);
+    if (c && c.whatsapp) out.push(`<span class="ci-pair"><a class="icon-chat wa" target="_blank" rel="noopener" href="${waUrl(c.whatsapp, `Hi ${c.name}, `)}" title="WhatsApp +${esc(c.whatsapp)}" aria-label="WhatsApp">${ICON_WA}</a>${copyIcon('0' + String(c.whatsapp).slice(-10), 'number')}</span>`);
     const u = c && msgrUrl(c.messenger);
-    if (u) out.push(`<span class="ci-pair"><a class="icon-chat ms" target="_blank" rel="noopener" href="${esc(u)}" title="Messenger ${esc(msgrHandle(c.messenger))}" aria-label="Messenger">${ICON_MS}</a>${copyBtn(u, 'Messenger link')}</span>`);
+    if (u) out.push(`<span class="ci-pair"><a class="icon-chat ms" target="_blank" rel="noopener" href="${esc(u)}" title="Messenger ${esc(msgrHandle(c.messenger))}" aria-label="Messenger">${ICON_MS}</a>${copyIcon(u, 'Messenger link')}</span>`);
     return out.length ? `<div class="ci-row">${out.join('')}</div>` : '<span class="muted">—</span>';
   };
   // One listener for every Messenger button in the app: copy the prepared message first, then the m.me link opens.
@@ -1096,7 +1096,23 @@
 
   /* ---------------- CUSTOMERS ---------------- */
   const COPY_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75"/></svg>';
-  const copyBtn = (text, label) => text ? `<button class="copy-btn" data-copy="${esc(text)}" title="Copy ${esc(label)}" aria-label="Copy ${esc(label)}">${COPY_SVG}</button>` : '';
+  /** Icon copy button: only where there is no plain text to click (chat icons, links, hidden password) */
+  const copyIcon = (text, label) => text ? `<button class="copy-btn" data-copy="${esc(text)}" title="Copy ${esc(label)}" aria-label="Copy ${esc(label)}">${COPY_SVG}</button>` : '';
+  /** Click-to-copy: clicking the text in the surrounding .cp copies it (no icon) */
+  const copyBtn = (text, label) => text ? `<span class="copy-src" hidden data-copy-text="${esc(text)}" data-copy-label="${esc(label)}"></span>` : '';
+  function copyText(t){
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied: ' + t), () => {
+      const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Copied: ' + t);
+    });
+  }
+  document.addEventListener('click', e => {
+    if (e.target.closest('a,button,input,select,textarea,label')) return;
+    const box = e.target.closest('.cp'); if (!box) return;
+    const src = box.querySelector(':scope > .copy-src'); if (!src) return;
+    if (String(getSelection && getSelection()).length) return;   // let people select text by dragging
+    e.stopPropagation(); copyText(src.dataset.copyText);
+    box.classList.add('cp-done'); setTimeout(() => box.classList.remove('cp-done'), 700);
+  }, true);
   function bindCopy(scope){
     $$(scope + ' [data-copy]').forEach(b => b.onclick = e => {
       e.stopPropagation();
@@ -1171,14 +1187,14 @@
     const sum = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
     const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0">${esc(c.name)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${badge(c.status || 'Active')}</h3>
-        <div class="muted"><span class="mono">${esc(c.cid)}</span>${copyBtn(c.cid, 'CID')} · customer since ${esc(fmtWhen(c.registeredAt))}</div>${c.deleteInHours !== undefined ? delTag(c) : ''}</div></div>
+        <div class="muted"><span class="cp mono">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</span> · customer since ${esc(fmtWhen(c.registeredAt))}</div>${c.deleteInHours !== undefined ? delTag(c) : ''}</div></div>
         <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn ghost sm" data-close>Close</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
           ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
           ${f('Type', esc(c.type || 'Individual'))}
           ${f('WhatsApp', c.whatsapp ? `<span class="cp">+${esc(c.whatsapp)}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>` : '')}
-          ${f('Messenger', msgrUrl(c.messenger) ? `<span class="cp"><a href="${esc(msgrUrl(c.messenger))}" target="_blank" rel="noopener">${esc(msgrHandle(c.messenger))}</a>${copyBtn(msgrUrl(c.messenger), 'Messenger link')}</span>` : '')}
+          ${f('Messenger', msgrUrl(c.messenger) ? `<span class="cp"><a href="${esc(msgrUrl(c.messenger))}" target="_blank" rel="noopener">${esc(msgrHandle(c.messenger))}</a>${copyIcon(msgrUrl(c.messenger), 'Messenger link')}</span>` : '')}
           ${f('Email', c.email ? `<span class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</span>` : '')}
           ${f('Plan wanted', esc(c.product))}
           ${f('Billing address', esc(addr))}
@@ -2085,7 +2101,7 @@
     $('#mailRows').innerHTML = list.map(x => { const c = x.cid ? custOf(x.cid) : null; return `<tr>
       <td><div class="cp"><b>${esc(x.email)}</b>${copyBtn(x.email, 'email')}</div>
         ${x.password ? `<div class="rm-pw"><span class="muted">Password</span> <span class="mono" data-pw="${esc(x.password)}">••••••••</span>
-          <button class="copy-btn" data-pwt title="Show password" aria-label="Show password">${ICON_EYE}</button>${copyBtn(x.password, 'password')}</div>` : ''}
+          <button class="copy-btn" data-pwt title="Show password" aria-label="Show password">${ICON_EYE}</button>${copyIcon(x.password, 'password')}</div>` : ''}
         ${x.notes ? `<div class="muted rm-note" title="${esc(x.notes)}">${esc(x.notes)}</div>` : ''}</td>
       <td>${mailBadge(x)}</td>
       <td>${c ? `<div class="rm-client"><b>${esc(c.name === '?' ? x.name : c.name)}</b>
