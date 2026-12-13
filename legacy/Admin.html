@@ -72,7 +72,7 @@
       <button class="tab on" data-tab="overview">Overview</button>
       <button class="tab" data-tab="requests">Requests <span id="reqCount"></span></button>
       <button class="tab" data-tab="customers">Customers</button>
-      <button class="tab" data-tab="newinv">New Invoice</button>
+      <button class="tab" data-tab="newinv">New Order</button>
       <button class="tab" data-tab="invoices">Invoices</button>
       <button class="tab" data-tab="subs">Subscriptions</button>
       <button class="tab" data-tab="mails">Ready Mails</button>
@@ -1261,7 +1261,7 @@
     $('#tab-newinv').innerHTML = `
       <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)" id="invGrid">
         <div class="card">
-          <h3>New invoice ${INV.renewOf.length ? '<span class="badge b-Renewed">Renewal</span>' : ''}${INV.requestId ? ' <span class="badge b-New">From ' + esc(INV.requestId) + '</span>' : ''}</h3>
+          <h3>New order ${INV.renewOf.length ? '<span class="badge b-Renewed">Renewal</span>' : ''}${INV.requestId ? ' <span class="badge b-New">From ' + esc(INV.requestId) + '</span>' : ''}</h3>
           <div class="field"><label>Customer (CID) *</label>
             <input id="iCid" data-cid list="cidList" placeholder="CID-2601J" value="${esc(INV.cid)}" autocomplete="off">
             <datalist id="cidList">${D.customers.map(c => `<option value="${esc(c.cid)}">${esc(c.name)}${c.whatsapp ? ' · +' + esc(c.whatsapp) : ''}${c.messenger ? ' · ' + esc(msgrHandle(c.messenger)) : ''}</option>`).join('')}</datalist>
@@ -1287,7 +1287,7 @@
           <div class="field"><label>Notes</label><input id="iNotes" value="${esc(INV.notes)}"></div>
           <div id="iSum" style="margin:12px 0"></div>
           <label class="row" style="color:var(--text);font-weight:500"><input type="checkbox" id="iEmail" style="width:auto" ${INV.emailInvoice ? 'checked' : ''}> Email invoice to customer</label>
-          <button class="btn block" id="iSave" style="margin-top:10px">Create invoice</button>
+          <button class="btn block" id="iSave" style="margin-top:10px">Create order</button>
           <div id="iMsg"></div>
         </div>
       </div>`;
