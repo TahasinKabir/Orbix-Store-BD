@@ -449,6 +449,33 @@
     .rq-tbl .rq-act{justify-content:flex-start}
     .rq-tbl td:nth-child(2) .muted{display:inline} .rq-tbl td:nth-child(2) .muted::before{content:' · '}
   }
+  /* ---- Reminders: Notified / Follow-up / Declined (v3.10) ---- */
+  .rq-st{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+  .rq-st small{font-size:12px;white-space:nowrap}
+  .st-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px 3px 8px;border-radius:980px;font-size:12px;font-weight:600;white-space:nowrap}
+  .st-badge svg{width:13px;height:13px;flex:none}
+  .st-ok{background:var(--ok-bg);color:var(--ok-fg)} .st-fu{background:var(--warn-bg);color:var(--warn-fg)}
+  .rq-tbl tr.rq-done td:not(:last-child){opacity:1} .rq-tbl tr.rq-done td:nth-child(-n+3){opacity:.62}
+  .rq-sep{width:1px;height:22px;background:var(--line2);margin:0 2px}
+  .act.nt .ct-ico,.act.dc .ct-ico{color:var(--muted)}
+  .act.nt:hover .ct-ico,.act.nt.on .ct-ico{color:var(--ok-fg)} .act.nt.on{background:var(--ok-bg);border-color:transparent}
+  .act.dc:hover .ct-ico{color:var(--bad-fg)} .act.dc:hover{border-color:var(--bad-fg)}
+  .decl-tag{all:unset;cursor:pointer;color:var(--bad-fg);font-weight:600}
+  .decl-tag:hover{text-decoration:underline}
+  .toast-undo{display:flex;align-items:center;gap:14px}
+  .toast-undo button{all:unset;cursor:pointer;font-weight:700;color:var(--cyan)}
+  @media(max-width:760px){.rq-tbl .rq-act{flex-wrap:wrap}}
+  .sw{all:unset;box-sizing:border-box;position:relative;width:40px;height:24px;border-radius:999px;background:var(--line2);cursor:pointer;flex:none;transition:background .18s ease}
+  .sw .sw-k{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .18s ease}
+  .sw.on{background:#34C759} .sw.on .sw-k{transform:translateX(16px)}
+  .sw:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  .st-acts{align-items:center;gap:8px}
+  .rq-donebox{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+  .rq-donebox summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--ok-fg);padding:4px 0}
+  .rq-donebox summary::-webkit-details-marker{display:none}
+  .rq-donebox summary svg{width:14px;height:14px}
+  .rq-donebox summary::after{content:'Show';font-weight:500;color:var(--muted);margin-left:6px}
+  .rq-donebox[open] summary::after{content:'Hide'}
 </style>
 
 

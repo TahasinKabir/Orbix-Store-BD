@@ -586,6 +586,9 @@
   const renewMsg = s => `Hi ${s.name}, your ${CFG.brand} ${s.service}${s.plan ? ' (' + s.plan + ')' : ''} ${s.daysLeft > 0 ? 'expires in ' + s.daysLeft + ' day(s)' : s.daysLeft === 0 ? 'expires today' : 'expired'} on ${s.expiryDate}. Renew for ${money(s.price)}? Your CID: ${s.cid}`;
 
   const ICON_MAIL = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75"/></svg>';
+  const ICON_CHECK_C = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>';
+  const ICON_X = '<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12"/></svg>';
+  const ICON_CLOCK_S = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>';
   const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg>';
   const dShort = d => { const p = String(d || '').split('-').map(Number); return p.length > 2 && p[0] ? new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : String(d || ''); };
   /** Countdown badge: Today / 2d left / 3d ago */
@@ -598,9 +601,18 @@
     const day = `${m[1]}-${m[2]}-${m[3]}`;
     return (day === D.today ? 'Today' : dShort(day).replace(/, \d{4}$/, '')) + ', ' + t;
   }
+  const viaTxt = v => v === 'Marked' || !v ? 'marked by you' : 'via ' + v;
+  /** Status cell: Notified (badge + time + channel), Follow-up (expired, told before, not renewed), or Not notified */
   const sentCell = r => r.sent
-    ? `<span class="rq-sent" data-tip="Sent by you via ${esc(r.sent.via)}">${ICON_CHECK}<span>${esc(sentAt(r.sent.at))}</span><small>${esc(r.sent.via)}</small></span>`
-    : `<span class="muted rq-wait">Not sent${r.sentToday ? ' · auto email went out' : ''}</span>`;
+    ? `<div class="rq-st"><span class="st-badge st-ok">${ICON_CHECK}Notified</span><small class="muted">${esc(sentAt(r.sent.at))} · ${esc(viaTxt(r.sent.via))}</small></div>`
+    : r.followUp
+    ? `<div class="rq-st"><span class="st-badge st-fu" data-tip="Expired and not renewed yet. Send a follow-up today.">${ICON_CLOCK_S}Follow-up</span><small class="muted">Notified ${esc(sentAt(r.last.at))}</small></div>`
+    : `<div class="rq-st"><span class="muted rq-wait">Not notified</span>${r.sentToday ? '<small class="muted">Auto email went out today</small>' : ''}</div>`;
+  /** Row status actions: Notified toggle and Declined */
+  const stActs = r => `<div class="acts st-acts">
+      <button type="button" role="switch" aria-checked="${r.sent ? 'true' : 'false'}" class="sw${r.sent ? ' on' : ''}" data-notify="${esc(r.subId)}" data-on="${r.sent ? 1 : 0}"
+        data-tip="${r.sent ? 'Sent · switch off to undo' : 'Sent? Switch on to mark as notified'}" aria-label="Sent"><span class="sw-k"></span></button>
+      <button type="button" class="btn ghost sm icon-only act dc" data-decline="${esc(r.subId)}" data-tip="Declined · won't renew (removes from this list)" aria-label="Declined, won't renew">${ICON_X}</button></div>`;
   /** Three icon-only buttons: WhatsApp, Messenger, Email. One that has no saved contact shows dimmed and does nothing.
    *  c = { name, whatsapp, messenger, email }, text = chat message, mailAttr = data-* for the email button, nudge = subId to mark as sent */
   function actIcons(c, text, mailAttr, nudge){
@@ -613,16 +625,38 @@
       mu ? `<a class="btn ghost sm icon-only act ms" target="_blank" rel="noopener" href="${esc(mu)}" data-msgr-text="${esc(plain)}" data-tip="Messenger · copies the message, opens the chat" aria-label="Messenger"${nd('Messenger')}>${ICON_MS}</a>` : off('ms', ICON_MS, 'No Messenger saved')}${
       c.email ? `<button type="button" class="btn ghost sm icon-only act em" ${mailAttr} data-tip="Email · opens the ready renewal email" aria-label="Email">${ICON_MAIL}</button>` : off('em', ICON_MAIL, 'No email saved')}</div>`;
   }
+  const declTag = r => r.declined ? ` · <button type="button" class="decl-tag" data-undecline="${esc(r.subId)}" data-tip="Customer won't renew. Click to put back in Today's reminders.">Declined</button>` : '';
   const subActs = r => actIcons(r, r.waText || renewMsg(r), `data-rmail="${esc(r.subId)}"`, r.subId);
   /** Remember that a reminder went out for this subscription, then redraw the Overview */
   async function markSent(subId, via){
     try {
-      const res = await api('adminMarkReminderSent', subId, via);
-      const R = D.reminders;
-      [R.queue, R.soon, R.expired, R.due].forEach(list => (list || []).forEach(r => { if (r.subId === subId) r.sent = res.sent; }));
-      (R.queue || []).sort((a, b) => (a.sent ? 1 : 0) - (b.sent ? 1 : 0) || (a.daysLeft < 0) - (b.daysLeft < 0) || Math.abs(a.daysLeft) - Math.abs(b.daysLeft));
-      renderOverview();
+      patchRem(await api('adminMarkReminderSent', subId, via));
     } catch (e) { toast(errMsg(e)); }
+  }
+  /** Apply a subscription's new reminder state everywhere on the Overview; Declined ones leave the queue */
+  function patchRem(res){
+    const R = D.reminders, keys = ['sent', 'last', 'followUp', 'declined'];
+    let row;
+    [R.soon, R.expired, R.due, R.queue].forEach(list => (list || []).forEach(r => { if (r.subId === res.subId) { keys.forEach(k => r[k] = res[k]); row = row || r; } }));
+    const SD = R.soonDays || 3, FD = R.followUpDays || 2;
+    R.queue = (R.queue || []).filter(r => !r.declined);
+    if (row && !res.declined && !R.queue.some(r => r.subId === res.subId) && row.daysLeft <= SD && row.daysLeft >= -FD) R.queue.push(Object.assign({}, row));
+    R.queue.sort((a, b) => (a.sent ? 1 : 0) - (b.sent ? 1 : 0) || (a.daysLeft < 0) - (b.daysLeft < 0) || Math.abs(a.daysLeft) - Math.abs(b.daysLeft));
+    renderOverview();
+  }
+  async function setDeclined(subId, on){
+    try {
+      patchRem(await api('adminSetReminderDeclined', subId, on));
+      if (on) undoToast('Marked as declined. Removed from Today\'s reminders.', () => setDeclined(subId, false));
+      else toast('Back in Today\'s reminders');
+    } catch (e) { toast(errMsg(e)); }
+  }
+  /** Toast with an Undo button (6 s) */
+  function undoToast(text, undo){
+    const el = document.createElement('div'); el.className = 'toast toast-undo';
+    el.innerHTML = `<span>${esc(text)}</span><button type="button">Undo</button>`;
+    el.querySelector('button').onclick = () => { el.remove(); undo(); };
+    document.body.appendChild(el); setTimeout(() => el.remove(), 6000);
   }
   // Clicking WhatsApp / Messenger on a reminder row marks it as sent (the chat opens in a new tab)
   document.addEventListener('click', e => {
@@ -645,13 +679,21 @@
     document.addEventListener('scroll', hide, true);
   })();
 
+  /** Today's reminders table (used for the open list and the folded Notified list) */
+  const rqTable = rows => `<div class="scroll"><table class="tbl rq-tbl"><thead><tr><th>Customer</th><th>Product</th><th>Expiry</th><th>Status</th><th class="right">Actions</th></tr></thead><tbody>
+    ${rows.map(r => `<tr class="${r.sent ? 'rq-done' : r.followUp ? 'rq-fu' : ''}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
+            <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
+            <td><div class="rq-exp">${esc(dShort(r.expiryDate))} ${dlBadge(r.daysLeft)}</div></td>
+            <td>${sentCell(r)}</td>
+            <td class="right"><div class="row rq-act">${subActs(r)}<span class="rq-sep"></span>${stActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table></div>`;
+  let OPEN_NOTIFIED = false;
   /* ---------------- OVERVIEW + TODAY'S REMINDERS ---------------- */
   function renderOverview(){
     const payLines = (CFG.paymentInfo || []).join('\n');
     const payMsg = b => `Hi ${b.name}, a gentle reminder: invoice ${b.invoiceId} has ${money(b.due)} due.\n\nPayment options:\n${payLines}\n\nPlease send a screenshot with the reference ID once paid. Thank you! — ${CFG.brand}`;
     const payMail = b => `Hi ${b.name},\n\nThis is a gentle reminder that invoice ${b.invoiceId} has ${money(b.due)} due.\n\n${payLines}\n\nThank you,\n${CFG.owner || CFG.brand}`;
     const s = D.stats, R = D.reminders, LM = monthName(s.lastMonth);
-    const SD = R.soonDays || 3, Q = R.queue || [];
+    const SD = R.soonDays || 3, Q = R.queue || [], QA = Q.filter(r => !r.sent), QD = Q.filter(r => r.sent);
     const moneyPct = (a, b) => (b > 0 ? Math.round(Math.max(0, a || 0) / b * 100) : 0) + '%';
     const salesChange = !s.lastMonthSales ? (s.monthSales ? 'New' : '0%')
       : ((d => (d > 0 ? '▲ ' : d < 0 ? '▼ ' : '') + Math.abs(d) + '%')(Math.round(((s.monthSales || 0) - s.lastMonthSales) / s.lastMonthSales * 100)));
@@ -688,31 +730,26 @@
         <div class="row between" style="margin-bottom:6px;gap:10px;flex-wrap:wrap">
           <h3 style="margin:0">Today's reminders <span class="muted" style="font-weight:500">· ${esc(dShort(D.today))}</span></h3>
           <div class="row">
-            <span class="muted rq-count">${Q.filter(r => !r.sent).length} to message · ${Q.filter(r => r.sent).length} sent</span>
+            <span class="muted rq-count">${Q.filter(r => !r.sent).length} to notify · ${Q.filter(r => r.sent).length} notified</span>
             <button class="btn ghost sm" id="sendDigest">Email me this list</button>
           </div>
         </div>
-        <p class="muted rq-sub">Everyone expiring within ${SD} days or expired in the last ${CFG.expiredDays} days. Each button opens a ready renewal message with the customer's name, product, expiry date and payment options. Nothing is sent until you press it.</p>
-        ${Q.length ? `<div class="scroll"><table class="tbl rq-tbl"><thead><tr><th>Customer</th><th>Product</th><th>Expiry</th><th>Status</th><th class="right">Send</th></tr></thead><tbody>
-          ${Q.map(r => `<tr class="${r.sent ? 'rq-done' : ''}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
-            <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
-            <td><div class="rq-exp">${esc(dShort(r.expiryDate))} ${dlBadge(r.daysLeft)}</div></td>
-            <td>${sentCell(r)}</td>
-            <td class="right"><div class="row rq-act">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin-bottom:0">No one to remind today.</p>'}
+        <p class="muted rq-sub">Everyone expiring within ${SD} days or expired within the last ${R.followUpDays || 2} days. Each button opens a ready renewal message with the customer's name, product, expiry date and payment options. Nothing is sent until you press it.</p>
+        ${QA.length ? rqTable(QA) : `<p class="muted" style="margin-bottom:0">${Q.length ? 'Everyone is notified for today.' : 'No one to remind today.'}</p>`}
+        ${QD.length ? `<details class="rq-donebox"${OPEN_NOTIFIED ? ' open' : ''}><summary>${ICON_CHECK}Notified · ${QD.length}</summary>${rqTable(QD)}</details>` : ''}
       </div>
 
       <div class="ov-rem">
         <div class="card">
           <h3>Expiring within ${SD} days <span class="muted" style="font-weight:500">· ${R.soon.length}</span></h3>
           ${R.soon.length ? `<div class="rl-list">${R.soon.map(r => `<div class="rl-row">
-            <div class="rl-main"><b>${esc(r.name)}</b><div class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</div><div class="muted rl-date">Expires ${esc(dShort(r.expiryDate))}</div></div>
+            <div class="rl-main"><b>${esc(r.name)}</b><div class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</div><div class="muted rl-date">Expires ${esc(dShort(r.expiryDate))}${declTag(r)}</div></div>
             ${dlBadge(r.daysLeft)}<div class="row rq-act rl-acts">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></div>`).join('')}</div>` : '<p class="muted">None in the next ' + SD + ' days.</p>'}
         </div>
         <div class="card">
           <h3>Expired accounts <span class="muted" style="font-weight:500">· ${R.expired.length}</span></h3>
           ${R.expired.length ? `<div class="rl-list rl-scroll">${R.expired.map(r => `<div class="rl-row">
-            <div class="rl-main"><b>${esc(r.name)}</b><div class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</div><div class="muted rl-date">Expired ${esc(dShort(r.expiryDate))}</div></div>
+            <div class="rl-main"><b>${esc(r.name)}</b><div class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</div><div class="muted rl-date">Expired ${esc(dShort(r.expiryDate))}${declTag(r)}</div></div>
             ${dlBadge(r.daysLeft)}<div class="row rq-act rl-acts">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></div>`).join('')}</div>` : '<p class="muted">None. Every expired plan was renewed.</p>'}
         </div>
         <div class="card ov-unpaid">
@@ -728,6 +765,10 @@
     });
     bindCommon('#tab-overview');
     bindMsgr('#tab-overview');
+    const dn = $('#tab-overview .rq-donebox'); if (dn) dn.ontoggle = () => { OPEN_NOTIFIED = dn.open; };
+    $$('#tab-overview [data-notify]').forEach(b => b.onclick = () => busy(b, () => markSent(b.dataset.notify, b.dataset.on === '1' ? 'Clear' : 'Marked')));
+    $$('#tab-overview [data-decline]').forEach(b => b.onclick = () => setDeclined(b.dataset.decline, true));
+    $$('#tab-overview [data-undecline]').forEach(b => b.onclick = () => setDeclined(b.dataset.undecline, false));
   }
 
   /* shared row-button handlers */
