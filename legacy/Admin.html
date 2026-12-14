@@ -1241,55 +1241,131 @@
   function delIn(h){ return h > 0 ? 'in ' + h + 'h' : 'soon'; }
   function delTag(c){ return `<span class="tag-del" title="No orders yet. This account and all its details are deleted permanently 72 hours after sign-up unless the customer orders.">${ICON_CLOCK}No orders · Deletes ${delIn(c.deleteInHours)}</span>`; }
 
-  function renderCustomers(q){
-    q = (q ?? $('#custQ')?.value ?? '').toLowerCase();
-    const month = D.today.slice(0, 7);
-    const isActive = c => c.active !== undefined ? c.active : true;
-    const list = D.customers.filter(c => (CUST_F === 'all' || (CUST_F === 'active' ? isActive(c) : !isActive(c))) &&
+  /* ---------- Customer Directory: toolbar (search · All/Active/Inactive segmented · This month · Add), 7-column table, footer.
+     Filtering only redraws the rows, so the sliding indicator animates and the search box keeps focus. ---------- */
+  const CD_SEG = [['all', 'All'], ['active', 'Active'], ['inactive', 'Inactive']];
+  const ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>';
+  const ICON_XS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12"/></svg>';
+  const ICON_PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4.5v15m7.5-7.5h-15"/></svg>';
+  const ICON_INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z"/></svg>';
+  const ICON_CAL_S = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"/></svg>';
+  const ICON_COPY_S = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m.75 12 3 3m0 0 3-3m-3 3v-6"/></svg>';
+  /** Directory-only display helpers (stored values are not changed) */
+  const money2 = n => CFG.currency + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const dLong = d => { const p = String(d || '').slice(0, 10).split('-').map(Number); return p.length > 2 && p[0] ? new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
+  const nameCase = s => String(s || '').trim().replace(/\s+/g, ' ').replace(/\S+/g, w => w === w.toLowerCase() || w === w.toUpperCase() && w.length > 3 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w);
+  const isActiveCust = c => c.active !== undefined ? c.active : true;
+  const custState = c => c.deleteInHours !== undefined ? 'del' : isActiveCust(c) ? 'on' : 'off';
+  function custStatusLine(c){
+    if (c.deleteInHours !== undefined) return `<div class="cd-st del" data-tip="No orders yet. This account and all its details are deleted permanently 72 hours after sign-up unless the customer orders.">${ICON_CLOCK}No orders · Deletes ${delIn(c.deleteInHours)}</div>`;
+    return isActiveCust(c) ? '' : '<div class="cd-st off"><i aria-hidden="true"></i>Inactive</div>';
+  }
+  /** WhatsApp (green rounded square) + copy, and Messenger when saved; — when neither */
+  function cdContact(c){
+    const wa = c.whatsapp, mu = msgrUrl(c.messenger), out = [];
+    if (wa) out.push(`<a class="cd-ib wa" target="_blank" rel="noopener" href="${waUrl(wa, `Hi ${c.name}, `)}" data-tip="WhatsApp +${esc(wa)}" aria-label="WhatsApp ${esc(c.name)}">${ICON_WA}</a>`);
+    if (mu) out.push(`<a class="cd-ib ms" target="_blank" rel="noopener" href="${esc(mu)}" data-tip="Messenger ${esc(msgrHandle(c.messenger))}" aria-label="Messenger ${esc(c.name)}">${ICON_MS}</a>`);
+    const cp = wa ? ['0' + String(wa).slice(-10), 'number'] : mu ? [mu, 'Messenger link'] : null;
+    if (cp) out.push(`<button type="button" class="cd-ib cp-i" data-copy="${esc(cp[0])}" data-tip="Copy ${cp[1]}" aria-label="Copy ${cp[1]}">${ICON_COPY_S}</button>`);
+    return out.length ? `<div class="cd-ct">${out.join('')}</div>` : '<span class="cd-dash">—</span>';
+  }
+  function custFiltered(){
+    const q = ($('#custQ')?.value || '').trim().toLowerCase(), month = D.today.slice(0, 7);
+    return D.customers.filter(c => (CUST_F === 'all' || (CUST_F === 'active' ? isActiveCust(c) : !isActiveCust(c))) &&
       (!CUST_MONTH || lastAct(c).slice(0, 7) === month) &&
       (!q || [c.cid, c.name, c.repName, c.whatsapp, c.messenger, c.email, c.emails].join(' ').toLowerCase().includes(q)))
       .sort((a, b) => lastAct(b).localeCompare(lastAct(a)) || String(b.registeredAt).localeCompare(String(a.registeredAt)));
-    const counts = { active: D.customers.filter(isActive).length, inactive: D.customers.filter(c => !isActive(c)).length, all: D.customers.length };
-    $('#tab-customers').innerHTML = `
-      <div class="card">
-        <div class="row between" style="margin-bottom:12px">
-          <div class="row">
-            <input id="custQ" placeholder="Search CID, name, phone, email…" value="${esc(q)}" style="width:260px">
-            <div class="chips">${[['active','Active'],['inactive','Inactive'],['all','All']].map(([v,l]) => `<button class="chip-btn ${CUST_F === v ? 'on' : ''}" data-cf="${v}">${l} <span>${counts[v]}</span></button>`).join('')}
-              <button class="chip-btn ${CUST_MONTH ? 'on' : ''}" id="custMonth">This month</button></div>
-          </div>
-          <button class="btn" id="addCust">+ Add customer</button>
-        </div>
-        <div class="muted" style="font-size:12px;margin:-4px 0 8px">${list.length} customer(s) · latest order first · Active = bought in the last ${CFG.activeDays || 40} days, or plan expired ${CFG.graceDays || 10} days ago or less</div>
-        <div class="scroll"><table class="tbl"><thead><tr><th>CID</th><th>Name</th><th>Contact</th><th class="hide-sm">Email</th><th class="hide-sm">Last order</th><th class="right">Total purchased</th><th class="right">Due</th><th></th></tr></thead><tbody>
-        ${list.map(c => `<tr><td class="mono nowrap"><div class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</div></td>
-          <td><div class="cname">${custAvImg(c, 30)}<div><div class="cp"><b>${esc(c.name)}</b>${copyBtn(c.name, 'name')}</div>
-            ${c.type === 'Company' ? `<div class="muted" style="font-size:11px">Company · ${esc(c.repName || '')}</div>` : ''}
-            ${c.deleteInHours !== undefined ? delTag(c) : !isActive(c) ? '<span class="badge b-Expired">Inactive</span>' : ''}</div></div></td>
-          <td>${contactIcons(c)}</td>
-          <td class="hide-sm"><div class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</div>${c.type === 'Company' && c.emails ? `<div class="muted" style="font-size:11px">${String(c.emails).split(',').length} emails</div>` : ''}</td>
-          <td class="hide-sm">${esc(c.lastPurchase || '—')}</td>
-          <td class="right"><b>${money(c.purchased || 0)}</b><div class="muted" style="font-size:11px">${c.itemCount || 0} item(s)</div></td>
-          <td class="right" style="color:${c.due > 0 ? 'var(--neg)' : 'inherit'}">${money(c.due || 0)}</td>
-          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
-            <button class="btn ghost sm icon-only" data-cview="${esc(c.cid)}" title="View" aria-label="View ${esc(c.name)}">${ICON_EYE}</button>
-            <button class="btn sm" data-bill="${esc(c.cid)}">Invoice</button>
-            <button class="btn ghost sm" data-edit="${esc(c.cid)}">Edit</button></div></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No customers here.</td></tr>'}
-        </tbody></table></div>
-      </div>`;
-    $$('#tab-customers [data-cf]').forEach(b => b.onclick = () => { CUST_F = b.dataset.cf; renderCustomers(); });
-    $('#custMonth').onclick = () => { CUST_MONTH = !CUST_MONTH; renderCustomers(); };
-    $('#custQ').oninput = e => { renderCustomers(e.target.value); const i = $('#custQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
-    $('#addCust').onclick = () => customerModal();
-    $$('#tab-customers [data-edit]').forEach(b => b.onclick = () => customerModal(custOf(b.dataset.edit)));
-    $$('#tab-customers [data-cview]').forEach(b => b.onclick = () => customerView(b.dataset.cview));
-    $$('#tab-customers [data-bill]').forEach(b => b.onclick = () => { renderNewInvoice({ cid: b.dataset.bill }); go('newinv'); });
-    bindCopy('#tab-customers');
   }
+  function custRow(c){
+    const isCo = c.type === 'Company', em = String(c.email || '');
+    return `<tr class="cd-tr" data-state="${custState(c)}">
+      <td><div class="cd-who">${custAvImg(c, 36)}<div class="cd-id">
+        <div class="cd-name" title="${esc(c.name)}">${esc(nameCase(c.name))}</div>
+        <div class="cd-cid"><span class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</span>${isCo ? `<span class="cd-rep"> · Company${c.repName ? ' · ' + esc(c.repName) : ''}</span>` : ''}</div>
+        ${custStatusLine(c)}</div></div></td>
+      <td>${em ? `<div class="cd-em"><span class="cp"><span class="cd-em-t" data-tip="${esc(em)}">${esc(em)}</span>${copyBtn(em, 'email')}</span></div>${isCo && c.emails ? `<div class="cd-sub">${String(c.emails).split(',').length} emails</div>` : ''}` : '<span class="cd-dash">—</span>'}</td>
+      <td class="c">${cdContact(c)}</td>
+      <td class="c"><span class="cd-date">${c.lastPurchase ? esc(dLong(c.lastPurchase) || c.lastPurchase) : '—'}</span></td>
+      <td class="r"><div class="cd-amt">${money2(c.purchased || 0)}</div><div class="cd-sub">${c.itemCount || 0} item(s)</div></td>
+      <td class="r"><span class="cd-due${c.due > 0 ? ' neg' : ''}">${money2(c.due || 0)}</span></td>
+      <td class="c"><div class="cd-acts">
+        <button type="button" class="cd-btn inv" data-bill="${esc(c.cid)}" aria-label="Create invoice for ${esc(c.name)}">Invoice</button>
+        <button type="button" class="cd-btn view" data-cview="${esc(c.cid)}" data-tip="View customer" aria-label="View customer ${esc(c.name)}">${ICON_EYE}</button></div></td></tr>`;
+  }
+  /** Moves the segmented control's pill under the chosen option (position + width animate in CSS) */
+  function cdSegInd(instant){
+    const seg = $('#custSeg'), on = seg && seg.querySelector('.cd-seg-opt.on'), ind = seg && seg.querySelector('.cd-seg-ind'); if (!on || !ind || !on.offsetWidth) return;
+    if (instant) ind.style.transition = 'none';
+    ind.style.width = on.offsetWidth + 'px'; ind.style.transform = `translateX(${on.offsetLeft}px)`;
+    if (instant) { ind.offsetWidth; ind.style.transition = ''; }
+  }
+  /** Redraw counts, rows, info line and footer for the current filters */
+  function custUpdate(fade){
+    const list = custFiltered(), total = D.customers.length;
+    const counts = { all: total, active: D.customers.filter(isActiveCust).length, inactive: D.customers.filter(c => !isActiveCust(c)).length };
+    $$('#custSeg .cd-seg-opt').forEach(b => { b.querySelector('.n').textContent = counts[b.dataset.cf]; });
+    $('#custN').textContent = `${list.length} customer${list.length === 1 ? '' : 's'}`;
+    $('#custShow').textContent = `Showing ${list.length} of ${total} customer${total === 1 ? '' : 's'}`;
+    const body = $('#custBody');
+    body.innerHTML = list.map(custRow).join('') || `<tr class="cd-empty"><td colspan="7">${D.customers.length ? 'No customers match these filters.' : 'No customers yet.'}</td></tr>`;
+    if (fade && !MOTION_OFF()) body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+    bindCopy('#custBody');
+  }
+  function renderCustomers(){
+    const q = $('#custQ')?.value || '';
+    $('#tab-customers').innerHTML = `
+      <div class="cd" role="region" aria-label="Customer directory">
+        <div class="cd-bar">
+          <label class="cd-search${q ? ' has' : ''}">${ICON_SEARCH}
+            <input id="custQ" type="search" placeholder="Search CID, name, phone, email..." value="${esc(q)}" aria-label="Search customers" autocomplete="off">
+            <button type="button" class="cd-clear" id="custClear" aria-label="Clear search" data-tip="Clear">${ICON_XS}</button></label>
+          <div class="cd-seg" id="custSeg" role="radiogroup" aria-label="Customer status"><span class="cd-seg-ind" aria-hidden="true"></span>
+            ${CD_SEG.map(([v, l]) => `<button type="button" role="radio" class="cd-seg-opt${CUST_F === v ? ' on' : ''}" data-cf="${v}" aria-checked="${CUST_F === v}" tabindex="${CUST_F === v ? 0 : -1}">${l}<span class="n">0</span></button>`).join('')}</div>
+          <button type="button" class="cd-month${CUST_MONTH ? ' on' : ''}" id="custMonth" aria-pressed="${CUST_MONTH}">${ICON_CAL_S}This month</button>
+          <button type="button" class="cd-add" id="addCust">${ICON_PLUS}Add customer</button>
+        </div>
+        <div class="cd-info"><span id="custN"></span><span class="dot" aria-hidden="true">·</span><span>Latest order first</span>
+          <button type="button" class="cd-i" data-tip="Active = bought in the last ${CFG.activeDays || 40} days, or plan expired ${CFG.graceDays || 10} days ago or less." aria-label="Active = bought in the last ${CFG.activeDays || 40} days, or plan expired ${CFG.graceDays || 10} days ago or less.">${ICON_INFO}</button></div>
+        <div class="cd-scroll"><table class="cd-tbl">
+          <colgroup><col style="width:22%"><col style="width:23%"><col style="width:11%"><col style="width:10%"><col style="width:11%"><col style="width:10%"><col style="width:13%"></colgroup>
+          <thead><tr><th scope="col">Customer</th><th scope="col">Email address</th><th scope="col" class="c">Contact</th><th scope="col" class="c">Last order</th><th scope="col" class="r">Purchased</th><th scope="col" class="r">Due</th><th scope="col" class="c">Actions</th></tr></thead>
+          <tbody id="custBody"></tbody></table></div>
+        <div class="cd-foot"><span id="custShow"></span><span>All amounts in BDT</span></div>
+      </div>`;
+    custUpdate(false);
+    requestAnimationFrame(() => cdSegInd(true));
+    if (window.ResizeObserver) new ResizeObserver(() => cdSegInd(true)).observe($('#custSeg'));
+    const seg = $('#custSeg'), segBtns = [...seg.querySelectorAll('.cd-seg-opt')];
+    const pick = v => {
+      if (v === CUST_F) return; CUST_F = v;
+      segBtns.forEach(b => { const on = b.dataset.cf === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+      cdSegInd(); custUpdate(true);
+    };
+    segBtns.forEach(b => b.onclick = () => pick(b.dataset.cf));
+    seg.onkeydown = e => {
+      const i = segBtns.indexOf(document.activeElement); if (i < 0) return;
+      const n = segBtns.length, k = e.key;
+      const j = k === 'ArrowRight' || k === 'ArrowDown' ? (i + 1) % n : k === 'ArrowLeft' || k === 'ArrowUp' ? (i - 1 + n) % n : k === 'Home' ? 0 : k === 'End' ? n - 1 : -1;
+      if (j < 0) return; e.preventDefault(); pick(segBtns[j].dataset.cf); segBtns[j].focus();
+    };
+    $('#custMonth').onclick = e => { CUST_MONTH = !CUST_MONTH; e.currentTarget.classList.toggle('on', CUST_MONTH); e.currentTarget.setAttribute('aria-pressed', CUST_MONTH); custUpdate(true); };
+    const qi = $('#custQ'), lab = qi.closest('.cd-search');
+    qi.oninput = () => { lab.classList.toggle('has', !!qi.value); custUpdate(false); };
+    qi.onkeydown = e => { if (e.key === 'Escape' && qi.value) { e.preventDefault(); $('#custClear').click(); } };
+    $('#custClear').onclick = e => { e.preventDefault(); qi.value = ''; lab.classList.remove('has'); custUpdate(true); qi.focus(); };
+    $('#addCust').onclick = () => customerModal();
+    $('#custBody').onclick = e => {
+      const v = e.target.closest('[data-cview]'), b = e.target.closest('[data-bill]');
+      if (v) customerView(v.dataset.cview, v);
+      else if (b) { renderNewInvoice({ cid: b.dataset.bill }); go('newinv'); }
+    };
+  }
+  if (window.ResizeObserver) new ResizeObserver(() => cdSegInd(true)).observe(document.documentElement);
 
   /** Full customer / company profile + complete order history (latest order first) */
-  function customerView(cid){
+  function customerView(cid, opener){
     const c = custOf(cid), isCo = c.type === 'Company';
+    opener = opener || document.activeElement;
     const fmtWhen = d => { d = String(d || ''); const t = d.length > 10 ? ', ' + time12(d.slice(11, 16)) : ''; const x = new Date(d.slice(0, 10) + 'T00:00:00');
       return (isNaN(x) ? d.slice(0, 10) : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) + t; };
     const orders = D.invoices.filter(b => b.cid === cid)
@@ -1298,9 +1374,9 @@
     const f = (k, v) => `<div><label>${k}</label><div>${v || '—'}</div></div>`;
     const sum = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
-    const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0">${esc(c.name)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${badge(c.status || 'Active')}</h3>
+    const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0" id="cvTitle">${esc(nameCase(c.name))} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${c.deleteInHours !== undefined ? '' : isActiveCust(c) ? '<span class="cv-act on"><i></i>Active</span>' : '<span class="cv-act off"><i></i>Inactive</span>'}</h3>
         <div class="muted"><span class="cp mono">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</span> · customer since ${esc(fmtWhen(c.registeredAt))}</div>${c.deleteInHours !== undefined ? delTag(c) : ''}</div></div>
-        <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn ghost sm" data-close>Close</button></div></div>
+        <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit customer</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn sm" id="cvInv">Create invoice</button><button class="btn ghost sm icon-only cv-x" data-close aria-label="Close" data-tip="Close (Esc)">${ICON_XS}</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
           ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
@@ -1310,7 +1386,7 @@
           ${f('Email', c.email ? `<span class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</span>` : '')}
           ${f('Plan wanted', esc(c.product))}
           ${f('Billing address', esc(addr))}
-          ${f('Last order', esc(c.lastPurchase))}
+          ${f('Last order', esc(dLong(c.lastPurchase) || c.lastPurchase))}
           ${c.notes ? f('Notes', esc(c.notes)) : ''}
           ${isCo && c.customUrl ? f('Custom plan URL', `<a href="${esc(c.customUrl)}" target="_blank" rel="noopener">${esc(c.customUrl)}</a>`) : ''}
           ${isCo && (Number(c.sellBill) || Number(c.costBill)) ? f('Selling bill', money(c.sellBill)) + f('Costing bill', money(c.costBill)) + f('Bill profit', `<b style="color:var(--pos)">${money((Number(c.sellBill) || 0) - (Number(c.costBill) || 0))}</b>`) : ''}
@@ -1353,6 +1429,25 @@
     if ($('#cvMail', m)) $('#cvMail', m).onclick = () => { m.remove(); emailModal(cid); };
     $('#cvEdit', m).onclick = () => { m.remove(); customerModal(c); };
     $('#cvReq', m).onclick = () => { m.remove(); requestModal(cid); };
+    $('#cvInv', m).onclick = () => { m.remove(); renderNewInvoice({ cid }); go('newinv'); };
+    // Dialog semantics + focus: focus moves into the profile, Escape closes it, focus returns to the View button
+    const card = m.firstElementChild;
+    card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', 'cvTitle'); card.tabIndex = -1;
+    setTimeout(() => card.focus({ preventScroll: true }), 30);
+    const onKey = e => {
+      if (!m.isConnected) return document.removeEventListener('keydown', onKey, true);
+      if (e.key === 'Escape' && [...document.querySelectorAll('.modal')].pop() === m && !document.querySelector('.dp-pop:not(.hidden)')) { e.preventDefault(); m.remove(); }
+      else if (e.key === 'Tab') {
+        const f = [...card.querySelectorAll('a[href],button:not([disabled]),input,select,textarea,[tabindex="0"]')].filter(x => x.offsetParent);
+        if (!f.length) return; const a = f[0], z = f[f.length - 1];
+        if (e.shiftKey && (document.activeElement === a || document.activeElement === card)) { e.preventDefault(); z.focus(); }
+        else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    new MutationObserver((_, o) => { if (!m.isConnected || m.classList.contains('modal-out')) { o.disconnect(); document.removeEventListener('keydown', onKey, true);
+      setTimeout(() => { const v = opener && opener.isConnected ? opener : document.querySelector(`[data-cview="${CSS.escape(cid)}"]`); v && v.focus({ preventScroll: true }); }, 60); } })
+      .observe(document.body, { childList: true, subtree: false, attributes: true, attributeFilter: ['class'] });
   }
 
   /** Company plans: 3 categories. Custom gets its own name / URL / price. */
