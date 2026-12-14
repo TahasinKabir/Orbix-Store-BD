@@ -124,7 +124,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.30';
+const SERVER_VERSION = '3.31';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -814,13 +814,15 @@ function adminCreateInvoice(token, b) {
     const acct = clean_(it.accountEmail).toLowerCase();
     if (acct && !EMAIL_RX_.test(acct)) throw new Error('Item ' + (i + 1) + ': account email is not valid.');
     // Billing address saved on the line (Claude / GPT…); falls back to the customer's saved address
-    let billingAddress = clean_(it.billingAddress);
+    const billParts = [it.billStreet, it.billCity, it.billPostal].map(clean_).filter(String);
+    let billingAddress = billParts.length ? billParts.join(', ') : clean_(it.billingAddress);
     if (!billingAddress && needsAddress_(service)) {
       const ca = [customer.address, customer.city, customer.postalCode].map(clean_).filter(function (x) { return x && x !== cfg_().ADDRESS_NOT_NEEDED; }).join(', ');
       if (ca.length >= 5) billingAddress = ca;
     }
     return { service: service, plan: clean_(it.plan), months: num_(it.months), days: days, details: clean_(it.details),
-             accountEmail: acct, billingAddress: billingAddress, price: price, cost: cost, costUsd: costUsd,
+             accountEmail: acct, billingAddress: billingAddress,
+             billStreet: clean_(it.billStreet), billCity: clean_(it.billCity), billPostal: clean_(it.billPostal), price: price, cost: cost, costUsd: costUsd,
              startDate: fmt_(start), expiryDate: expiry ? fmt_(expiry) : '' };
   });
   if (!items.length) throw new Error('Add at least one item.');

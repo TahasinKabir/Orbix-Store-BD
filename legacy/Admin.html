@@ -1575,7 +1575,7 @@
   /** A new line starts empty: only the Product selector shows until a product is picked */
   function blankItem(){
     const it = { service: '', other: false, plan: '', dur: '1', months: 1, days: '', startDate: today(),
-                 expiryDate: '', details: '', accountEmail: '', billingAddress: '', price: '', cost: '' };
+                 expiryDate: '', details: '', accountEmail: '', billingAddress: '', billStreet: '', billCity: '', billPostal: '', price: '', cost: '' };
     setExpiry(it); return it;
   }
 
@@ -1611,11 +1611,20 @@
     const parts = [c.address, c.city, c.postalCode].map(x => String(x || '').trim()).filter(x => x && !/^no need$/i.test(x));
     return parts.join(', ').length >= 5 ? parts.join(', ') : '';
   }
+  /** Billing address parts on a line: street / city / postal code; billingAddress = all three, comma separated */
+  const joinBill = it => [it.billStreet, it.billCity, it.billPostal].map(x => String(x || '').trim()).filter(Boolean).join(', ');
+  function fillBilling(it, cid){
+    if (it.billStreet || it.billCity || it.billPostal) return;
+    const c = cid ? findCust(cid) : null, ok = x => { x = String(x || '').trim(); return x && !/^no need$/i.test(x) ? x : ''; };
+    if (c) { it.billStreet = ok(c.address); it.billCity = ok(c.city); it.billPostal = ok(c.postalCode); }
+    else if (it.billingAddress) it.billStreet = it.billingAddress;
+    it.billingAddress = joinBill(it);
+  }
   /** Fill product-specific defaults once a product is picked */
   function applyProduct(it){
     const f = fieldsFor(it);
-    if (f.requiresBillingAddress && !it.billingAddress) it.billingAddress = custBillingAddr(INV && INV.cid);
-    if (!f.requiresBillingAddress) it.billingAddress = '';
+    if (f.requiresBillingAddress) fillBilling(it, INV && INV.cid);
+    else { it.billingAddress = it.billStreet = it.billCity = it.billPostal = ''; }
   }
   /** BDT per US$ — from Settings (USD rate), 122 if not set */
   const defRate = () => Number(CFG.usdRate) > 0 ? Number(CFG.usdRate) : 122;
@@ -1697,7 +1706,7 @@
     renderItems(); recalc(); showCust();
     custPicker($('#iCidPick'), { cid: INV.cid, onChange: cid => {
       const was = !!INV.cid; INV.cid = cid; showCust();
-      if (cid) INV.items.forEach(it => { if (itemChosen(it) && fieldsFor(it).requiresBillingAddress && !it.billingAddress) it.billingAddress = custBillingAddr(cid); });
+      if (cid) INV.items.forEach(it => { if (itemChosen(it) && fieldsFor(it).requiresBillingAddress) fillBilling(it, cid); });
       $('#iLocked').classList.toggle('hidden', !!cid); $('#iLines').classList.toggle('hidden', !cid);
       if (cid && !was) { renderItems(true); $('#iLines').classList.add('ol-in'); }
     } });
@@ -1940,8 +1949,10 @@
           <div class="field"><label>Selling Price (${cur})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}" placeholder="0"></div>
         </div>
         ${f.requiresBillingAddress ? `<div class="ol-bill">
-          <div class="field"><label>Billing address *</label><input data-k="billingAddress" value="${esc(it.billingAddress)}" placeholder="House, road, area, city, postal code" autocomplete="off"></div>
-          <div class="field"><label>Account email</label><input data-k="accountEmail" type="email" value="${esc(it.accountEmail)}" placeholder="account@email.com"></div></div>` : ''}
+          <div class="field"><label>Billing address *</label><input data-k="billStreet" value="${esc(it.billStreet)}" placeholder="House, road, area" autocomplete="off"></div>
+          <div class="field"><label>City *</label><input data-k="billCity" value="${esc(it.billCity)}" placeholder="Dhaka" autocomplete="off"></div>
+          <div class="field"><label>Postal code *</label><input data-k="billPostal" value="${esc(it.billPostal)}" placeholder="1205" inputmode="numeric" autocomplete="off"></div></div>
+        <div class="field"><label>Account email</label><input data-k="accountEmail" type="email" value="${esc(it.accountEmail)}" placeholder="account@email.com"></div>` : ''}
         ${f.accountEmail ? `<div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (optional)</span></label>
             <textarea data-k="details" style="min-height:44px" placeholder="Workspace, seat, login notes…">${esc(it.details)}</textarea></div>`
         : `<button type="button" class="ol-more-btn" data-more="${i}" aria-expanded="${more ? 'true' : 'false'}">${more ? '− Hide' : '+ Add'} account email &amp; notes</button>
@@ -1981,12 +1992,13 @@
         const p = productByName(it.service), pl = p && p.plans.find(x => x.name === v);
         if (pl) { it.dur = String(planMonths(pl)); setExpiry(it); }
         autoPrice(it); return renderItems(), recalc(); }
-      it[k] = v;
+      if (k === 'billPostal') { const d = v.replace(/\D/g, '').slice(0, 4); if (d !== v) e.target.value = d; it[k] = d; } else it[k] = v;
+      if (k === 'billStreet' || k === 'billCity' || k === 'billPostal') { it.billingAddress = joinBill(it); return; }
       const row = $(`[data-i="${i}"]`);
       if (k === 'days') { setExpiry(it); autoPrice(it); $('[data-dp="expiryDate"] span', row).textContent = fmtDate(it.expiryDate);
         $('[data-k="price"]', row).value = it.price; $('[data-k="cost"]', row).value = it.cost; }
       if (k === 'service' || k === 'plan') { const sm = $('.ol-sum b', row); if (sm) sm.textContent = it.service || (it.other ? 'Other product' : 'New item'); }
-      if (k === 'service' && e.type === 'change' && fieldsFor(it).requiresBillingAddress !== !!$('[data-k="billingAddress"]', row)) { applyProduct(it); renderItems(); recalc(); return; }
+      if (k === 'service' && e.type === 'change' && fieldsFor(it).requiresBillingAddress !== !!$('[data-k="billStreet"]', row)) { applyProduct(it); renderItems(); recalc(); return; }
       if (live || e.type === 'change') { recalc(); lineProfits(); }
     });
     $$('#items [data-renfrom]').forEach(a => a.onclick = e => { e.preventDefault(); const it = INV.items[+a.dataset.renfrom];
@@ -2055,7 +2067,13 @@
       INV.items.forEach((it, i) => {
         if (!itemChosen(it)) throw new Error('Item ' + (i + 1) + ': select a product.');
         if (!String(it.service).trim()) throw new Error('Item ' + (i + 1) + ': write the product / website name.');
-        if (fieldsFor(it).requiresBillingAddress && String(it.billingAddress || '').trim().length < 5) throw new Error('Item ' + (i + 1) + ' (' + it.service + '): enter the billing address.');
+        if (fieldsFor(it).requiresBillingAddress) {
+          const tag = 'Item ' + (i + 1) + ' (' + it.service + '): ';
+          if (String(it.billStreet || '').trim().length < 5) throw new Error(tag + 'enter the billing address.');
+          if (!String(it.billCity || '').trim()) throw new Error(tag + 'enter the city.');
+          if (!/^\d{4}$/.test(String(it.billPostal || ''))) throw new Error(tag + 'postal code must be 4 digits (e.g. 1205).');
+          it.billingAddress = joinBill(it);
+        }
       });
       recalc();
       const r = await busy(btn, () => api('adminCreateInvoice', INV));
