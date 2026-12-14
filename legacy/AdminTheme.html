@@ -1018,6 +1018,10 @@
   .modal-out.morph-out,.modal-out.morph-out > .card{animation:none}
   @keyframes mrReveal{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
   @media (prefers-reduced-motion:reduce){
+    .modal.morph-in > .card > *{animation:none}
+    :root.vt-tab::view-transition-old(orbix-page),:root.vt-tab::view-transition-new(orbix-page){animation:none}
+  }
+  @media (prefers-reduced-motion:reduce){
     .cd-seg-ind,.cd-seg-opt,.cd-month,.cd-add,.cd-btn,.cd-ib,.cd-tbl td,.cd-search input{transition:none}
     .cd-month:active,.cd-add:active,.cd-btn:active,.cd-ib:active{transform:none}
   }
