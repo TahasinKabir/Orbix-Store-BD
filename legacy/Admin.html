@@ -1627,6 +1627,67 @@
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>'
   };
+  /* ---------- Filter dropdown: custom menu over a hidden native <select> (change events + .value keep working) ---------- */
+  const FD_DOTS = { all: 'grey', '': 'grey', Unpaid: 'red', Partial: 'amber', Paid: 'green', Processing: 'amber', Done: 'green',
+    Available: 'green', Assigned: 'blue', Expired: 'red', Pending: 'amber', Approved: 'green', Hidden: 'grey',
+    active: 'green', expiring: 'amber', notrenewed: 'red', actexp: 'blue', inactive: 'grey' };
+  const FD_ICO = {
+    funnel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c2.755 0 5.455.232 8.083.678.533.09.917.556.917 1.096v1.044a2.25 2.25 0 0 1-.659 1.591l-5.432 5.432a2.25 2.25 0 0 0-.659 1.591v2.927a2.25 2.25 0 0 1-1.244 2.013L9.75 21v-6.568a2.25 2.25 0 0 0-.659-1.591L3.659 7.409A2.25 2.25 0 0 1 3 5.818V4.774c0-.54.384-1.006.917-1.096A48.32 48.32 0 0 1 12 3Z"/></svg>',
+    cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 15.75 7.5-7.5 7.5 7.5"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg>'
+  };
+  function fdrop(sel, opts){
+    if (!sel || sel._fd) return; opts = opts || {};
+    const split = t => { const m = String(t).match(/^(.*?)\s*\((\d+)\)$/); return m ? [m[1], m[2]] : [String(t), '']; };
+    const dotOf = o => opts.dots === false ? '' : (FD_DOTS[o.value] || (opts.dots === 'all' ? 'grey' : ''));
+    const wrap = document.createElement('div'); wrap.className = 'fdrop';
+    sel.parentNode.insertBefore(wrap, sel); wrap.appendChild(sel);
+    sel.classList.add('fd-native'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'fd-btn';
+    btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-label', (sel.getAttribute('aria-label') || 'Filter') + ' filter');
+    const menu = document.createElement('div'); menu.className = 'fd-menu'; menu.setAttribute('role', 'listbox'); menu.hidden = true;
+    wrap.append(btn, menu); sel._fd = { btn, menu };
+    const sync = () => {
+      const o = sel.options[sel.selectedIndex] || sel.options[0]; const [l, n] = split(o ? o.text : '');
+      btn.innerHTML = `<span class="fd-ico">${FD_ICO[opts.icon || 'funnel']}</span><span class="fd-lbl">${esc(l)}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-chev">${FD_ICO.chev}</span>`;
+      wrap.classList.toggle('fd-set', !!o && o.index !== 0);
+    };
+    const proto = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    Object.defineProperty(sel, 'value', { configurable: true, get(){ return proto.get.call(this); }, set(v){ proto.set.call(this, v); sync(); } });
+    const items = () => [...menu.querySelectorAll('.fd-opt')];
+    const onDoc = e => { if (!wrap.contains(e.target)) close(); };
+    function close(focusBtn){
+      if (menu.hidden) return; menu.hidden = true; wrap.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', onDoc, true); if (focusBtn) btn.focus();
+    }
+    function open(){
+      menu.innerHTML = [...sel.options].map(o => { const [l, n] = split(o.text), d = dotOf(o), on = o.index === sel.selectedIndex;
+        return `<button type="button" class="fd-opt${on ? ' on' : ''}" role="option" aria-selected="${on}" data-i="${o.index}" tabindex="-1">${d ? `<span class="fd-dot fd-${d}"></span>` : ''}<span class="fd-t">${esc(l)}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-ck">${on ? FD_ICO.check : ''}</span></button>`; }).join('');
+      menu.hidden = false; wrap.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+      const r = wrap.getBoundingClientRect(); wrap.classList.toggle('fd-right', r.left + 240 > innerWidth);
+      document.addEventListener('pointerdown', onDoc, true);
+      (menu.querySelector('.fd-opt.on') || items()[0])?.focus();
+    }
+    function pick(i){
+      const id = sel.id; close();
+      if (i !== sel.selectedIndex) { sel.selectedIndex = i; sync(); sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      const again = id && document.getElementById(id); ((again && again._fd) ? again._fd.btn : btn).focus();
+    }
+    btn.onclick = () => menu.hidden ? open() : close();
+    btn.onkeydown = e => { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); } };
+    menu.onclick = e => { const b = e.target.closest('.fd-opt'); if (b) pick(Number(b.dataset.i)); };
+    menu.onkeydown = e => {
+      const list = items(), i = list.indexOf(document.activeElement), k = e.key;
+      if (k === 'Escape') { e.preventDefault(); close(true); return; }
+      if (k === 'Tab') { close(); return; }
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); if (i >= 0) pick(Number(list[i].dataset.i)); return; }
+      const j = k === 'ArrowDown' ? Math.min(i + 1, list.length - 1) : k === 'ArrowUp' ? Math.max(i - 1, 0) : k === 'Home' ? 0 : k === 'End' ? list.length - 1 : -1;
+      if (j >= 0) { e.preventDefault(); list[j].focus(); }
+    };
+    sync();
+  }
   const cpAv = c => `<img class="cp-av" src="${custAvatar(c.avatar || custAvatarFor(c.gender, c.cid))}" alt="">`;
   function custPicker(wrap, opts){
     opts = opts || {};
@@ -2003,7 +2064,7 @@
           </div></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No subscriptions here.</td></tr>'}
         </tbody></table></div>
       </div>`;
-    $('#subF').onchange = e => { SUB_F = e.target.value; renderSubs(); };
+    $('#subF').onchange = e => { SUB_F = e.target.value; renderSubs(); }; fdrop($('#subF'));
     $('#subQ').oninput = renderSubs;
     if (keepFocus) { const i = $('#subQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
     bindCommon('#tab-subs');
@@ -2142,7 +2203,7 @@
           <tbody id="mailRows"></tbody></table></div>
       </div>`;
     $('#mailQ').oninput = e => { MAIL_Q = e.target.value; renderMailRows(); };
-    $('#mailF').onchange = e => { MAIL_F = e.target.value; renderMailRows(); };
+    $('#mailF').onchange = e => { MAIL_F = e.target.value; renderMailRows(); }; fdrop($('#mailF'));
     $('#addMail').onclick = () => mailModal();
     renderMailRows();
   }
@@ -2223,7 +2284,7 @@
           </div></td></tr>`).join('') || `<tr><td colspan="5" class="muted">${all.length ? 'No reviews here.' : 'No reviews yet. Customers can leave one from the store page with their CID.'}</td></tr>`}
         </tbody></table></div>
       </div>`;
-    $('#revF').onchange = e => { REV_F = e.target.value; renderReviews(); };
+    $('#revF').onchange = e => { REV_F = e.target.value; renderReviews(); }; fdrop($('#revF'));
     $$('#tab-reviews [data-rvs]').forEach(b => b.onclick = () => busy(b, () => api('adminSetReviewStatus', b.dataset.rvs, b.dataset.st)
       .then(() => { toast(b.dataset.st === 'Approved' ? 'Approved: it shows on the store now' : 'Review hidden'); return load(); }, e => toast(errMsg(e)))));
     $$('#tab-reviews [data-rvdel]').forEach(b => b.onclick = () => confirm('Delete this review for good?') &&
@@ -2381,6 +2442,7 @@
     $('#reqQ').oninput = e => { REQ_Q = e.target.value; renderReqRows(); };
     $('#reqS').onchange = e => { REQ_F = e.target.value; renderReqRows(); };
     $('#reqP').onchange = e => { REQ_P = e.target.value; renderReqRows(); };
+    fdrop($('#reqS')); fdrop($('#reqP'), { icon: 'cube', dots: false });
     $('#reqClear').onclick = () => { REQ_Q = ''; REQ_F = 'all'; REQ_P = ''; $('#reqQ').value = ''; $('#reqS').value = 'all'; $('#reqP').value = ''; renderReqRows(); };
     $('#newReq').onclick = () => requestModal();
     renderReqRows();
