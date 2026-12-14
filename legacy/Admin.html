@@ -123,6 +123,7 @@
     Element.prototype.remove = function(){
       const cl = this.classList;
       if (!cl || calm() || this._leaving || !this.isConnected || !(cl.contains('modal') || cl.contains('toast'))) return orig.call(this);
+      if (cl.contains('modal') && window.morphClose && morphClose(this, () => orig.call(this))) return;
       this._leaving = true;
       if (cl.contains('modal')) cl.replace('modal', 'modal-out'); else cl.add('toast-out');
       setTimeout(() => orig.call(this), 200);
@@ -450,15 +451,117 @@
 
   $$('.tab').forEach(t => t.onclick = () => go(t.dataset.tab));
   function go(tab){
-    TAB = tab;
-    if (PEND.has(tab)) RENDER[tab]();
+    const from = $('#app > section:not(.hidden)'), to = $('#tab-' + tab);
+    const swap = () => {
+      TAB = tab;
+      if (PEND.has(tab)) RENDER[tab]();
+      $$('#app > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    };
+    /* tab bar + sliding pill update live (outside the transition snapshot) */
     $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
-    $$('#app > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
     tabInd();
     const bar = $('.tabs'), on = $('.tab.on');                // phones: keep the active tab in view in the swipeable bar
     if (bar && on && bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    spatialZoom(from, to, swap);
   }
+  /* ---------- Spatial zoom between tabs: outgoing page grows to 1.035 and fades, incoming rises from 0.93 / 7px.
+     View Transition API where supported (both pages on screen together, no blank frame); WAAPI fallback. ---------- */
+  const MOTION_OFF = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ZOOM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  let ZOOM_VT = null;
+  function spatialZoom(from, to, swap){
+    if (!from || !to || from === to || MOTION_OFF()) return swap();
+    const root = document.documentElement, mid = innerHeight / 2;
+    if (document.startViewTransition && !root.classList.contains('vt-morph')) {
+      if (ZOOM_VT) ZOOM_VT.skipTransition();
+      $$('#app > section').forEach(s => s.style.viewTransitionName = '');
+      root.style.setProperty('--zo-old', Math.round(mid - from.getBoundingClientRect().top) + 'px');
+      from.style.viewTransitionName = 'orbix-page';
+      root.classList.add('vt-tab');
+      const vt = ZOOM_VT = document.startViewTransition(() => {
+        from.style.viewTransitionName = '';
+        swap();
+        root.style.setProperty('--zo-new', Math.round(mid - to.getBoundingClientRect().top) + 'px');
+        to.style.viewTransitionName = 'orbix-page';
+      });
+      vt.ready.catch(() => {});
+    vt.finished.finally(() => { to.style.viewTransitionName = ''; if (ZOOM_VT === vt) { ZOOM_VT = null; root.classList.remove('vt-tab'); } });
+      return;
+    }
+    swap();
+    to.getAnimations().forEach(a => a.cancel());
+    to.style.transformOrigin = `50% ${Math.round(mid - to.getBoundingClientRect().top)}px`;
+    to.animate([{ opacity: 0, transform: 'translateY(7px) scale(0.93)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: ZOOM_EASE });
+  }
+
+  /* ---------- Shared-element container morph: the clicked row / card grows into the detail window and
+     shrinks back into it on close (View Transition API; plain pop-up animation where unsupported). ---------- */
+  let MORPH_CLICK = null, MORPH_VT = null;
+  const MORPH_BOX = 'tr, .rl-row, .fu-card, .fc-card, .acc-card, .oline, .cv-card';
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button, a, [role=button]');
+    if (!b || b.closest('.modal-out')) { MORPH_CLICK = null; return; }
+    const attr = [...b.attributes].find(a => /^data-(?!tip|close|k$|pk$)/.test(a.name) && a.value);
+    MORPH_CLICK = { el: b, t: performance.now(), sel: attr ? `[${attr.name}="${CSS.escape(attr.value)}"]` : '' };
+  }, true);
+  const morphBoxOf = b => { const box = b.closest(MORPH_BOX); return box && !box.closest('.tabs') ? box : b; };
+  const visibleBox = el => { if (!el || !el.isConnected || !el.offsetParent) return false; const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
+  function morphSource(){
+    const c = MORPH_CLICK; MORPH_CLICK = null;
+    if (!c || performance.now() - c.t > 900 || !c.el.isConnected) return null;
+    const box = morphBoxOf(c.el); return visibleBox(box) ? { box, sel: c.sel, inModal: !!c.el.closest('.modal') } : null;
+  }
+  function findSource(src){
+    if (src.box.isConnected && visibleBox(src.box) && !src.box.closest('.modal-out')) return src.box;
+    if (!src.sel) return null;
+    const b = [...document.querySelectorAll(src.sel)].find(x => !x.closest('.modal, .modal-out') && x.offsetParent);
+    const box = b && morphBoxOf(b); return visibleBox(box) ? box : null;
+  }
+  const morphRadius = el => parseFloat(getComputedStyle(el).borderTopLeftRadius) || (el.tagName === 'TR' ? 10 : 12);
+  const baseModal = modal;
+  modal = function(html){
+    const src = !MOTION_OFF() && document.startViewTransition ? morphSource() : null;
+    if (!src || src.inModal) return baseModal(html);
+    const root = document.documentElement;
+    if (MORPH_VT) MORPH_VT.skipTransition();
+    if (ZOOM_VT) ZOOM_VT.skipTransition();
+    const m = baseModal(html), card = m.firstElementChild;
+    m.classList.add('morph-in'); m.style.visibility = 'hidden';       // old snapshot = page without the window
+    m._morph = src;
+    root.style.setProperty('--mr-a', morphRadius(src.box) + 'px');
+    root.style.setProperty('--mr-b', getComputedStyle(card).borderTopLeftRadius);
+    src.box.style.viewTransitionName = 'orbix-morph';
+    root.classList.add('vt-morph'); root.classList.remove('vt-back');
+    const vt = MORPH_VT = document.startViewTransition(() => {
+      src.box.style.viewTransitionName = '';
+      m.style.visibility = '';
+      card.style.viewTransitionName = 'orbix-morph';
+    });
+    vt.ready.catch(() => {});
+    vt.finished.finally(() => { card.style.viewTransitionName = ''; if (MORPH_VT === vt) { MORPH_VT = null; root.classList.remove('vt-morph', 'vt-back'); } });
+    return m;
+  };
+  /* called by the remove() patch; returns false to fall back to the normal fade-out */
+  window.morphClose = function(m, reallyRemove){
+    const src = m._morph; if (!src || !document.startViewTransition) return false;
+    const box = findSource(src), card = m.firstElementChild; if (!box || !card) return false;
+    const root = document.documentElement;
+    if (MORPH_VT) MORPH_VT.skipTransition();
+    if (ZOOM_VT) ZOOM_VT.skipTransition();
+    m._leaving = true; m.classList.replace('modal', 'modal-out'); m.classList.add('morph-out');
+    root.style.setProperty('--mr-a', morphRadius(box) + 'px');
+    root.style.setProperty('--mr-b', getComputedStyle(card).borderTopLeftRadius);
+    card.style.viewTransitionName = 'orbix-morph';
+    root.classList.add('vt-morph', 'vt-back');
+    const vt = MORPH_VT = document.startViewTransition(() => {
+      reallyRemove();
+      box.style.viewTransitionName = 'orbix-morph';
+    });
+    vt.ready.catch(() => {});
+    vt.finished.finally(() => { box.style.viewTransitionName = ''; if (MORPH_VT === vt) { MORPH_VT = null; root.classList.remove('vt-morph', 'vt-back'); } });
+    return true;
+  };
 
   async function load(){
     try { D = await api('adminDashboard'); renderAll(); }
