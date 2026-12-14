@@ -284,7 +284,8 @@
     const items = (inv.items || []).map(it => `<tr><td><b>${esc(it.service)}</b>${it.plan ? `<div class="muted">${esc(it.plan)}</div>` : ''}</td>
       <td>${esc(it.startDate)}${it.expiryDate ? ' → ' + esc(it.expiryDate) : ''}</td><td class="right">${money(it.price)}</td></tr>`).join('');
     const pays = (inv.payments || []).map(p => `<div class="sumrow muted"><span>${esc(String(p.date).slice(0,10))} · ${esc(pmLabel(p.method))}${p.trxId ? ' · ' + esc(p.trxId) : ''}</span><span>${money(p.amount)}</span></div>`).join('');
-    const addr = [cust.address, cust.city, cust.postalCode].filter(Boolean).join(', ');
+    const lineAddr = ((inv.items || []).find(it => it.billingAddress) || {}).billingAddress;
+    const addr = lineAddr || [cust.address, cust.city, cust.postalCode].filter(Boolean).join(', ');
     const pm = invPayMethod(inv);
     return `<div class="invoice">
       <div class="row between" style="align-items:flex-start">
@@ -299,7 +300,7 @@
           <div class="inv-kv tight"><div><span>CID</span><b class="mono">${esc(cust.cid)}</b></div>
           <div><span>Name</span><b>${esc(cust.name)}</b></div>
           ${cust.email ? `<div><span>Email</span><b>${esc(cust.email)}</b></div>` : ''}
-          ${addr && hasAiPlan(inv) ? `<div><span>Billing address</span><b>${esc(addr)}</b></div>` : ''}</div></div>
+          ${addr && (lineAddr || hasAiPlan(inv)) ? `<div><span>Billing address</span><b>${esc(addr)}</b></div>` : ''}</div></div>
         <div><div class="inv-h">Invoice details</div>
           <div class="inv-kv tight"><div><span>Invoice number</span><b class="mono">${esc(inv.invoiceId)}</b></div>
           ${inv.orderId ? `<div><span>Order ID</span><b class="mono">${esc(inv.orderId)}</b></div>` : ''}

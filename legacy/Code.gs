@@ -124,7 +124,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.29';
+const SERVER_VERSION = '3.30';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -813,8 +813,14 @@ function adminCreateInvoice(token, b) {
     if (cost < 0 || costUsd < 0) throw new Error('Item ' + (i + 1) + ': cost cannot be negative.');
     const acct = clean_(it.accountEmail).toLowerCase();
     if (acct && !EMAIL_RX_.test(acct)) throw new Error('Item ' + (i + 1) + ': account email is not valid.');
+    // Billing address saved on the line (Claude / GPT…); falls back to the customer's saved address
+    let billingAddress = clean_(it.billingAddress);
+    if (!billingAddress && needsAddress_(service)) {
+      const ca = [customer.address, customer.city, customer.postalCode].map(clean_).filter(function (x) { return x && x !== cfg_().ADDRESS_NOT_NEEDED; }).join(', ');
+      if (ca.length >= 5) billingAddress = ca;
+    }
     return { service: service, plan: clean_(it.plan), months: num_(it.months), days: days, details: clean_(it.details),
-             accountEmail: acct, price: price, cost: cost, costUsd: costUsd,
+             accountEmail: acct, billingAddress: billingAddress, price: price, cost: cost, costUsd: costUsd,
              startDate: fmt_(start), expiryDate: expiry ? fmt_(expiry) : '' };
   });
   if (!items.length) throw new Error('Add at least one item.');
@@ -1747,7 +1753,9 @@ function emailInvoice_(invoiceId) {
   const billTo = [['CID', c.cid], ['Name', c.name]];
   if (inv.orderId) billTo.unshift(['Order ID', inv.orderId]);
   if (c.email) billTo.push(['Email', c.email]);
-  if (addr && invItemsMatch_(inv, /claude|chat\s*gpt|\bgpt\b/i)) billTo.push(['Billing address', addr]);
+  const lineAddr = (inv.items.filter(function (it) { return it.billingAddress; })[0] || {}).billingAddress;
+  if (lineAddr) billTo.push(['Billing address', lineAddr]);
+  else if (addr && invItemsMatch_(inv, /claude|chat\s*gpt|\bgpt\b/i)) billTo.push(['Billing address', addr]);
   let pay = '<p style="color:#047857"><b>Paid in full — thank you!</b></p>';
   if (inv.due > 0) {
     const det = bk ? [['bKash number', pm.number || ''], ['Account type', 'Personal — Send Money']]

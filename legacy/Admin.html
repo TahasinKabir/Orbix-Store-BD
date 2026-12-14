@@ -1572,12 +1572,50 @@
   /* ---------------- NEW INVOICE ---------------- */
   let INV = null;
   const productByName = n => D.products.find(p => p.name === n);
+  /** A new line starts empty: only the Product selector shows until a product is picked */
   function blankItem(){
-    const p = D.products.find(x => x.plans.some(pl => Number(pl.price) > 0)) || D.products[0];
-    const pl0 = p && p.plans[0];
-    const it = { service: p ? p.name : '', plan: pl0 ? pl0.name : '', dur: String(pl0 ? planMonths(pl0) : 1), months: pl0 ? planMonths(pl0) : 1, days: '', startDate: today(),
-                 expiryDate: '', details: '', accountEmail: '', price: '', cost: '' };
-    setExpiry(it); autoPrice(it); return it;
+    const it = { service: '', other: false, plan: '', dur: '1', months: 1, days: '', startDate: today(),
+                 expiryDate: '', details: '', accountEmail: '', billingAddress: '', price: '', cost: '' };
+    setExpiry(it); return it;
+  }
+
+  /* ---------- Product-aware item fields ----------
+     Which fields a line shows comes from this map, so a new product type only needs a new entry here.
+     categories: by product category (Products tab). products: extra rules for any product whose name
+     contains the key. Products in Settings' address list (CFG.addressProducts) also need a billing address. */
+  const ITEM_FIELD_CONFIG = {
+    categories: {
+      OTT:   { durations: [1, 3, 6, 12], customDays: false },
+      AI:    { durations: [1, 3, 6, 12], customDays: true },
+      other: { durations: [1, 3, 6, 12], customDays: true },
+    },
+    products: {
+      Claude: { requiresBillingAddress: true, accountEmail: true },
+      GPT:    { requiresBillingAddress: true, accountEmail: true },
+    },
+  };
+  const itemChosen = it => !!(it.service || it.other);
+  function fieldsFor(it){
+    const p = productByName(it.service);
+    const cat = String(p && p.category || '').toUpperCase();
+    const out = Object.assign({ durations: [1, 3, 6, 12], customDays: true, requiresBillingAddress: false, accountEmail: false },
+      ITEM_FIELD_CONFIG.categories[p ? cat : 'other'] || ITEM_FIELD_CONFIG.categories.other);
+    const name = String(it.service || '').toLowerCase();
+    Object.keys(ITEM_FIELD_CONFIG.products).forEach(k => { if (name.includes(k.toLowerCase())) Object.assign(out, ITEM_FIELD_CONFIG.products[k]); });
+    if ((CFG.addressProducts || []).some(k => name && name.includes(String(k).toLowerCase()))) { out.requiresBillingAddress = true; out.accountEmail = true; }
+    return out;
+  }
+  /** Customer's saved billing address (skips the "No need" placeholder) */
+  function custBillingAddr(cid){
+    const c = cid ? findCust(cid) : null; if (!c) return '';
+    const parts = [c.address, c.city, c.postalCode].map(x => String(x || '').trim()).filter(x => x && !/^no need$/i.test(x));
+    return parts.join(', ').length >= 5 ? parts.join(', ') : '';
+  }
+  /** Fill product-specific defaults once a product is picked */
+  function applyProduct(it){
+    const f = fieldsFor(it);
+    if (f.requiresBillingAddress && !it.billingAddress) it.billingAddress = custBillingAddr(INV && INV.cid);
+    if (!f.requiresBillingAddress) it.billingAddress = '';
   }
   /** BDT per US$ — from Settings (USD rate), 122 if not set */
   const defRate = () => Number(CFG.usdRate) > 0 ? Number(CFG.usdRate) : 122;
@@ -1659,6 +1697,7 @@
     renderItems(); recalc(); showCust();
     custPicker($('#iCidPick'), { cid: INV.cid, onChange: cid => {
       const was = !!INV.cid; INV.cid = cid; showCust();
+      if (cid) INV.items.forEach(it => { if (itemChosen(it) && fieldsFor(it).requiresBillingAddress && !it.billingAddress) it.billingAddress = custBillingAddr(cid); });
       $('#iLocked').classList.toggle('hidden', !!cid); $('#iLines').classList.toggle('hidden', !cid);
       if (cid && !was) { renderItems(true); $('#iLines').classList.add('ol-in'); }
     } });
@@ -1863,26 +1902,36 @@
   }
 
   function renderItems(stagger){
-    const prodOpts = it => D.products.map(p => `<option ${it.service === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
-      `<option value="__other" ${!productByName(it.service) ? 'selected' : ''}>Others…</option>`;
+    const prodOpts = it => (itemChosen(it) ? '' : '<option value="" selected disabled>Select a product…</option>') +
+      D.products.map(p => `<option ${it.service === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
+      `<option value="__other" ${it.other ? 'selected' : ''}>Others…</option>`;
     const cur = esc(CFG.currency);
     $('#items').innerHTML = INV.items.map((it, i) => {
-      const p = productByName(it.service), other = it.service !== '' && !p;
-      const more = it.showMore || it.accountEmail || it.details;
-      return `
-      <div class="item oline${stagger ? ' ol-stag' : ''}" data-i="${i}" style="${stagger ? `animation-delay:${i * 60}ms` : ''}">
-        <div class="ol-head"><span class="ol-n">${i + 1}</span>
-          <span class="ol-sum"><b>${esc(it.service || 'New item')}</b>${it.plan ? `<span class="muted"> · ${esc(it.plan)}</span>` : ''}</span>
+      const p = productByName(it.service), chosen = itemChosen(it), f = fieldsFor(it);
+      const durs = f.durations.slice();
+      if (it.dur !== 'custom' && Number(it.dur) && !durs.includes(Number(it.dur))) durs.push(Number(it.dur)), durs.sort((a, b) => a - b);
+      const showCustom = f.customDays || it.dur === 'custom';
+      const more = f.accountEmail || it.showMore || it.accountEmail || it.details;
+      const head = `<div class="ol-head"><span class="ol-n">${i + 1}</span>
+          <span class="ol-sum"><b>${esc(it.service || (it.other ? 'Other product' : 'New item'))}</b>${it.plan ? `<span class="muted"> · ${esc(it.plan)}</span>` : ''}${f.requiresBillingAddress ? '<span class="ol-flag">Billing details</span>' : ''}</span>
           <span class="ol-lp" data-lp></span>
-          ${INV.items.length > 1 ? `<button class="btn ghost sm icon-only ol-rm" data-rm="${i}" title="Remove item" aria-label="Remove item">${CP_ICO.x}</button>` : ''}</div>
-        <div class="ol-grid">
-          <div class="field"><label>Product</label><select data-k="svcSel">${prodOpts(it)}</select>
-            ${other || it.service === '' ? `<input data-k="service" value="${esc(it.service)}" placeholder="Product / website name" style="margin-top:6px">` : ''}</div>
+          ${INV.items.length > 1 ? `<button class="btn ghost sm icon-only ol-rm" data-rm="${i}" title="Remove item" aria-label="Remove item">${CP_ICO.x}</button>` : ''}</div>`;
+      const product = `<div class="field ol-prod"><label>Product</label><select data-k="svcSel" class="${chosen ? '' : 'ol-empty'}">${prodOpts(it)}</select>
+            ${it.other ? `<input data-k="service" value="${esc(it.service)}" placeholder="Product / website name" style="margin-top:6px">` : ''}</div>`;
+      if (!chosen) return `
+      <div class="item oline ol-pending${stagger ? ' ol-stag' : ''}" data-i="${i}" style="${stagger ? `animation-delay:${i * 60}ms` : ''}">${head}
+        <div class="ol-grid ol-grid-1">${product}</div>
+        <div class="muted ol-hint">Pick a product to open its fields.</div></div>`;
+      return `
+      <div class="item oline${stagger ? ' ol-stag' : ''}" data-i="${i}" style="${stagger ? `animation-delay:${i * 60}ms` : ''}">${head}
+        <div class="ol-reveal">
+        <div class="ol-grid ol-grid-2">${product}
           <div class="field"><label>Plan</label>${p && p.plans.length ? `<select data-k="plan">${p.plans.map(v => `<option ${it.plan === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>`
             : `<input data-k="plan" value="${esc(it.plan)}" placeholder="Personal / Shared">`}</div>
-          <div class="field"><label>Duration</label><select data-k="dur">${[1,2,3,6,12].map(d => `<option value="${d}" ${String(it.dur) === String(d) ? 'selected' : ''}>${durLabel(d)}</option>`).join('')}<option value="custom" ${it.dur === 'custom' ? 'selected' : ''}>Custom days</option></select>
-            ${it.dur === 'custom' ? `<input data-k="days" type="number" min="1" value="${esc(it.days)}" placeholder="Days, e.g. 45" style="margin-top:6px">` : ''}</div>
         </div>
+        <div class="field"><label>Duration</label>
+          <div class="ol-durs" role="radiogroup" aria-label="Duration">${durs.map(d => `<button type="button" role="radio" aria-checked="${String(it.dur) === String(d)}" data-dur="${d}" class="${String(it.dur) === String(d) ? 'on' : ''}">${d === 12 ? '12 months' : durLabel(d)}</button>`).join('')}${showCustom ? `<button type="button" role="radio" aria-checked="${it.dur === 'custom'}" data-dur="custom" class="${it.dur === 'custom' ? 'on' : ''}">Custom</button>` : ''}
+            ${it.dur === 'custom' ? `<input data-k="days" type="number" min="1" value="${esc(it.days)}" placeholder="Days" class="ol-days">` : ''}</div></div>
         <div class="ol-price">
           <div class="field"><label>Start date</label><button type="button" class="dp-input" data-dp="startDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.startDate) || 'Pick a date')}</span></button>
             ${it.renewFrom ? `<a href="#" class="muted" data-renfrom="${i}" style="display:inline-block;margin-top:6px;font-size:12px">${it.startDate === it.renewFrom ? 'Start today instead' : 'Continue from current expiry (' + esc(fmtDate(it.renewFrom)) + ')'}</a>` : ''}</div>
@@ -1890,30 +1939,44 @@
           <div class="field"><label>Costing Price (${cur}) <span class="ol-priv" title="Admin only · never shown to the customer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/></svg></span></label><input type="number" min="0" step="0.01" data-k="cost" value="${esc(it.cost)}" placeholder="0"></div>
           <div class="field"><label>Selling Price (${cur})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}" placeholder="0"></div>
         </div>
-        <button type="button" class="ol-more-btn" data-more="${i}" aria-expanded="${more ? 'true' : 'false'}">${more ? '− Hide' : '+ Add'} account email &amp; notes</button>
+        ${f.requiresBillingAddress ? `<div class="ol-bill">
+          <div class="field"><label>Billing address *</label><input data-k="billingAddress" value="${esc(it.billingAddress)}" placeholder="House, road, area, city, postal code" autocomplete="off"></div>
+          <div class="field"><label>Account email</label><input data-k="accountEmail" type="email" value="${esc(it.accountEmail)}" placeholder="account@email.com"></div></div>` : ''}
+        ${f.accountEmail ? `<div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (optional)</span></label>
+            <textarea data-k="details" style="min-height:44px" placeholder="Workspace, seat, login notes…">${esc(it.details)}</textarea></div>`
+        : `<button type="button" class="ol-more-btn" data-more="${i}" aria-expanded="${more ? 'true' : 'false'}">${more ? '− Hide' : '+ Add'} account email &amp; notes</button>
         ${more ? `<div class="ol-more">
           <div class="field"><label>Account email <span class="muted">(optional)</span></label><input data-k="accountEmail" value="${esc(it.accountEmail)}" placeholder="staff1@company.com"></div>
           <div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (profile, screen, login notes…)</span></label>
-            <textarea data-k="details" style="min-height:48px" placeholder="Profile 2, 4K, renew on the 7th">${esc(it.details)}</textarea></div></div>` : ''}
+            <textarea data-k="details" style="min-height:48px" placeholder="Profile 2, 4K, renew on the 7th">${esc(it.details)}</textarea></div></div>` : ''}`}
+        </div>
       </div>`; }).join('');
     lineProfits();
     $$('#items [data-more]').forEach(b => b.onclick = () => { const it = INV.items[+b.dataset.more];
       it.showMore = !(it.showMore || it.accountEmail || it.details); if (!it.showMore) { it.accountEmail = ''; it.details = ''; } renderItems(); recalc(); });
+    $$('#items [data-dur]').forEach(b => b.onclick = () => {
+      const it = INV.items[+b.closest('[data-i]').dataset.i], v = b.dataset.dur;
+      if (String(it.dur) === v) return;
+      it.dur = v; setExpiry(it);
+      const p = productByName(it.service), cur = p && p.plans.find(x => x.name === it.plan);
+      const twin = p && v !== 'custom' && p.plans.find(x => planMonths(x) === +v && (!cur || planType(x) === planType(cur)));
+      if (twin && twin.name !== it.plan) { it.plan = twin.name; it.cost = ''; autoPrice(it); }
+      renderItems(); recalc();
+      if (v === 'custom') $(`[data-i="${INV.items.indexOf(it)}"] [data-k="days"]`)?.focus();
+    });
     $$('#items [data-k]').forEach(inp => inp.oninput = inp.onchange = e => {
       const i = +e.target.closest('[data-i]').dataset.i, k = e.target.dataset.k, it = INV.items[i], v = e.target.value;
       const live = e.type === 'input' && e.target.tagName !== 'SELECT';
       if (k === 'svcSel') {
         if (e.type !== 'change') return;
-        if (v === '__other') { it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; }
-        else { it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = '';
+        if (v === '__other') { it.other = true; it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; }
+        else { it.other = false; it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = ''; it.price = '';
           if (p && p.plans[0]) { it.dur = String(planMonths(p.plans[0])); setExpiry(it); } autoPrice(it); }
-        return renderItems(), recalc();
+        applyProduct(it);
+        renderItems(); recalc();
+        const row = $(`[data-i="${i}"]`); if (row) { row.classList.add('ol-open'); (it.other ? $('[data-k="service"]', row) : null)?.focus(); }
+        return;
       }
-      if (k === 'dur') { if (e.type !== 'change') return; it.dur = v; setExpiry(it);
-        const p = productByName(it.service), cur = p && p.plans.find(x => x.name === it.plan);
-        const twin = p && v !== 'custom' && p.plans.find(x => planMonths(x) === +v && (!cur || planType(x) === planType(cur)));
-        if (twin && twin.name !== it.plan) { it.plan = twin.name; it.cost = ''; autoPrice(it); }
-        return renderItems(), recalc(); }
       if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.cost = '';
         const p = productByName(it.service), pl = p && p.plans.find(x => x.name === v);
         if (pl) { it.dur = String(planMonths(pl)); setExpiry(it); }
@@ -1922,7 +1985,8 @@
       const row = $(`[data-i="${i}"]`);
       if (k === 'days') { setExpiry(it); autoPrice(it); $('[data-dp="expiryDate"] span', row).textContent = fmtDate(it.expiryDate);
         $('[data-k="price"]', row).value = it.price; $('[data-k="cost"]', row).value = it.cost; }
-      if (k === 'service' || k === 'plan') { const sm = $('.ol-sum', row); if (sm) sm.innerHTML = `<b>${esc(it.service || 'New item')}</b>${it.plan ? `<span class="muted"> · ${esc(it.plan)}</span>` : ''}`; }
+      if (k === 'service' || k === 'plan') { const sm = $('.ol-sum b', row); if (sm) sm.textContent = it.service || (it.other ? 'Other product' : 'New item'); }
+      if (k === 'service' && e.type === 'change' && fieldsFor(it).requiresBillingAddress !== !!$('[data-k="billingAddress"]', row)) { applyProduct(it); renderItems(); recalc(); return; }
       if (live || e.type === 'change') { recalc(); lineProfits(); }
     });
     $$('#items [data-renfrom]').forEach(a => a.onclick = e => { e.preventDefault(); const it = INV.items[+a.dataset.renfrom];
@@ -1988,7 +2052,11 @@
       if (!INV.cid) throw new Error('Search and pick the customer by CID, email or phone.');
       if (INV.payStatus === 'partial' && !(Number(INV.paid) > 0)) throw new Error('Enter the partial amount received.');
       if (Number(INV.discountPct) < 0 || Number(INV.discountPct) > 100) throw new Error('Discount must be between 0% and 100%.');
-      INV.items.forEach((it, i) => { if (!String(it.service).trim()) throw new Error('Item ' + (i + 1) + ': write the plan / product name.'); });
+      INV.items.forEach((it, i) => {
+        if (!itemChosen(it)) throw new Error('Item ' + (i + 1) + ': select a product.');
+        if (!String(it.service).trim()) throw new Error('Item ' + (i + 1) + ': write the product / website name.');
+        if (fieldsFor(it).requiresBillingAddress && String(it.billingAddress || '').trim().length < 5) throw new Error('Item ' + (i + 1) + ' (' + it.service + '): enter the billing address.');
+      });
       recalc();
       const r = await busy(btn, () => api('adminCreateInvoice', INV));
       INV = null;
@@ -2190,7 +2258,8 @@
           ${row('Name', `<span class="cp">${esc(c.name)}${copyBtn(c.name, 'name')}</span>`)}${row('CID', esc(s.cid))}
           ${row('Contact', contactCell(c))}
           ${row('Email', `<span class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</span>`)}
-          ${it.accountEmail ? row('Account email', esc(it.accountEmail)) : ''}</div>
+          ${it.accountEmail ? row('Account email', esc(it.accountEmail)) : ''}
+          ${it.billingAddress ? row('Billing address', `<span class="cp">${esc(it.billingAddress)}${copyBtn(it.billingAddress, 'billing address')}</span>`) : ''}</div>
         <div class="item"><b>Subscription</b>
           ${row('Plan', esc(s.service))}${row('Plan type', esc(s.plan))}
           <div class="sumrow"><span class="muted">Start</span><span class="sv-date">${esc(s.startDate || '—')}<button type="button" class="btn ghost sm icon-only sv-edit" id="svEdit" title="Edit start date" aria-label="Edit start date">${ICON_PEN}</button></span></div>
@@ -2576,6 +2645,10 @@
   function requestView(id){
     const r = D.requests.find(x => x.requestId === id); if (!r) return toast('Request not found');
     const c = reqContact(r), mm = methodOf(r.method) || {};
+    // Billing address: the one saved on the billed line, else the customer's saved address (products that need one)
+    const rInv = r.invoiceId && D.invoices.find(b => b.invoiceId === r.invoiceId);
+    const rLine = rInv && (rInv.items || []).find(x => x.service === r.product && x.billingAddress);
+    const billAddr = rLine ? rLine.billingAddress : fieldsFor({ service: r.product }).requiresBillingAddress ? custBillingAddr(r.cid) : '';
     const sell = Number(r.price) || 0, cost = Number(r.cost) || 0;
     const fee = r.fee !== '' && r.fee != null ? Number(r.fee) || 0 : Math.round(sell * (Number(mm.fee) || 0)) / 100;
     const feeCost = r.feeCost !== '' && r.feeCost != null ? Number(r.feeCost) || 0 : Math.round(sell * (Number(mm.costPct) || 0)) / 100;
@@ -2591,7 +2664,7 @@
           ${row('Contact', contactCell(Object.assign({}, c, { name: c.name || r.name })))}</div>
         <div class="item"><b>Request</b>
           ${row('Product', esc(r.product))}${row('Plan', esc(r.plan))}
-          ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}${r.orderId ? row('Order ID', oidTag(r.orderId)) : ''}</div>
+          ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}${r.orderId ? row('Order ID', oidTag(r.orderId)) : ''}${billAddr ? row('Billing address', `<span class="cp">${esc(billAddr)}${copyBtn(billAddr, 'billing address')}</span>`) : ''}</div>
       </div>
       <div class="item"><b>Price breakdown</b>
         ${row('Selling price', money(sell))}
