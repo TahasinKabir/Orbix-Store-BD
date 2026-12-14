@@ -957,6 +957,22 @@
     const payMail = b => `Hi ${b.name},\n\nThis is a gentle reminder that invoice ${b.invoiceId} has ${money(b.due)} due.\n\n${payLines}\n\nThank you,\n${CFG.owner || CFG.brand}`;
     const s = D.stats, R = D.reminders, LM = monthName(s.lastMonth);
     const SD = R.soonDays || 3, Q = R.queue || [], RS = R.sent || [], RM = R.remind || [], EXP = (R.expired || []).filter(r => r.daysLeft < -(R.remindAfter || 1)), RW = R.wait || [], RF = R.follow || [];
+    // Full-width Overview sections (same look as the Reminder table)
+    const ovHead = (title, n, right) => `<div class="row between ov-sh"><h3 style="margin:0">${title} <span class="cnt-badge">${n}</span></h3>${right ? `<span class="muted rq-count">${right}</span>` : ''}</div>`;
+    const ovEmpty = t => `<p class="muted ov-empty">${t}</p>`;
+    const ovUnpaid = `<div class="card ov-sec" id="ovUnpaid">${ovHead('Unpaid invoices', R.unpaid.length, 'Outstanding <b class="ov-out">' + money(R.unpaidTotal) + '</b>')}
+      ${R.unpaid.length ? `<div class="scroll"><table class="tbl rq-tbl ov-tbl ov-unp"><thead><tr><th>Customer</th><th>Invoice ID</th><th class="r">Outstanding amount</th><th class="r">Actions</th></tr></thead><tbody>
+        ${R.unpaid.map(b => { const c = Object.assign({}, custOf(b.cid), { whatsapp: b.whatsapp, messenger: b.messenger }); return `<tr data-k="u:${esc(b.invoiceId)}"><td><b>${esc(b.name)}</b><div class="muted mono">${esc(b.cid)}</div></td>
+          <td class="mono">${esc(b.invoiceId)}</td><td class="r"><b class="ov-due">${money(b.due)}</b></td>
+          <td class="r"><div class="row rq-act">${actIcons(c, payMsg(b), `data-mail="${esc(b.cid)}" data-subj="${esc(CFG.brand + ': payment reminder for ' + b.invoiceId)}" data-msg="${esc(payMail(b))}"`)}
+            <button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" data-tip="View invoice" aria-label="View">${ICON_EYE}</button></div></td></tr>`; }).join('')}</tbody></table></div>` : ovEmpty('All invoices are paid.')}</div>`;
+    const subTable = (rows, expired) => `<div class="scroll"><table class="tbl rq-tbl ov-tbl"><thead><tr><th>Customer</th><th>Product / Plan</th><th class="c">${expired ? 'Expired date' : 'Expiry date'}</th><th class="c">${expired ? 'Time since expiry' : 'Time remaining'}</th><th class="r">Actions</th></tr></thead><tbody>
+      ${rows.map(r => `<tr data-k="s:${esc(r.subId)}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
+        <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
+        <td class="c nowrap">${esc(dShort(r.expiryDate))}${declTag(r)}</td><td class="c">${dlBadge(r.daysLeft)}</td>
+        <td class="r"><div class="row rq-act">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table></div>`;
+    const ovSoon = `<div class="card ov-sec" id="ovSoon">${ovHead('Expiring within ' + SD + ' days', R.soon.length)}${R.soon.length ? subTable(R.soon, false) : ovEmpty('No plans expire in the next ' + SD + ' days.')}</div>`;
+    const ovExpired = `<div class="card ov-sec" id="ovExpired">${ovHead('Expired accounts', EXP.length)}${EXP.length ? subTable(EXP, true) : ovEmpty('No expired accounts. Every expired plan was renewed.')}</div>`;
     const FDUE = RF.filter(r => !r.replyDate || r.replyDate <= D.today), FUP = RF.filter(r => r.replyDate && r.replyDate > D.today), FPAST = R.followPast || [];
     const FROWS = FU_TAB === 'up' ? FUP : FU_TAB === 'past' ? FPAST : FDUE;
     const moneyPct = (a, b) => (b > 0 ? Math.round(Math.max(0, a || 0) / b * 100) : 0) + '%';
@@ -991,6 +1007,8 @@
             <div class="row rq-act"><button type="button" class="btn ghost sm" data-reply="" data-sub="${esc(r.subId)}">Move back</button><button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></div>`).join('')}</div></details>` : ''}
       </div>
 
+      ${ovUnpaid}
+
       <div class="card fu-card" style="margin-bottom:14px" id="remFollow">
         <div class="fu-top">
           <div><h3 style="margin:0">Follow-up <span class="cnt-badge">${RF.length}</span>${RF.length ? '<span class="fu-live" data-tip="Active follow-ups"></span>' : ''}</h3>
@@ -1004,27 +1022,10 @@
         ${FROWS.length ? fuList(FROWS, FU_TAB === 'past') : `<p class="muted fu-empty">${FU_TAB === 'due' ? (RF.length ? 'Nothing due right now. Check Upcoming.' : 'No one to follow up. Mark a reply as <b>Renew later</b> in Reminders Sent to add them here.') : FU_TAB === 'up' ? 'No upcoming follow-ups.' : 'No one was auto-removed in the last 30 days.'}</p>`}
       </div>
 
-      <div class="ov-rem">
-        <div class="card">
-          <h3>Expiring within ${SD} days <span class="muted" style="font-weight:500">· ${R.soon.length}</span></h3>
-          ${R.soon.length ? `<div class="rl-list">${R.soon.map(r => `<div class="rl-row">
-            <div class="rl-main"><b>${esc(r.name)}</b><div class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</div><div class="muted rl-date">Expires ${esc(dShort(r.expiryDate))}${declTag(r)}</div></div>
-            ${dlBadge(r.daysLeft)}<div class="row rq-act rl-acts">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></div>`).join('')}</div>` : '<p class="muted">None in the next ' + SD + ' days.</p>'}
-        </div>
-        <div class="card">
-          <h3>Expired accounts <span class="muted" style="font-weight:500">· ${EXP.length}</span></h3>
-          ${EXP.length ? `<div class="rl-list rl-scroll">${EXP.map(r => `<div class="rl-row">
-            <div class="rl-main"><b>${esc(r.name)}</b><div class="muted">${esc(r.service)}${r.plan ? ' · ' + esc(r.plan) : ''}</div><div class="muted rl-date">Expired ${esc(dShort(r.expiryDate))}${declTag(r)}</div></div>
-            ${dlBadge(r.daysLeft)}<div class="row rq-act rl-acts">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></div>`).join('')}</div>` : '<p class="muted">None. Every expired plan was renewed.</p>'}
-        </div>
-        <div class="card ov-unpaid">
-          <h3>Unpaid invoices · ${money(R.unpaidTotal)}</h3>
-          ${R.unpaid.length ? `<div class="rl-list rl-scroll">${R.unpaid.map(b => { const c = Object.assign({}, custOf(b.cid), { whatsapp: b.whatsapp, messenger: b.messenger }); return `<div class="rl-row">
-            <div class="rl-main"><b>${esc(b.name)}</b><div class="muted mono">${esc(b.invoiceId)} · due ${money(b.due)}</div></div>
-            <div class="row rq-act rl-acts">${actIcons(c, payMsg(b), `data-mail="${esc(b.cid)}" data-subj="${esc(CFG.brand + ': payment reminder for ' + b.invoiceId)}" data-msg="${esc(payMail(b))}"`)}
-              <button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" data-tip="View invoice" aria-label="View">${ICON_EYE}</button></div></div>`; }).join('')}</div>` : '<p class="muted">All paid.</p>'}
-        </div>
-      </div>`;
+      ${ovSoon}
+
+      ${ovExpired}
+`;
     const sdg = $('#sendDigest'); if (sdg) sdg.onclick = e => busy(e.currentTarget, async () => {
       try { await api('adminSendDigest'); toast('Digest sent to your email'); } catch (err) { toast(errMsg(err)); }
     });
@@ -1035,18 +1036,12 @@
       try { await api('adminSendDigest'); toast('List sent to your email'); } catch (err) { toast(errMsg(err)); }
     });
     bindCopy('#tab-overview');
-    // Hide toggle on the three bottom cards (remembered on this computer)
-    const OVH = (() => { try { return JSON.parse(localStorage.getItem('orbix_ov_hide') || '{}'); } catch (e) { return {}; } })();
-    $$('#tab-overview .ov-rem > .card').forEach((card, i) => {
-      const key = ['soon', 'expired', 'unpaid'][i], h = $('h3', card); if (!key || !h) return;
-      const head = document.createElement('div'); head.className = 'ovh-head'; card.insertBefore(head, h); head.appendChild(h);
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'ovh-sw'; b.setAttribute('role', 'switch');
-      b.innerHTML = '<span>Hide</span><i></i>';
-      const set = on => { card.classList.toggle('ov-hidden', on); b.setAttribute('aria-checked', on); b.dataset.tip = on ? 'Show this list' : 'Hide this list'; };
-      set(!!OVH[key]);
-      b.onclick = () => { OVH[key] = !OVH[key]; localStorage.setItem('orbix_ov_hide', JSON.stringify(OVH)); set(OVH[key]); };
-      head.appendChild(b);
-    });
+    // Fade in rows that are new since the last render (no flicker on plain re-renders)
+    { const seen = window.OV_SEEN; const now = new Set();
+      $$('#tab-overview [data-k], #tab-overview #remSent tr[data-row], #tab-overview .fc[data-row]').forEach(el => {
+        const k = el.dataset.k || (el.closest('#remFollow') ? 'f:' : 'r:') + el.dataset.row; now.add(k);
+        if (seen && !seen.has(k)) el.classList.add('ov-new'); });
+      window.OV_SEEN = now; }
     const wb = $('#tab-overview .rs-waitbox'); if (wb) wb.ontoggle = () => { OPEN_WAIT = wb.open; };
     $$('#tab-overview [data-reply]').forEach(b => b.onclick = () => {
       const id = b.dataset.sub, st = b.dataset.reply, r = (D.reminders.remind || []).concat(D.reminders.sent || [], D.reminders.follow || []).find(x => x.subId === id) || {};
