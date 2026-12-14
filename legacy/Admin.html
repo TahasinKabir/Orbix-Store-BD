@@ -2324,10 +2324,11 @@
   const REQ_STATUSES = [['all', 'All'], ['Processing', 'Processing'], ['Done', 'Done']];
   const squash = t => String(t || '').toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
   /** Icon-only chat buttons for a request row: shown only for contacts saved on the customer */
-  const iconBtns = (c, text) => {
+  const iconBtns = (c, text, showOff) => {
     const wa = c.whatsapp ? `<a class="icon-chat wa" target="_blank" rel="noopener" href="${waUrl(c.whatsapp, text)}" title="WhatsApp +${esc(c.whatsapp)}" aria-label="WhatsApp">${ICON_WA}</a>` : '';
     const u = msgrUrl(c.messenger);
-    const ms = u ? `<a class="icon-chat ms" target="_blank" rel="noopener" href="${esc(u)}" data-msgr-text="${esc(text)}" title="Messenger ${esc(msgrHandle(c.messenger))}" aria-label="Messenger">${ICON_MS}</a>` : '';
+    const ms = u ? `<a class="icon-chat ms" target="_blank" rel="noopener" href="${esc(u)}" data-msgr-text="${esc(text)}" title="Messenger ${esc(msgrHandle(c.messenger))}" aria-label="Messenger">${ICON_MS}</a>`
+      : showOff ? `<span class="icon-chat ms off" aria-disabled="true" title="No Messenger saved for this customer" aria-label="No Messenger saved">${ICON_MS}</span>` : '';
     return wa + ms;
   };
   const reqContact = r => { const c = custOf(r.cid); return { name: c.name === '?' ? r.name : c.name, whatsapp: c.name === '?' ? r.whatsapp : c.whatsapp, messenger: c.messenger }; };
@@ -2349,7 +2350,7 @@
           <button class="btn ghost sm hidden" id="reqClear">Clear filters</button>
           <span class="muted" id="reqCountTxt"></span>
         </div>
-        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th>Order</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th class="hide-sm">Pays via</th><th>Status</th><th class="right">Actions</th></tr></thead>
+        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th class="oid-col">Order</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th class="hide-sm">Pays via</th><th>Status</th><th class="right">Actions</th></tr></thead>
         <tbody id="reqRows"></tbody></table></div>
       </div>`;
     $('#reqQ').oninput = e => { REQ_Q = e.target.value; renderReqRows(); };
@@ -2367,14 +2368,14 @@
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
     $('#reqRows').innerHTML = list.map(r => `<tr>
-          <td class="nowrap">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></td>
+          <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
           <td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
           <td><b>${esc(r.product)}</b><div class="muted">${esc(r.plan)}</div></td>
           <td class="right"><b>${money(Number(r.total) || r.price)}</b></td>
           <td class="hide-sm">${methodBadge(r.method)}</td>
           <td>${badge(r.status)}</td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
-            ${iconBtns(reqContact(r), reqText(r))}
+            ${iconBtns(reqContact(r), reqText(r), true)}
             <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View" aria-label="View">${ICON_EYE}</button>
           </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">No requests match.${D.requests.length ? ' Try <b>Clear filters</b>.' : ''}</td></tr>`;
     $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
