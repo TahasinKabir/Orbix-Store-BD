@@ -1878,57 +1878,106 @@
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 15.75 7.5-7.5 7.5 7.5"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg>'
   };
+  /* Custom dropdown over a hidden native <select>. The select stays the source of truth: forms, FormData, .value,
+     selectedIndex, innerHTML refills and 'change' handlers all keep working. opts.field = form-field look (no icon). */
+  let FD_OPEN = null;
   function fdrop(sel, opts){
-    if (!sel || sel._fd) return; opts = opts || {};
-    const split = t => { const m = String(t).match(/^(.*?)\s*\((\d+)\)$/); return m ? [m[1], m[2]] : [String(t), '']; };
-    const dotOf = o => opts.dots === false ? '' : (FD_DOTS[o.value] || (opts.dots === 'all' ? 'grey' : ''));
-    const wrap = document.createElement('div'); wrap.className = 'fdrop';
+    if (!sel || sel._fd || sel.multiple || sel.size > 1 || sel.hasAttribute('data-native')) return; opts = opts || {};
+    const field = !!opts.field;
+    const split = t => { const m = String(t).match(/^(.*?)\s*\((\d+)\)$/); return m && !field ? [m[1], m[2]] : [String(t), '']; };
+    const dotOf = o => o.dataset.dot || (field || opts.dots === false ? '' : (FD_DOTS[o.value] || ''));
+    const wrap = document.createElement('div'); wrap.className = 'fdrop' + (field ? ' fd-field' : '');
+    ['width', 'maxWidth', 'minWidth', 'flex'].forEach(k => { if (sel.style[k]) wrap.style[k] = sel.style[k]; });
     sel.parentNode.insertBefore(wrap, sel); wrap.appendChild(sel);
     sel.classList.add('fd-native'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'fd-btn';
     btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
-    btn.setAttribute('aria-label', (sel.getAttribute('aria-label') || 'Filter') + ' filter');
-    const menu = document.createElement('div'); menu.className = 'fd-menu'; menu.setAttribute('role', 'listbox'); menu.hidden = true;
-    wrap.append(btn, menu); sel._fd = { btn, menu };
+    const lab = sel.getAttribute('aria-label') || sel.closest('.field')?.querySelector('label')?.textContent.replace(/\*/g, '').trim() || '';
+    if (lab) btn.setAttribute('aria-label', field ? lab : lab + ' filter');
+    if (sel.id) btn.dataset.for = sel.id;
+    wrap.append(btn); sel._fd = { btn };
+    const menu = document.createElement('div'); menu.className = 'fd-menu'; menu.setAttribute('role', 'listbox');
     const sync = () => {
-      const o = sel.options[sel.selectedIndex] || sel.options[0]; const [l, n] = split(o ? o.text : '');
-      btn.innerHTML = `<span class="fd-ico">${FD_ICO[opts.icon || 'funnel']}</span><span class="fd-lbl">${esc(l)}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-chev">${FD_ICO.chev}</span>`;
-      wrap.classList.toggle('fd-set', !!o && o.index !== 0);
+      const o = sel.options[sel.selectedIndex]; const [l, n] = split(o ? o.text : '');
+      const ph = !o || (field && o.value === '' && /^\s*[—-]/.test(o.text));
+      const d = o ? dotOf(o) : '';
+      btn.innerHTML = `${field ? (d ? `<span class="fd-dot fd-${d}"></span>` : '') : `<span class="fd-ico">${FD_ICO[opts.icon || 'funnel']}</span>`}<span class="fd-lbl${ph ? ' fd-ph' : ''}">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-chev">${FD_ICO.chev}</span>`;
+      btn.disabled = sel.disabled;
+      wrap.classList.toggle('fd-set', !field && !!o && o.index !== 0);
     };
-    const proto = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
-    Object.defineProperty(sel, 'value', { configurable: true, get(){ return proto.get.call(this); }, set(v){ proto.set.call(this, v); sync(); } });
-    const items = () => [...menu.querySelectorAll('.fd-opt')];
-    const onDoc = e => { if (!wrap.contains(e.target)) close(); };
+    sel._fd.sync = sync;
+    ['value', 'selectedIndex'].forEach(k => {
+      const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, k);
+      Object.defineProperty(sel, k, { configurable: true, get(){ return d.get.call(this); }, set(v){ d.set.call(this, v); sync(); } });
+    });
+    new MutationObserver(sync).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'selected'] });
+    sel.addEventListener('change', sync);
+    const items = () => [...menu.querySelectorAll('.fd-opt:not([aria-disabled=true])')];
+    const onDoc = e => { if (!wrap.contains(e.target) && !menu.contains(e.target)) close(); };
+    const onScroll = e => { if (!menu.contains(e.target)) close(); };
+    function place(){
+      const r = btn.getBoundingClientRect(), vh = innerHeight, vw = innerWidth;
+      menu.style.minWidth = r.width + 'px'; menu.style.maxHeight = '';
+      const mh = Math.min(menu.scrollHeight, 320), below = vh - r.bottom - 12, above = r.top - 12;
+      const up = mh > below && above > below;
+      menu.style.maxHeight = Math.max(120, Math.min(320, up ? above : below)) + 'px';
+      menu.style.top = up ? '' : (r.bottom + 6) + 'px'; menu.style.bottom = up ? (vh - r.top + 6) + 'px' : '';
+      const w = Math.max(menu.offsetWidth, r.width);
+      menu.style.left = Math.max(8, Math.min(r.left, vw - w - 8)) + 'px';
+      menu.classList.toggle('fd-up', up);
+    }
     function close(focusBtn){
-      if (menu.hidden) return; menu.hidden = true; wrap.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
-      document.removeEventListener('pointerdown', onDoc, true); if (focusBtn) btn.focus();
+      if (FD_OPEN !== close) return; FD_OPEN = null;
+      menu.remove(); wrap.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', onDoc, true); removeEventListener('scroll', onScroll, true); removeEventListener('resize', place);
+      if (focusBtn) btn.focus();
     }
     function open(){
-      menu.innerHTML = [...sel.options].map(o => { const [l, n] = split(o.text), d = dotOf(o), on = o.index === sel.selectedIndex;
-        return `<button type="button" class="fd-opt${on ? ' on' : ''}" role="option" aria-selected="${on}" data-i="${o.index}" tabindex="-1">${d ? `<span class="fd-dot fd-${d}"></span>` : ''}<span class="fd-t">${esc(l)}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-ck">${on ? FD_ICO.check : ''}</span></button>`; }).join('');
-      menu.hidden = false; wrap.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
-      const r = wrap.getBoundingClientRect(); wrap.classList.toggle('fd-right', r.left + 240 > innerWidth);
-      document.addEventListener('pointerdown', onDoc, true);
-      (menu.querySelector('.fd-opt.on') || items()[0])?.focus();
+      if (sel.disabled) return; if (FD_OPEN) FD_OPEN();
+      let html = '';
+      [...sel.children].forEach(ch => {
+        const opt = o => { const [l, n] = split(o.text), d = dotOf(o), on = o.index === sel.selectedIndex, dis = o.disabled || o.hidden;
+          return dis && o.hidden ? '' : `<button type="button" class="fd-opt${on ? ' on' : ''}" role="option" aria-selected="${on}"${dis ? ' aria-disabled="true"' : ''} data-i="${o.index}" tabindex="-1">${d ? `<span class="fd-dot fd-${d}"></span>` : ''}<span class="fd-t">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-ck">${on ? FD_ICO.check : ''}</span></button>`; };
+        if (ch.tagName === 'OPTGROUP') html += `<div class="fd-grp">${esc(ch.label)}</div>` + [...ch.children].map(opt).join('');
+        else if (ch.tagName === 'OPTION') html += opt(ch);
+      });
+      menu.innerHTML = html || '<div class="fd-empty">No options</div>';
+      menu.dataset.theme = ''; document.body.appendChild(menu);
+      wrap.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+      place(); FD_OPEN = close;
+      document.addEventListener('pointerdown', onDoc, true); addEventListener('scroll', onScroll, true); addEventListener('resize', place);
+      const on = menu.querySelector('.fd-opt.on') || items()[0];
+      if (on) { on.focus({ preventScroll: true }); on.scrollIntoView({ block: 'nearest' }); }
     }
     function pick(i){
       const id = sel.id; close();
-      if (i !== sel.selectedIndex) { sel.selectedIndex = i; sync(); sel.dispatchEvent(new Event('change', { bubbles: true })); }
-      const again = id && document.getElementById(id); ((again && again._fd) ? again._fd.btn : btn).focus();
+      if (i !== sel.selectedIndex) { sel.selectedIndex = i; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      const again = id && document.getElementById(id); ((again && again._fd) ? again._fd.btn : btn).focus({ preventScroll: true });
     }
-    btn.onclick = () => menu.hidden ? open() : close();
+    let typed = '', typedAt = 0;
+    const typeAhead = (k, list) => {
+      const now = Date.now(); typed = (now - typedAt > 700 ? '' : typed) + k.toLowerCase(); typedAt = now;
+      return list.find(b => b.textContent.trim().toLowerCase().startsWith(typed));
+    };
+    btn.onclick = () => FD_OPEN === close ? close() : open();
     btn.onkeydown = e => { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); } };
-    menu.onclick = e => { const b = e.target.closest('.fd-opt'); if (b) pick(Number(b.dataset.i)); };
+    menu.onclick = e => { const b = e.target.closest('.fd-opt'); if (b && b.getAttribute('aria-disabled') !== 'true') pick(Number(b.dataset.i)); };
     menu.onkeydown = e => {
       const list = items(), i = list.indexOf(document.activeElement), k = e.key;
-      if (k === 'Escape') { e.preventDefault(); close(true); return; }
-      if (k === 'Tab') { close(); return; }
+      if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
+      if (k === 'Tab') { close(true); e.preventDefault(); return; }
       if (k === 'Enter' || k === ' ') { e.preventDefault(); if (i >= 0) pick(Number(list[i].dataset.i)); return; }
       const j = k === 'ArrowDown' ? Math.min(i + 1, list.length - 1) : k === 'ArrowUp' ? Math.max(i - 1, 0) : k === 'Home' ? 0 : k === 'End' ? list.length - 1 : -1;
-      if (j >= 0) { e.preventDefault(); list[j].focus(); }
+      if (j >= 0) { e.preventDefault(); list[j].focus(); return; }
+      if (k.length === 1 && /\S/.test(k)) { const hit = typeAhead(k, list); if (hit) hit.focus(); }
     };
     sync();
   }
+  /* every other <select> in the admin gets the same dropdown, as soon as it appears */
+  const fdField = sel => fdrop(sel, { field: true });
+  function fdScan(root){ (root.tagName === 'SELECT' ? [root] : root.querySelectorAll ? root.querySelectorAll('select') : []).forEach(s => { if (!s._fd && s.closest('#app, .modal')) fdField(s); }); }
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && fdScan(n)))).observe(document.body, { childList: true, subtree: true });
+  fdScan(document.body);
   const cpAv = c => `<img class="cp-av" src="${custAvatar(c.avatar || custAvatarFor(c.gender, c.cid))}" alt="">`;
   function custPicker(wrap, opts){
     opts = opts || {};

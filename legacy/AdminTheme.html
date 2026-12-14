@@ -934,6 +934,89 @@
     .cd-tbl{min-width:900px}
     .cd-foot{flex-direction:column;gap:2px}
   }
+  /* Invoices: status segmented control */
+  .inv-seg{display:inline-flex;align-items:stretch;align-self:stretch;gap:2px;min-height:42px;padding:3px;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line2);border-radius:12px;flex:none;max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .inv-seg::-webkit-scrollbar{display:none}
+  .inv-seg-opt{display:inline-flex;align-items:center;gap:7px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:400;white-space:nowrap;cursor:pointer;transition:background-color .18s ease,color .18s ease,box-shadow .18s ease}
+  .inv-seg-opt:hover{color:var(--text);background:var(--hover)}
+  .inv-seg-opt.on{background:var(--card);color:var(--text);font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.04)}
+  :root[data-theme=dark] .inv-seg-opt:hover{background:rgba(255,255,255,.05)}
+  :root[data-theme=dark] .inv-seg-opt.on{background:#3A3A3C;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+  .inv-seg-opt:focus{outline:none}
+  .inv-seg-opt:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .inv-dot{width:7px;height:7px;border-radius:50%;flex:none;opacity:.85}
+  .inv-dot.st-unpaid{background:#FF453A} .inv-dot.st-partial{background:#FF9F0A} .inv-dot.st-paid{background:#30D158}
+  @media (max-width:600px){
+    .inv-seg{width:100%;flex:1 1 100%}
+    .inv-seg-opt{flex:1 1 0;justify-content:center;padding:0 8px}
+  }
+  @media (prefers-reduced-motion:reduce){.inv-seg-opt{transition:none}}
+  /* Filter dropdown (fdrop) */
+  .fdrop{position:relative;display:inline-flex;flex:none;align-self:stretch;min-height:42px}
+  .fdrop .fd-native{position:absolute!important;inset:0;opacity:0;pointer-events:none;width:100%!important;min-width:0!important}
+  .fd-btn{display:inline-flex;align-items:center;gap:8px;min-width:150px;width:100%;padding:0 12px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left;transition:border-color .15s ease,box-shadow .15s ease}
+  .fd-btn:hover{border-color:var(--line3)}
+  .fd-btn:focus{outline:none} .fd-btn:focus-visible,.fdrop.open .fd-btn{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,113,227,.14)}
+  .fd-ico,.fd-chev{display:flex;color:var(--muted);flex:none} .fd-ico svg{width:15px;height:15px} .fd-chev svg{width:14px;height:14px}
+  .fd-lbl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fd-chev{margin-left:4px;transform:rotate(180deg);transition:transform .18s ease} .fdrop.open .fd-chev{transform:none}
+  .fd-n{font-size:11px;font-weight:600;color:var(--muted);background:var(--panel2);border-radius:980px;padding:1px 7px;flex:none}
+  .fd-menu{position:fixed;z-index:300;max-height:320px;overflow:auto;overscroll-behavior:contain;padding:5px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-pop);animation:fdIn .14s ease-out}
+  .fd-menu.fd-up{animation-name:fdInUp}
+  @keyframes fdInUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @keyframes fdIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  .fd-opt{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;white-space:nowrap;cursor:pointer;transition:background-color .12s ease}
+  .fd-opt:hover,.fd-opt:focus{outline:none;background:var(--panel2)}
+  .fd-opt.on{background:var(--panel2);font-weight:500}
+  .fd-t{flex:1}
+  .fd-ck{display:flex;width:14px;color:var(--accent);flex:none} .fd-ck svg{width:14px;height:14px}
+  .fd-dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .fd-grey{background:#8E8E93} .fd-red{background:#FF453A} .fd-amber{background:#FF9F0A} .fd-green{background:#30D158} .fd-blue{background:#0A84FF}
+  :root[data-theme=dark] .fd-opt:hover,:root[data-theme=dark] .fd-opt:focus,:root[data-theme=dark] .fd-opt.on{background:#2C2C2E}
+  :root[data-theme=dark] .fd-btn:focus-visible,:root[data-theme=dark] .fdrop.open .fd-btn{box-shadow:0 0 0 3px rgba(10,132,255,.22)}
+  /* form-field variant: same dropdown, input look */
+  .fdrop.fd-field{display:flex;width:100%;align-self:auto;min-height:0}
+  .fd-field .fd-btn{min-width:0;padding:10px 12px;font-size:inherit;font-weight:400;line-height:inherit;min-height:42px}
+  .fd-field .fd-lbl{flex:1}
+  .fd-lbl.fd-ph{color:var(--muted)}
+  .fd-btn:disabled{background:var(--panel2);color:var(--muted);cursor:default;opacity:.7}
+  .plan-grid .fd-field .fd-btn{padding:8px 10px;min-height:38px}
+  .fd-grp{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:9px 10px 4px}
+  .fd-empty{padding:10px;color:var(--muted);font-size:13px}
+  .fd-opt[aria-disabled=true]{opacity:.45;cursor:default}
+  .fd-field .fd-chev{margin-left:auto}
+  @media (max-width:600px){ .filters .fdrop,.row > .fdrop{flex:1 1 100%;width:100%} }
+  @media (prefers-reduced-motion:reduce){.fd-menu{animation:none}.fd-chev{transition:none}}
+  /* ---------- Spatial zoom between tabs (View Transition) ---------- */
+  :root.vt-tab::view-transition{pointer-events:none}
+  :root.vt-tab::view-transition-old(root){display:none}
+  :root.vt-tab::view-transition-new(root){animation:none}
+  :root.vt-tab::view-transition-group(orbix-page){animation:none}
+  :root.vt-tab::view-transition-image-pair(orbix-page){isolation:auto}
+  :root.vt-tab::view-transition-old(orbix-page){animation:zoOut 350ms cubic-bezier(.22,1,.36,1) both;transform-origin:50% var(--zo-old,50%);mix-blend-mode:normal}
+  :root.vt-tab::view-transition-new(orbix-page){animation:zoIn 350ms cubic-bezier(.22,1,.36,1) both;transform-origin:50% var(--zo-new,50%);mix-blend-mode:normal}
+  @keyframes zoOut{from{opacity:1;transform:none}to{opacity:0;transform:scale(1.035)}}
+  @keyframes zoIn{from{opacity:0;transform:translateY(7px) scale(.93)}to{opacity:1;transform:none}}
+  /* ---------- Container morph: row / card <-> detail window (View Transition) ---------- */
+  :root.vt-morph::view-transition{pointer-events:none}
+  :root.vt-morph::view-transition-old(root),:root.vt-morph::view-transition-new(root){animation-duration:300ms;animation-timing-function:cubic-bezier(.2,.85,.2,1)}
+  :root.vt-morph::view-transition-group(orbix-morph){animation-duration:450ms;animation-timing-function:cubic-bezier(.2,.85,.2,1)}
+  :root.vt-morph::view-transition-image-pair(orbix-morph){overflow:hidden;background:var(--card);animation:mrShape 450ms cubic-bezier(.2,.85,.2,1) both}
+  :root.vt-morph.vt-back::view-transition-image-pair(orbix-morph){animation-name:mrShapeBack}
+  :root.vt-morph::view-transition-old(orbix-morph),:root.vt-morph::view-transition-new(orbix-morph){width:100%;height:100%;object-fit:none;object-position:left top}
+  :root.vt-morph::view-transition-old(orbix-morph){animation:mrFadeOut 300ms cubic-bezier(.4,0,.6,1) both}
+  :root.vt-morph::view-transition-new(orbix-morph){animation:mrFadeIn 180ms cubic-bezier(.2,.85,.2,1) both}
+  :root.vt-morph.vt-back::view-transition-old(orbix-morph){animation-duration:180ms}
+  :root.vt-morph.vt-back::view-transition-new(orbix-morph){animation-delay:140ms;animation-duration:260ms}
+  @keyframes mrShape{from{border-radius:var(--mr-a,12px);box-shadow:0 0 0 rgba(0,0,0,0)}to{border-radius:var(--mr-b,22px);box-shadow:0 24px 60px rgba(0,0,0,.28)}}
+  @keyframes mrShapeBack{from{border-radius:var(--mr-b,22px);box-shadow:0 24px 60px rgba(0,0,0,.28)}to{border-radius:var(--mr-a,12px);box-shadow:0 0 0 rgba(0,0,0,0)}}
+  @keyframes mrFadeOut{to{opacity:0}}
+  @keyframes mrFadeIn{from{opacity:0}to{opacity:1}}
+  /* the window that morphs skips its own pop-up animation; its details fade up after the container lands */
+  .modal.morph-in,.modal.morph-in > .card{animation:none}
+  .modal.morph-in > .card > *{animation:mrReveal 220ms cubic-bezier(.2,.85,.2,1) 60ms both}
+  .modal-out.morph-out,.modal-out.morph-out > .card{animation:none}
+  @keyframes mrReveal{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
   @media (prefers-reduced-motion:reduce){
     .cd-seg-ind,.cd-seg-opt,.cd-month,.cd-add,.cd-btn,.cd-ib,.cd-tbl td,.cd-search input{transition:none}
     .cd-month:active,.cd-add:active,.cd-btn:active,.cd-ib:active{transform:none}
