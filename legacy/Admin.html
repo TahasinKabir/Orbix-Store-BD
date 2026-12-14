@@ -932,6 +932,18 @@
       try { await api('adminSendDigest'); toast('List sent to your email'); } catch (err) { toast(errMsg(err)); }
     });
     bindCopy('#tab-overview');
+    // Hide toggle on the three bottom cards (remembered on this computer)
+    const OVH = (() => { try { return JSON.parse(localStorage.getItem('orbix_ov_hide') || '{}'); } catch (e) { return {}; } })();
+    $$('#tab-overview .ov-rem > .card').forEach((card, i) => {
+      const key = ['soon', 'expired', 'unpaid'][i], h = $('h3', card); if (!key || !h) return;
+      const head = document.createElement('div'); head.className = 'ovh-head'; card.insertBefore(head, h); head.appendChild(h);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'ovh-sw'; b.setAttribute('role', 'switch');
+      b.innerHTML = '<span>Hide</span><i></i>';
+      const set = on => { card.classList.toggle('ov-hidden', on); b.setAttribute('aria-checked', on); b.dataset.tip = on ? 'Show this list' : 'Hide this list'; };
+      set(!!OVH[key]);
+      b.onclick = () => { OVH[key] = !OVH[key]; localStorage.setItem('orbix_ov_hide', JSON.stringify(OVH)); set(OVH[key]); };
+      head.appendChild(b);
+    });
     const wb = $('#tab-overview .rs-waitbox'); if (wb) wb.ontoggle = () => { OPEN_WAIT = wb.open; };
     $$('#tab-overview [data-reply]').forEach(b => b.onclick = () => {
       const id = b.dataset.sub, st = b.dataset.reply, r = (D.reminders.remind || []).concat(D.reminders.sent || [], D.reminders.follow || []).find(x => x.subId === id) || {};
