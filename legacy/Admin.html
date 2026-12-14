@@ -1876,15 +1876,18 @@
   }
 
   /* ---------------- INVOICES ---------------- */
+  let INV_ST = '';   // invoice status filter: '' = all
+  const INV_STATUSES = [['', 'All status'], ['Unpaid', 'Unpaid'], ['Partial', 'Partial'], ['Paid', 'Paid']];
   function renderInvoices(){
-    const q = ($('#invQ')?.value || '').toLowerCase(), st = $('#invSt')?.value || '';
+    const q = ($('#invQ')?.value || '').toLowerCase(), st = INV_ST;
+    const segFocus = !!document.activeElement?.closest?.('#invSt');
     const list = D.invoices.filter(b => (!st || b.status === st) && (!q || [b.invoiceId, b.orderId, b.cid, b.name, b.itemsText].join(' ').toLowerCase().includes(q)));
     const keepFocus = document.activeElement?.id === 'invQ';
     $('#tab-invoices').innerHTML = `
       <div class="card">
         <div class="row" style="margin-bottom:12px">
           <input id="invQ" placeholder="Search OID, invoice, CID, name, service…" value="${esc(q)}" style="max-width:320px">
-          <select id="invSt" style="max-width:160px"><option value="">All status</option>${['Unpaid','Partial','Paid'].map(s => `<option ${st === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+          <div id="invSt" class="inv-seg" role="radiogroup" aria-label="Invoice status">${INV_STATUSES.map(([v, l]) => `<button type="button" role="radio" class="inv-seg-opt${st === v ? ' on' : ''}" data-st="${v}" aria-checked="${st === v}" tabindex="${st === v ? 0 : -1}">${v ? `<span class="inv-dot st-${v.toLowerCase()}" aria-hidden="true"></span>` : ''}<span>${l}</span></button>`).join('')}</div>
           <span class="muted">${list.length} invoice(s) · due ${money(list.reduce((s, b) => s + b.due, 0))}</span>
         </div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="hide-sm">Items</th><th class="hide-sm">Method</th><th>Total</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>
@@ -1895,7 +1898,17 @@
           <td class="right"><button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" title="View" aria-label="View">${ICON_EYE}</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No invoices.</td></tr>'}
         </tbody></table></div>
       </div>`;
-    $('#invQ').oninput = renderInvoices; $('#invSt').onchange = renderInvoices;
+    $('#invQ').oninput = renderInvoices;
+    const seg = $('#invSt'), segBtns = [...seg.querySelectorAll('.inv-seg-opt')];
+    const pickSt = v => { if (v === INV_ST) return; INV_ST = v; renderInvoices(); $('#invSt .inv-seg-opt.on')?.focus(); };
+    segBtns.forEach(b => b.onclick = () => pickSt(b.dataset.st));
+    seg.onkeydown = e => {
+      const i = segBtns.indexOf(document.activeElement); if (i < 0) return;
+      const n = segBtns.length, k = e.key;
+      const j = k === 'ArrowRight' || k === 'ArrowDown' ? (i + 1) % n : k === 'ArrowLeft' || k === 'ArrowUp' ? (i - 1 + n) % n : k === 'Home' ? 0 : k === 'End' ? n - 1 : -1;
+      if (j < 0) return; e.preventDefault(); pickSt(segBtns[j].dataset.st);
+    };
+    if (segFocus) $('#invSt .inv-seg-opt.on')?.focus();
     if (keepFocus) { const i = $('#invQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
     bindCommon('#tab-invoices');
   }
