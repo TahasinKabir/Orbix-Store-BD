@@ -1910,6 +1910,115 @@
     };
   }
 
+  /* ---------- Product picker (New Order): searchable, grouped, brand icons, spatial open/close ----------
+     Groups come from PRODUCT_GROUPS (name match first, then the product's category); a product that fits no group
+     gets a heading from its own category, so new products and categories show up without code changes. */
+  const PRODUCT_GROUPS = [
+    { label: 'Entertainment & Streaming', match: /netflix|prime\s*video|youtube|spotify|hbo|\bmax\b|apple\s*(tv|music)|crunchyroll|disney|hoichoi|chorki|zee5/i, cats: ['OTT', 'MUSIC', 'STREAMING'] },
+    { label: 'AI Assistants', match: /chat\s*gpt|\bgpt\b|openai|claude|gemini|google\s*ai|perplexity|copilot|grok|deepseek|kimi|qwen|mistral|poe\b|meta\s*ai/i, cats: ['AI'] },
+    { label: 'Creative AI Tools', match: /heygen|runway|eleven\s*labs|midjourney|suno|kling|pika|capcut|ideogram|firefly|adobe|leonardo|cursor/i, cats: [] },
+  ];
+  const OTHER_GROUP = 'Other Services';
+  function productGroups(){
+    const out = PRODUCT_GROUPS.map(g => ({ label: g.label, items: [] })), extra = {};
+    D.products.forEach(p => {
+      const name = String(p.name || ''), cat = String(p.category || '').trim().toUpperCase();
+      let gi = PRODUCT_GROUPS.findIndex(g => g.match.test(name));
+      if (gi < 0) gi = PRODUCT_GROUPS.findIndex(g => g.cats.includes(cat));
+      if (gi >= 0) return out[gi].items.push(p);
+      const label = p.category ? String(p.category).trim() : OTHER_GROUP;
+      (extra[label] = extra[label] || { label, items: [] }).items.push(p);
+    });
+    const other = extra[OTHER_GROUP] || { label: OTHER_GROUP, items: [] }; delete extra[OTHER_GROUP];
+    other.items.push({ name: 'Others…', other: true });
+    return out.concat(Object.values(extra), [other]).filter(g => g.items.length);
+  }
+  const ppIcon = p => p.other ? `<span class="pp-ic pp-ic-other">${FD_ICO.cube}</span>` : `<span class="pp-ic">${brandIcon(p)}</span>`;
+  /** Search: anywhere in the product name, or the start of a word in its group / category ("ai" finds AI Assistants, not "entertAInment") */
+  const ppMatch = (p, g, s) => String(p.name).toLowerCase().includes(s) ||
+    (g.label + ' ' + (p.category || '')).toLowerCase().split(/[^a-z0-9]+/).some(w => w && w.startsWith(s));
+  let PP_OPEN = null;
+  function prodPicker(wrap, opts){
+    const value = () => opts.other() ? '__other' : opts.value();
+    const label = () => { const v = value(); if (v === '__other') return { name: 'Others…', other: true }; return v ? (productByName(v) || { name: v, other: true }) : null; };
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'pp-btn'; btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
+    const drawBtn = () => { const l = label();
+      btn.innerHTML = l ? `${ppIcon(l)}<span class="pp-bl">${esc(l.name)}</span>` : `<span class="pp-ph">Select a product…</span>`;
+      btn.insertAdjacentHTML('beforeend', `<span class="pp-chev">${FD_ICO.chev}</span>`); };
+    drawBtn(); wrap.innerHTML = ''; wrap.className = 'pp'; wrap.appendChild(btn);
+    const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let panel = null, q = '', act = 0, flat = [];
+    function render(){
+      const s = q.trim().toLowerCase(), groups = productGroups(), total = groups.reduce((n, g) => n + g.items.filter(p => !p.other).length, 0);
+      const shown = groups.map(g => ({ label: g.label, items: !s ? g.items : g.items.filter(p => ppMatch(p, g, s)) })).filter(g => g.items.length);
+      flat = shown.flatMap(g => g.items); act = Math.max(0, Math.min(act, flat.length - 1));
+      const v = value(); let k = 0;
+      $('.pp-list', panel).innerHTML = shown.length ? shown.map(g => `<div class="pp-group" role="group" aria-label="${esc(g.label)}"><div class="pp-gh">${esc(g.label)}</div>${g.items.map(p => {
+        const on = p.other ? v === '__other' : v === p.name, i = k++;
+        return `<div class="pp-opt${on ? ' on' : ''}${i === act ? ' act' : ''}" role="option" aria-selected="${on}" data-k="${i}" id="pp-o${i}">${ppIcon(p)}<span class="pp-name">${esc(p.name)}</span><span class="pp-ck">${on ? FD_ICO.check : ''}</span></div>`; }).join('')}</div>`).join('')
+        : `<div class="pp-empty">${CP_ICO.search}<b>No products match “${esc(q.trim())}”</b><span>Try another name or category.</span></div>`;
+      const n = flat.filter(p => !p.other).length;
+      $('.pp-foot', panel).textContent = s ? `${n} of ${total} product${total === 1 ? '' : 's'} match` : `${total} product${total === 1 ? '' : 's'} available`;
+      $('.pp-x', panel).hidden = !q;
+      $('.pp-in', panel).setAttribute('aria-activedescendant', flat.length ? 'pp-o' + act : '');
+    }
+    const mark = () => { $$('.pp-opt', panel).forEach(o => o.classList.toggle('act', +o.dataset.k === act)); const a = $('.pp-opt.act', panel); if (a) a.scrollIntoView({ block: 'nearest' }); $('.pp-in', panel).setAttribute('aria-activedescendant', a ? a.id : ''); };
+    function place(){
+      const r = btn.getBoundingClientRect(), vw = innerWidth, vh = innerHeight, gap = 6;
+      const w = Math.min(Math.max(r.width, 300), vw - 16), left = Math.max(8, Math.min(r.left, vw - w - 8));
+      const below = vh - r.bottom - gap - 8, above = r.top - gap - 8, up = below < 300 && above > below;
+      const maxH = Math.max(200, Math.min(440, up ? above : below));
+      Object.assign(panel.style, { width: w + 'px', left: left + 'px', maxHeight: maxH + 'px', top: up ? '' : (r.bottom + gap) + 'px', bottom: up ? (vh - r.top + gap) + 'px' : '' });
+      panel.classList.toggle('up', up);
+      panel.style.transformOrigin = `${Math.round(r.left + r.width / 2 - left)}px ${up ? '100%' : '0'}`;
+    }
+    function open(){
+      if (PP_OPEN && PP_OPEN !== api) PP_OPEN.close(true);
+      if (panel) return;
+      q = ''; panel = document.createElement('div'); panel.className = 'pp-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Choose a product');
+      panel.innerHTML = `<div class="pp-search">${CP_ICO.search}<input class="pp-in" type="text" placeholder="Search products or categories…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pp-list" aria-autocomplete="list"><button type="button" class="pp-x" aria-label="Clear search" hidden>${CP_ICO.x}</button></div>
+        <div class="pp-list" id="pp-list" role="listbox"></div><div class="pp-foot"></div>`;
+      document.body.appendChild(panel);
+      const v = value(); render();
+      const cur = flat.findIndex(p => p.other ? v === '__other' : p.name === v); act = cur >= 0 ? cur : 0; render();
+      place(); wrap.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+      requestAnimationFrame(() => panel && panel.classList.add('in'));
+      const inp = $('.pp-in', panel);
+      inp.focus({ preventScroll: true }); mark();
+      inp.oninput = () => { q = inp.value; act = 0; render(); };
+      $('.pp-x', panel).onclick = () => { inp.value = q = ''; act = 0; render(); inp.focus(); };
+      inp.onkeydown = e => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!flat.length) return; act = (act + (e.key === 'ArrowDown' ? 1 : -1) + flat.length) % flat.length; mark(); }
+        else if (e.key === 'Enter') { e.preventDefault(); if (flat[act]) pick(flat[act]); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); btn.focus(); }
+        else if (e.key === 'Tab') close();
+      };
+      panel.onmousedown = e => { if (!e.target.closest('.pp-in,.pp-x')) e.preventDefault(); };
+      panel.onclick = e => { const o = e.target.closest('.pp-opt'); if (o) pick(flat[+o.dataset.k]); };
+      panel.onmousemove = e => { const o = e.target.closest('.pp-opt'); if (o && +o.dataset.k !== act) { act = +o.dataset.k; $$('.pp-opt', panel).forEach(x => x.classList.toggle('act', x === o)); } };
+      document.addEventListener('pointerdown', onDoc, true);
+      addEventListener('resize', onMove); document.addEventListener('scroll', onScroll, true);
+      PP_OPEN = api;
+    }
+    function close(now){
+      if (!panel) return;
+      const p = panel; panel = null; PP_OPEN = PP_OPEN === api ? null : PP_OPEN;
+      wrap.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', onDoc, true); removeEventListener('resize', onMove); document.removeEventListener('scroll', onScroll, true);
+      if (now || reduce()) return p.remove();
+      p.classList.remove('in'); p.classList.add('out');
+      setTimeout(() => p.remove(), 210);
+    }
+    function pick(p){ if (!p) return; const v = p.other ? '__other' : p.name; close(); btn.focus({ preventScroll: true }); if (v !== value()) opts.onPick(v); }
+    const onDoc = e => { if (panel && !panel.contains(e.target) && !btn.contains(e.target)) close(); };
+    const onMove = () => panel && place();
+    const onScroll = e => { if (panel && !panel.contains(e.target)) place(); };
+    btn.onclick = () => panel ? close() : open();
+    btn.onkeydown = e => { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); } };
+    const api = { open, close, redraw: drawBtn };
+    return api;
+  }
   function renderItems(stagger){
     const prodOpts = it => (itemChosen(it) ? '' : '<option value="" selected disabled>Select a product…</option>') +
       D.products.map(p => `<option ${it.service === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
@@ -1925,7 +2034,7 @@
           <span class="ol-sum"><b>${esc(it.service || (it.other ? 'Other product' : 'New item'))}</b>${it.plan ? `<span class="muted"> · ${esc(it.plan)}</span>` : ''}${f.requiresBillingAddress ? '<span class="ol-flag">Billing details</span>' : ''}</span>
           <span class="ol-lp" data-lp></span>
           ${INV.items.length > 1 ? `<button class="btn ghost sm icon-only ol-rm" data-rm="${i}" title="Remove item" aria-label="Remove item">${CP_ICO.x}</button>` : ''}</div>`;
-      const product = `<div class="field ol-prod"><label>Product</label><select data-k="svcSel" class="${chosen ? '' : 'ol-empty'}">${prodOpts(it)}</select>
+      const product = `<div class="field ol-prod"><label>Product</label><div data-pp="${i}"></div>
             ${it.other ? `<input data-k="service" value="${esc(it.service)}" placeholder="Product / website name" style="margin-top:6px">` : ''}</div>`;
       if (!chosen) return `
       <div class="item oline ol-pending${stagger ? ' ol-stag' : ''}" data-i="${i}" style="${stagger ? `animation-delay:${i * 60}ms` : ''}">${head}
@@ -1963,6 +2072,9 @@
         </div>
       </div>`; }).join('');
     lineProfits();
+    if (PP_OPEN) PP_OPEN.close(true);
+    $$('#items [data-pp]').forEach(w => { const i = +w.dataset.pp, it = INV.items[i];
+      prodPicker(w, { value: () => it.service, other: () => !!it.other, onPick: v => chooseProduct(i, v) }); });
     $$('#items [data-more]').forEach(b => b.onclick = () => { const it = INV.items[+b.dataset.more];
       it.showMore = !(it.showMore || it.accountEmail || it.details); if (!it.showMore) { it.accountEmail = ''; it.details = ''; } renderItems(); recalc(); });
     $$('#items [data-dur]').forEach(b => b.onclick = () => {
@@ -1978,16 +2090,6 @@
     $$('#items [data-k]').forEach(inp => inp.oninput = inp.onchange = e => {
       const i = +e.target.closest('[data-i]').dataset.i, k = e.target.dataset.k, it = INV.items[i], v = e.target.value;
       const live = e.type === 'input' && e.target.tagName !== 'SELECT';
-      if (k === 'svcSel') {
-        if (e.type !== 'change') return;
-        if (v === '__other') { it.other = true; it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; }
-        else { it.other = false; it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = ''; it.price = '';
-          if (p && p.plans[0]) { it.dur = String(planMonths(p.plans[0])); setExpiry(it); } autoPrice(it); }
-        applyProduct(it);
-        renderItems(); recalc();
-        const row = $(`[data-i="${i}"]`); if (row) { row.classList.add('ol-open'); (it.other ? $('[data-k="service"]', row) : null)?.focus(); }
-        return;
-      }
       if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.cost = '';
         const p = productByName(it.service), pl = p && p.plans.find(x => x.name === v);
         if (pl) { it.dur = String(planMonths(pl)); setExpiry(it); }
@@ -2018,6 +2120,17 @@
     });
   }
 
+  /** Product picked on line i (a product name, or '__other'): same plan / price / duration defaults as before */
+  function chooseProduct(i, v){
+    const it = INV.items[i]; if (!it) return;
+    if (v === '__other') { it.other = true; it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; }
+    else { it.other = false; it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = ''; it.price = '';
+      if (p && p.plans[0]) { it.dur = String(planMonths(p.plans[0])); setExpiry(it); } autoPrice(it); }
+    applyProduct(it);
+    renderItems(); recalc();
+    const row = $(`[data-i="${i}"]`);
+    if (row) { row.classList.add('ol-open'); if (it.other) $('[data-k="service"]', row)?.focus(); else $('.pp-btn', row)?.focus({ preventScroll: true }); }
+  }
   /** Small per-line profit (selling − costing) in each item header */
   function lineProfits(){
     $$('#items .oline').forEach(row => { const it = INV.items[+row.dataset.i], el = $('[data-lp]', row); if (!it || !el) return;
