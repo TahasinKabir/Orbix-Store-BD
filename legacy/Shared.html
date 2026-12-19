@@ -280,9 +280,29 @@
   }
 
   /** Printable invoice block (used by portal & admin) */
+  /** Subscription period: start date/year · "N days left" · end date/year, with a progress bar underneath. */
+  function periodBar(start, end){
+    start = String(start || '').slice(0, 10); end = String(end || '').slice(0, 10);
+    const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const ms = d => /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.UTC(+d.slice(0,4), +d.slice(5,7) - 1, +d.slice(8,10)) : NaN;
+    const side = (d, cls) => isNaN(ms(d)) ? `<div class="pb-d ${cls}"><b>${esc(d || '—')}</b></div>`
+      : `<div class="pb-d ${cls}"><b>${+d.slice(8,10)} ${MON[+d.slice(5,7) - 1]}</b><span>${d.slice(0,4)}</span></div>`;
+    const a = ms(start), b = ms(end), t = ms(today());
+    if (isNaN(b)) return `<div class="pbar">${side(start, '')}</div>`;
+    const day = 864e5, total = Math.max(1, Math.round((b - a) / day)), left = Math.round((b - t) / day);
+    let txt, cls, pct;
+    if (!isNaN(a) && t < a) { const n = Math.round((a - t) / day); txt = 'Starts in ' + n + (n === 1 ? ' day' : ' days'); cls = 'pb-wait'; pct = 0; }
+    else if (left > 0) { txt = left + (left === 1 ? ' day left' : ' days left'); cls = left <= 3 ? 'pb-soon' : 'pb-ok'; pct = isNaN(a) ? 0 : Math.min(100, Math.max(0, (t - a) / (b - a || 1) * 100)); }
+    else if (left === 0) { txt = 'Ends today'; cls = 'pb-soon'; pct = 100; }
+    else { const n = -left; txt = 'Ended ' + n + (n === 1 ? ' day ago' : ' days ago'); cls = 'pb-end'; pct = 100; }
+    return `<div class="pbar ${cls}" title="${esc(start)} → ${esc(end)} (${total} days)">
+      <div class="pb-top">${side(start, '')}<div class="pb-left">${txt}</div>${side(end, 'pb-r')}</div>
+      <div class="pb-track"><i style="width:${pct.toFixed(1)}%"></i></div></div>`;
+  }
+
   function invoiceHTML(inv, cust){
     const items = (inv.items || []).map(it => `<tr><td><b>${esc(it.service)}</b>${it.plan ? `<div class="muted">${esc(it.plan)}</div>` : ''}</td>
-      <td>${esc(it.startDate)}${it.expiryDate ? ' → ' + esc(it.expiryDate) : ''}</td><td class="right">${money(it.price)}</td></tr>`).join('');
+      <td class="pb-cell">${periodBar(it.startDate, it.expiryDate)}</td><td class="right">${money(it.price)}</td></tr>`).join('');
     const pays = (inv.payments || []).map(p => `<div class="sumrow muted"><span>${esc(String(p.date).slice(0,10))} · ${esc(pmLabel(p.method))}${p.trxId ? ' · ' + esc(p.trxId) : ''}</span><span>${money(p.amount)}</span></div>`).join('');
     const lineAddr = ((inv.items || []).find(it => it.billingAddress) || {}).billingAddress;
     const addr = lineAddr || [cust.address, cust.city, cust.postalCode].filter(Boolean).join(', ');

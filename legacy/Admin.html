@@ -1411,7 +1411,7 @@
           <span class="muted">${esc(fmtWhen(o.date))}</span></div>
         <div class="scroll"><table class="tbl" style="margin-top:8px"><thead><tr><th>Plan</th><th>Period</th><th class="hide-sm">Account / details</th><th class="right">Price</th><th class="right">Cost</th></tr></thead><tbody>
           ${(o.items || []).map(it => `<tr><td><b>${esc(it.service)}</b>${it.plan ? `<div class="muted">${esc(it.plan)}</div>` : ''}</td>
-            <td class="nowrap">${esc(it.startDate || '')}${it.expiryDate ? ' → ' + esc(it.expiryDate) : ''}</td>
+            <td class="pb-cell">${periodBar(it.startDate, it.expiryDate)}</td>
             <td class="hide-sm">${it.accountEmail ? `<div class="cp">${esc(it.accountEmail)}${copyBtn(it.accountEmail, 'email')}</div>` : ''}${it.details ? `<div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(it.details)}</div>` : ''}${!it.accountEmail && !it.details ? '<span class="muted">—</span>' : ''}</td>
             <td class="right">${money(it.price)}</td><td class="right muted">${money(it.cost || 0)}</td></tr>`).join('')}
         </tbody></table></div>

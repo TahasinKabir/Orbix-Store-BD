@@ -124,7 +124,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.35';
+const SERVER_VERSION = '3.36';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -1743,7 +1743,7 @@ function emailInvoice_(invoiceId) {
   const pm = invPayMethod_(inv), bk = pm.type === 'Mobile';
   const rows = [['Item', 'Period', 'Price']].concat(inv.items.map(function (it) {
     return [it.service + (it.plan ? ' — ' + it.plan : ''),
-      it.startDate + (it.expiryDate ? ' → ' + it.expiryDate : ''), money_(it.price)];
+      { html: periodBarEmail_(it.startDate, it.expiryDate) }, money_(it.price)];
   }));
   const inline = {};
   const totals = [['Subtotal', money_(inv.subtotal)]];
@@ -1786,6 +1786,34 @@ function emailInvoice_(invoiceId) {
   };
   if (Object.keys(inline).length) mail.inlineImages = inline;
   sendMail_(mail);
+}
+
+/** Email-safe period cell (tables only): start date/year · days left · end date/year + progress bar. Same look as Shared.html periodBar. */
+function periodBarEmail_(start, end) {
+  start = String(start || '').slice(0, 10); end = String(end || '').slice(0, 10);
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const ok = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); };
+  const ms = function (d) { return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); };
+  const side = function (d, al) {
+    return '<td style="text-align:' + al + ';white-space:nowrap;vertical-align:top;padding:0;border:0">' + (ok(d)
+      ? '<div style="font-weight:600;font-size:14px;color:#111827">' + (+d.slice(8, 10)) + ' ' + MON[+d.slice(5, 7) - 1] + '</div><div style="font-size:12px;color:#6b7280">' + d.slice(0, 4) + '</div>'
+      : '<div style="font-weight:600">' + esc_(d || '—') + '</div>') + '</td>';
+  };
+  if (!ok(end)) return esc_(start);
+  const t = ms(todayStr_()), a = ok(start) ? ms(start) : NaN, b = ms(end), day = 864e5, left = Math.round((b - t) / day);
+  let txt, col = '#16a34a', pct;
+  if (!isNaN(a) && t < a) { const n = Math.round((a - t) / day); txt = 'Starts in ' + n + (n === 1 ? ' day' : ' days'); col = '#2563eb'; pct = 0; }
+  else if (left > 0) { txt = left + (left === 1 ? ' day left' : ' days left'); if (left <= 3) col = '#d97706'; pct = isNaN(a) ? 0 : Math.min(100, Math.max(0, (t - a) / ((b - a) || 1) * 100)); }
+  else if (left === 0) { txt = 'Ends today'; col = '#d97706'; pct = 100; }
+  else { txt = 'Ended ' + (-left) + (left === -1 ? ' day ago' : ' days ago'); col = '#dc2626'; pct = 100; }
+  const w = Math.round(pct);
+  return '<table role="presentation" style="border-collapse:collapse;width:100%;min-width:220px"><tr>' + side(start, 'left') +
+    '<td style="text-align:center;vertical-align:top;padding:0 8px;border:0;font-weight:600;font-size:14px;color:' + col + ';white-space:nowrap">' + txt + '</td>' +
+    side(end, 'right') + '</tr><tr><td colspan="3" style="padding:8px 0 0;border:0">' +
+    '<table role="presentation" style="border-collapse:collapse;width:100%;height:6px"><tr>' +
+    (w > 0 ? '<td style="width:' + w + '%;height:6px;background:' + col + ';border:0;padding:0;font-size:0;line-height:0;border-radius:99px">&nbsp;</td>' : '') +
+    (w < 100 ? '<td style="height:6px;background:#e5e7eb;border:0;padding:0;font-size:0;line-height:0;border-radius:99px">&nbsp;</td>' : '') +
+    '</tr></table></td></tr></table>';
 }
 
 function wrapEmail_(inner) {

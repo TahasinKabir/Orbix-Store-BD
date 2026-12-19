@@ -308,6 +308,22 @@
   .live-check{display:flex;align-items:center;gap:8px;color:var(--text);font-weight:600;margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--line)} .live-check input{width:auto;margin:0}
   @media(max-width:600px){ .plan-grid{grid-template-columns:1fr 1fr 1fr} .plan-head.plan-grid{display:none} }
   .seg.prod-cat{margin:0;grid-template-columns:repeat(3,auto)} .seg.prod-cat button{padding:6px 14px}
+  /* Period progress bar (invoice + order history): start · days left · end, bar underneath */
+  .pb-cell{min-width:240px;width:62%}
+  .pbar{--pb-ok:#22c55e;--pb-soon:#f59e0b;--pb-end:#ef4444;--pb-wait:#60a5fa;--pb-track:rgba(127,127,127,.22);--pb-sub:var(--muted,#8b8f98);max-width:560px}
+  .pb-top{display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:10px}
+  .pb-d{display:flex;flex-direction:column;line-height:1.2;white-space:nowrap}
+  .pb-d b{font-weight:600;font-size:14px} .pb-d span{font-size:12.5px;color:var(--pb-sub);margin-top:2px}
+  .pb-d.pb-r{text-align:right;align-items:flex-end}
+  .pb-left{text-align:center;font-weight:600;font-size:14px;color:var(--pb-ok);padding-top:1px;white-space:nowrap}
+  .pb-track{height:7px;border-radius:99px;background:var(--pb-track);margin-top:9px;overflow:hidden}
+  .pb-track i{display:block;height:100%;border-radius:inherit;background:var(--pb-ok);min-width:0}
+  .pbar.pb-soon .pb-left{color:var(--pb-soon)} .pbar.pb-soon .pb-track i{background:var(--pb-soon)}
+  .pbar.pb-end .pb-left{color:var(--pb-end)} .pbar.pb-end .pb-track i{background:var(--pb-end);opacity:.55}
+  .pbar.pb-wait .pb-left{color:var(--pb-wait)}
+  .invoice .pbar{--pb-ok:#16a34a;--pb-soon:#d97706;--pb-end:#dc2626;--pb-wait:#2563eb;--pb-track:#e5e7eb;--pb-sub:#6b7280}
+  .invoice .pb-track,.invoice .pb-track i{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  @media(max-width:600px){ .pb-cell{min-width:190px} .pb-d b,.pb-left{font-size:13px} }
   /* White printable documents (invoice, P&L) */
   .invoice{--pos:#059669;--neg:#dc2626;--amber:#b45309;--cyan:#0e7490;--line:#e5e7eb;--panel2:#f8fafc;--muted:#6b7280;--text:#0b1530;--accent:#1d4ed8;
     background:#fff;color:#0b1530;border-radius:12px;padding:28px}
