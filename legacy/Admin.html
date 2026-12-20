@@ -3027,7 +3027,7 @@
           ${p.description ? `<div class="muted" style="font-size:12px;margin-top:-4px">${esc(p.description)}</div>` : ''}
           <div><div class="pstat-h">This month <span>${esc(monthName(p.cur?.month || ref.cur?.month))}</span></div>${statBox(p.cur)}
             <div class="pstat-prev"><span>Last month${p.prev?.month ? ' · ' + esc(monthName(p.prev.month)) : ''}</span><span>Sold <b>${p.prev?.sold || 0}</b></span><span>Sales <b>${money(p.prev?.sales || 0)}</b></span><span>Profit <b style="color:${(p.prev?.profit || 0) >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(p.prev?.profit || 0)}</b></span></div></div>
-          <table class="tbl"><tbody>${p.plans.map(pl => `<tr><td>${esc(/\b(month|year)s?\b/i.test(pl.name) ? pl.name : pl.name + ' · ' + durLabel(planMonths(pl)))}</td><td class="right">${pl.isCustomPrice ? '<span class="chip">Ask for price</span>' : Number(pl.price) ? money(pl.price) + (pl.perSeat ? '<span class="muted">/seat</span>' : '') : '<span class="muted">no price</span>'}${pl.perSeat ? `<div class="muted" style="font-size:11px">Min. ${Math.max(1, Number(pl.minQuantity) || 1)} seats</div>` : ''}
+          <table class="tbl"><tbody>${p.plans.map(pl => `<tr><td>${esc(/\b(month|year)s?\b/i.test(pl.name) ? pl.name : pl.name + ' · ' + durLabel(planMonths(pl)))}${pl.badge ? ` <span class="chip">${esc(pl.badge)}</span>` : ''}</td><td class="right">${pl.isCustomPrice ? '<span class="chip">Ask for price</span>' : Number(pl.price) ? money(pl.price) + (pl.perSeat ? '<span class="muted">/seat</span>' : '') : '<span class="muted">no price</span>'}${pl.perSeat ? `<div class="muted" style="font-size:11px">Min. ${Math.max(1, Number(pl.minQuantity) || 1)} seats</div>` : ''}
             <div class="muted" style="font-size:11px">cost ${pl.costUsd ? '$' + pl.costUsd + ' · ' : ''}${money(pl.cost || 0)} · profit ${money((pl.price || 0) - (pl.cost || 0))}</div></td></tr>`).join('')}</tbody></table>
           <div class="row" style="margin-top:auto"><button class="btn ghost sm" data-pe="${i}">Edit</button><button class="btn bad sm" data-pd="${esc(p.productId)}">Delete</button></div>
         </div>`; }).join('') || '<div class="muted">No products here yet.</div>'}</div>`;
@@ -3077,6 +3077,9 @@
           <label><input type="checkbox" data-po="isCustomPrice" ${pl.isCustomPrice ? 'checked' : ''}> Ask for price <span class="muted">(store shows "Ask on WhatsApp")</span></label>
           <label><input type="checkbox" data-po="perSeat" ${pl.perSeat ? 'checked' : ''}> Price per seat</label>
           ${pl.perSeat ? `<label>Min. seats <input data-pk="minQuantity" type="number" min="1" max="100" step="1" value="${esc(pl.minQuantity || 2)}"></label>` : ''}
+          <label>Badge <input data-pk="badge" class="po-badge" maxlength="20" value="${esc(pl.badge || '')}" placeholder="e.g. Popular"></label>
+          <label class="po-feats">Features <span class="muted">(one per line, shown with ticks on the store)</span>
+            <textarea data-pk="features" rows="2" placeholder="30k credits/mo">${esc((pl.features || []).join('\n'))}</textarea></label>
         </div></div>`; }).join('') + `<datalist id="planTypes">${[...new Set(PLAN_TYPES.concat(...D.products.map(x => x.plans.map(planType))))].map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
       $$('[data-po]', m).forEach(cb => cb.onchange = () => { const pl = plans[+cb.closest('[data-pi]').dataset.pi];
         pl[cb.dataset.po] = cb.checked;
@@ -3085,7 +3088,8 @@
         drawPlans(); });
       $$('[data-pk]', m).forEach(inp => inp.oninput = inp.onchange = e => {
         const row = e.target.closest('[data-pi]'), pl = plans[+row.dataset.pi], k = e.target.dataset.pk;
-        pl[k] = k === 'months' || k === 'minQuantity' ? Number(e.target.value) : k === 'type' ? e.target.value.trim() : e.target.value;
+        pl[k] = k === 'months' || k === 'minQuantity' ? Number(e.target.value) : k === 'type' ? e.target.value.trim()
+          : k === 'features' ? e.target.value.split('\n').map(x => x.trim()).filter(Boolean) : e.target.value;
         if (k === 'costUsd') { pl.cost = e.target.value ? Math.round(Number(e.target.value) * rate * 100) / 100 : ''; $('[data-pk="cost"]', row).value = pl.cost; }
         $('[data-pp]', row).textContent = money(profitOf(pl));
       });

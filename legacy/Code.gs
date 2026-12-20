@@ -118,17 +118,25 @@ const CONFIG = {
   /* Price list (Dec 2026): the one place the store, order form, Products tab and New Order read their plans from.
      Applied once to the Products table (CATALOG_REV); after that edit prices in Admin → Products.
      Plan: [type, months, price ৳, flags]. flags: isCustomPrice (no fixed price: "Ask on WhatsApp" on the store,
-     price typed by hand in New Order), perSeat + minQuantity (price is per seat). */
-  CATALOG_REV: '2026-12-20',
+     price typed by hand in New Order), perSeat + minQuantity (price is per seat), badge ('Popular'), features (list). */
+  CATALOG_REV: '2026-12-20c',
   PRODUCT_CATALOG: [
     { match: /^netflix$/i, name: 'Netflix', category: 'OTT', url: 'https://www.netflix.com', plans: [
       ['Single Screen', 1, 350], ['TV', 1, 450], ['Full Account', 1, 0, { isCustomPrice: true }]] },
     { match: /^amazon prime/i, name: 'Amazon Prime Video', category: 'OTT', url: 'https://www.primevideo.com', plans: [
       ['Prime Video', 1, 99], ['Prime Video', 3, 199], ['Prime Video', 6, 399]] },
     { match: /^claude$/i, name: 'Claude', category: 'AI', url: 'https://claude.ai', plans: [
-      ['Max (5x)', 1, 16675], ['Ultra (20x)', 1, 31750]] },
+      ['Pro', 1, 3060], ['Max (5x)', 1, 16675], ['Ultra (20x)', 1, 31750]] },
     { match: /^claude team$/i, name: 'Claude Team', category: 'AI', url: 'https://claude.ai', after: /^claude$/i, plans: [
       ['Team (per seat)', 1, 3650, { perSeat: true, minQuantity: 2 }], ['Team Max (5x)', 1, 19955], ['Team Ultra', 1, 0, { isCustomPrice: true }]] },
+    { match: /^(gemini|google ai plus)/i, name: 'Gemini', rename: true, category: 'AI', url: 'https://gemini.google.com', plans: [
+      ['Plus (Shared)', 1, 250], ['Pro (Shared)', 1, 550], ['Pro (Personal)', 1, 3150], ['Ultra', 1, 10400]] },
+    { match: /^elevenlabs$/i, name: 'ElevenLabs', category: 'AI', url: 'https://elevenlabs.io', plans: [
+      ['Starter', 1, 1013, { features: ['30k credits/mo', '20 Studio Projects', 'Instant Voice Cloning', 'Access to Dubbing Studio',
+        'Commercial License for Speech & Music', 'Everything in Free'] }],
+      ['Creator', 1, 3463, { badge: 'Popular', features: ['121k credits/mo', '1,000 Studio Projects', 'Professional Voice Cloning',
+        '192kbps quality audio', 'Additional credits via Pay as you go', 'Everything in Starter'] }],
+      ['Pro', 1, 15732, { features: ['600k credits/mo', '3,000 Studio Projects', '44.1kHz PCM audio output via API', 'Everything in Creator'] }]] },
     { match: /^chatgpt$/i, name: 'ChatGPT', category: 'AI', url: 'https://chatgpt.com', plans: [
       ['GPT Go', 1, 913], ['GPT Plus', 1, 3060]] },
   ],
@@ -141,7 +149,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.44';
+const SERVER_VERSION = '3.45';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -2002,6 +2010,8 @@ function getCatalog() {
           const o = { name: pl.name, type: pl.type || '', months: planMonths_(pl), price: planIsCustom_(pl) ? 0 : num_(pl.price) };
           if (planIsCustom_(pl)) o.isCustomPrice = true;
           if (planPerSeat_(pl)) { o.perSeat = true; o.minQuantity = planMinQty_(pl); }
+          if (pl.badge) o.badge = String(pl.badge);
+          if (pl.features && pl.features.length) o.features = Array.from(pl.features).map(String);
           return o;
         });
       return { productId: p.productId, name: p.name, category: p.category, description: p.description, image: p.image,
@@ -2188,6 +2198,10 @@ function adminSaveProduct(token, p) {
     const out = { name: nm, type: type, months: months, price: custom ? 0 : price, cost: cost, costUsd: costUsd };
     if (custom) out.isCustomPrice = true;
     if (seat) { out.perSeat = true; out.minQuantity = Math.max(1, Math.min(100, Math.round(num_(pl.minQuantity)) || 1)); }
+    const badge = clean_(pl.badge).slice(0, 20); if (badge) out.badge = badge;
+    const feats = (Object.prototype.toString.call(pl.features) === '[object Array]' ? Array.from(pl.features) : String(pl.features || '').split('\n'))
+      .map(function (x) { return clean_(x).slice(0, 80); }).filter(String).slice(0, 12);
+    if (feats.length) out.features = feats;
     return out;
   });
   if (!plans.length) throw new Error('Add at least one plan.');
@@ -2322,7 +2336,9 @@ function applyProductCatalog_() {
         return Object.assign(pl, x[3] || {});
       });
       if (have) {
-        updateRow_(SHEETS.PRODUCTS, have.productId, { plansJson: JSON.stringify(plans), active: 'Yes' });
+        const patch = { plansJson: JSON.stringify(plans), active: 'Yes' };
+        if (c.rename) patch.name = c.name;
+        updateRow_(SHEETS.PRODUCTS, have.productId, patch);
       } else {
         const ref = c.after && rows.filter(function (r) { return c.after.test(String(r.name || '').trim()); })[0];
         n++;

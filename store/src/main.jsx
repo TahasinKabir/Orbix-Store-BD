@@ -32,6 +32,10 @@ const customPriced = pl => !pl || !!pl.isCustomPrice || !(Number(pl.price) > 0);
 /* Plan flags come from the server catalog (one price list for store, Products tab and New Order):
    isCustomPrice = no fixed price, perSeat + minQuantity = price per seat (Claude Team, min 2). */
 const minSeats = pl => pl && pl.perSeat ? Math.max(1, Number(pl.minQuantity) || 1) : 1;
+/** Plan badge ("Popular") and the selected plan's feature list with ticks */
+const PlanBadge = ({ pl }) => pl && pl.badge ? <span className="pbadge">{pl.badge}</span> : null;
+const PlanFeats = ({ pl }) => pl && pl.features && pl.features.length ? <ul className="pfeats" aria-label={planType(pl) + ' features'}>
+  {pl.features.map((f, i) => <li key={i}><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="m5 10.5 3.2 3L15 6.5" /></svg>{f}</li>)}</ul> : null;
 const planPrice = pl => customPriced(pl) ? 'Ask' : money(pl.price) + (pl.perSeat ? '/seat' : '');
 /** "Netflix Full Account", "Claude Team Ultra" (a plan type that repeats the product's last word drops it) */
 const planAbout = (p, pl) => { if (!pl) return p.name; const n = String(p.name), t = planType(pl), last = n.split(' ').pop();
@@ -49,7 +53,7 @@ const PlanRow = ({ p, x, on, onPick, cid }) => customPriced(x)
       <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
       <span className="ask-chip"><WaIcon size={16} />Ask</span></a>
   : <button type="button" className={'plan' + (on ? ' on' : '')} role="radio" aria-checked={on} onClick={onPick}>
-      <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
+      <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}<PlanBadge pl={x} /></span>
       <span className="pp">{planPrice(x)}</span></button>;
 const hasBrand = p => p.image || BRAND_ICONS.some(x => new RegExp(x[0], 'i').test(p.name || ''));
 const brandKey = p => { const i = BRAND_ICONS.findIndex(x => new RegExp(x[0], 'i').test(p.name || '')); return i >= 0 ? 'b' + i : p.image || String(p.name).toLowerCase(); };
@@ -445,12 +449,13 @@ const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail,
       <div className="plans" role="radiogroup" aria-label={'Plans for ' + p.name}>
         {p.plans.map((x, i) => <PlanRow key={i} p={p} x={x} on={i === k} cid={cid} onPick={() => onPick(p.productId, i)} />)}
       </div>
+      <PlanFeats pl={pl} />
       <div className="pfoot"><div className="sum"><div className="k">{planType(pl)} · {durText(pl.months)}{pl.perSeat ? <span className="minseat">Min. {minSeats(pl)} seats</span> : null}</div>
         <div className={'v' + (customPriced(pl) ? ' sm' : '')}>{customPriced(pl) ? 'Request price' : money(pl.price * minSeats(pl))}</div></div>
         <div className="pact">{customPriced(pl)
           ? <AskLink about={planAbout(p, pl)} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink>
           : <><Button variant="filled" size="lg" className="wide" onClick={() => onOrder(p, pl)}>Order</Button>
-            <AskLink about={p.name} cid={cid} className="btn line ask-mini" /></>}</div></div>
+            <AskLink about={planAbout(p, pl)} cid={cid} className="btn line ask-mini" /></>}</div></div>
     </article>);
 });
 
@@ -471,6 +476,7 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
           <div className="plans" role="radiogroup" aria-label={'Plans for ' + x.name}>
             {x.plans.map((y, i) => <PlanRow key={i} p={x} x={y} on={i === kk} onPick={() => onPick(x.productId, i)} />)}
           </div>
+          <PlanFeats pl={pl} />
           {pl.perSeat && <div className="muted small">{money(pl.price)} per seat · Min. {minSeats(pl)} seats</div>}
           {customPriced(pl) ? <AskLink about={planAbout(x, pl)} className="btn lg ask-primary">Ask on WhatsApp</AskLink>
             : <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(x, pl)}>Order · {money(pl.price * minSeats(pl))}</Button>}
