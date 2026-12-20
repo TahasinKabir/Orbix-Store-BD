@@ -452,6 +452,40 @@
     .vform .field .small{margin-top:6px}
     .vendor-done{padding:18px 0 6px} .vendor-done h2{margin:8px 0 10px} .vendor-done .ask-primary{width:auto;padding:12px 24px}
     @media(max-width:560px){.card .acct-type{--lg-tab-width:calc((100vw - 82px) / 2)}}
+
+    /* Company portal (Claude only): 2 columns ~62/38, flat cards, 1px hairlines; stacks on phones */
+    .copage{max-width:1120px}
+    html[data-theme="dark"] .copage .card{background:#141418;border-color:#27272A}
+    .co-head .co-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .co-head h2{margin:0}
+    .claude-mark{flex:none}
+    .claude-only{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FBEEE8;color:#B4532F;border:1px solid rgba(217,119,87,.3)}
+    html[data-theme="dark"] .claude-only{background:#2C1A12;color:#E88B67}
+    .co-grid{display:grid;grid-template-columns:minmax(0,62fr) minmax(0,38fr);gap:24px;align-items:start}
+    .co-find{display:flex;gap:8px} .co-find input{flex:1 1 auto;min-width:0}
+    .co-card{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+    html[data-theme="dark"] .co-card{background:#09090B;border-color:#27272A}
+    .co-ok{display:inline-flex;align-items:center;gap:5px;flex:none;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--ok-bg);color:var(--ok-fg)}
+    .co-locked .fs{opacity:.45} .co-locked .fs *{cursor:not-allowed}
+    .co-hint{margin:-4px 0 10px} .co-noinv{margin:12px 0 0}
+    .prevacc{border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden;position:sticky;top:90px}
+    html[data-theme="dark"] .prevacc{background:#09090B;border-color:#27272A}
+    .pa-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 16px 12px;border-bottom:1px solid var(--line)}
+    html[data-theme="dark"] .pa-head,html[data-theme="dark"] .pa-list li,html[data-theme="dark"] .pa-foot{border-color:#27272A}
+    .pa-head h3{margin:0;font-size:16px} .pa-head p{margin:2px 0 0}
+    .pa-count{min-width:24px;height:24px;padding:0 8px;box-sizing:border-box;border-radius:999px;border:1px solid var(--line2);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+    .pa-empty{padding:18px 16px}
+    .pa-list{list-style:none;margin:0;padding:0;max-height:420px;overflow:auto}
+    .pa-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line)}
+    .pa-list li:last-child{border-bottom:0}
+    .pa-list li.pa-new{animation:paIn .4s ease-out}
+    @keyframes paIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+    .pa-l{display:flex;flex-direction:column;min-width:0} .pa-l b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .pa-pill{flex:none;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);color:var(--muted)}
+    .pa-pill.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:transparent} .pa-pill.bad{background:var(--bad-bg);color:var(--bad-fg);border-color:transparent}
+    .pa-foot{padding:11px 16px;border-top:1px solid var(--line);font-size:13px;font-weight:600;color:var(--text2);background:var(--panel)}
+    html[data-theme="dark"] .pa-foot{background:#141418}
+    @media(max-width:860px){.co-grid{grid-template-columns:1fr}.prevacc{position:static}}
+    @media(prefers-reduced-motion:reduce){.pa-list li.pa-new{animation:none}}
   </style>
 </head>
 <body class="store">

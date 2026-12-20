@@ -149,7 +149,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.46';
+const SERVER_VERSION = '3.47';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -2063,7 +2063,7 @@ function requestProduct(r) {
  * f = { accountEmail, address, city, postalCode, method: 'Bank' | 'MFS', paymentStatus: 'Paid' | 'Unpaid' }
  */
 const VENDOR_TAG_ = 'Vendor / Wholesale';
-function isVendorRequest_(r) { return !!r && String(r.accountType || '') === 'Vendor'; }
+function isVendorRequest_(r) { return !!r && ['Vendor', 'Company'].indexOf(String(r.accountType || '')) >= 0; }   // never invoiced
 function submitVendorRequest(f) {
   f = f || {};
   const email = clean_(f.accountEmail).toLowerCase();
@@ -2098,11 +2098,94 @@ function vendorEmail_(res, v) {
     const to = notifyEmail_();
     if (!to) throw new Error('No admin email is set. Add one in Settings → Contact.');
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Daily email limit reached.');
-    MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot', subject: '🏢 Vendor / wholesale request ' + res.orderId + ': ' + v.email,
-      htmlBody: wrapEmail_('<h3 style="margin-top:0">New Company / Vendor account request</h3>' + table_([['Order ID', res.orderId], ['Account email', v.email],
+    MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot', subject: '🏢 Company request ' + res.orderId + ': ' + v.email,
+      htmlBody: wrapEmail_('<h3 style="margin-top:0">New company account request (no invoice)</h3>' + table_([['Order ID', res.orderId], ['Account email', v.email],
         ['Address', v.address], ['City', v.city], ['Postal code', v.postalCode], ['Payment method', v.method], ['Payment status', v.paymentStatus],
         ['Invoice', 'No invoice (vendor / wholesale)']])) });
   } catch (e) { log_('system', 'EMAIL_FAIL', 'Vendor email for ' + res.requestId + ' not sent: ' + e.message); }
+}
+
+/* ======================= COMPANY PORTAL (CLAUDE ONLY) =======================
+ * Store sign-up page, "Company" tab: an existing Company customer (type Company) asks for one more Claude account.
+ * Looked up by its CID or the representative's phone. The request goes to Order Updates as Company · Claude
+ * (product Claude, invoiceRequired false: no invoice is made or emailed) and the email is added to the company's
+ * account cards with the next Sub-CID, so it shows in Customers too.
+ */
+function findCompany_(input) {
+  const raw = clean_(input);
+  if (!raw || /^CID-?$/i.test(raw)) throw new Error('Enter your company CID or phone number.');
+  const isPhone = !/^cid/i.test(raw) && raw.replace(/\D/g, '').length >= 10;
+  let c;
+  try { c = findCustomerForLookup_(raw, isPhone ? 'phone' : 'cid'); }
+  catch (e) { throw new Error('No company found with that ' + (isPhone ? 'phone number' : 'CID') + '. Check it or ask us on WhatsApp.'); }
+  if (String(c.type) !== 'Company') throw new Error(c.cid + ' is a personal account, not a company. Use New User, or ask us on WhatsApp.');
+  return c;
+}
+function companyAccounts_(c) { let a = []; try { a = JSON.parse(c.accountsJson || '[]'); } catch (e) {} return Array.isArray(a) ? a.filter(function (x) { return x && x.email; }) : []; }
+/** Previous Claude emails of a company: portal requests (with payment status), then account cards on file */
+function companyHistory_(c) {
+  const reqs = readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === c.cid && String(r.accountType) === 'Company'; })
+    .sort(byDesc_('requestId')).map(function (r) {
+      return { email: r.accountEmail, date: String(r.date).slice(0, 10), method: r.method, paymentStatus: r.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid', orderId: r.orderId || '' };
+    });
+  const seen = {}; reqs.forEach(function (x) { seen[String(x.email).toLowerCase()] = 1; });
+  companyAccounts_(c).forEach(function (a) {
+    const e = String(a.email).toLowerCase(); if (seen[e]) return; seen[e] = 1;
+    reqs.push({ email: e, date: '', method: '', paymentStatus: '', subCid: a.subCid || '' });
+  });
+  return reqs;
+}
+function companyView_(c) {
+  const d = normalizePhone_(c.whatsapp);
+  return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', history: companyHistory_(c) };
+}
+/** Public: look a company up by CID or phone (Company tab on /signup) */
+function lookupCompany(input) {
+  const cache = CacheService.getScriptCache();
+  const k = 'COLU_' + clean_(input).toLowerCase().replace(/\W/g, '').slice(0, 40), n = Number(cache.get(k) || 0);
+  if (n >= 20) throw new Error('Too many tries. Please wait a few minutes.');
+  cache.put(k, String(n + 1), 600);
+  return companyView_(findCompany_(input));
+}
+/** Public: f = { company (CID or phone), accountEmail, address, city, postalCode, method 'Bank'|'MFS', paymentStatus 'Paid'|'Unpaid' } */
+function submitCompanyRequest(f) {
+  f = f || {};
+  const c0 = findCompany_(f.company);
+  const email = clean_(f.accountEmail).toLowerCase();
+  if (!EMAIL_RX_.test(email)) throw new Error('Enter a valid account email for the new Claude account.');
+  const address = clean_(f.address), city = clean_(f.city), pc = clean_(f.postalCode);
+  if (address.length < 5) throw new Error('Enter the billing address.');
+  if (city.length < 2) throw new Error('Enter the city.');
+  if (!/^\d{4}$/.test(pc)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
+  const method = ['Bank', 'MFS'].indexOf(String(f.method)) >= 0 ? String(f.method) : fail_('Choose a payment method: Bank or MFS.');
+  const pay = ['Paid', 'Unpaid'].indexOf(String(f.paymentStatus)) >= 0 ? String(f.paymentStatus) : fail_('Choose the payment status: Paid or Unpaid.');
+  if (companyHistory_(c0).some(function (x) { return String(x.email).toLowerCase() === email; })) throw new Error(email + ' is already on this company. Use a new email.');
+  const cache = CacheService.getScriptCache();
+  const rl = 'CORQ_' + c0.cid, n = Number(cache.get(rl) || 0);
+  if (n >= 10) throw new Error('Too many requests. Please wait a few minutes or ask us on WhatsApp.');
+  cache.put(rl, String(n + 1), 600);
+  const claude = readRows_(SHEETS.PRODUCTS).filter(function (p) { return /claude/i.test(p.name) && !/team/i.test(p.name); })[0];
+  const res = withLock_(function () {
+    ensureHeaders_(SHEETS.REQUESTS); ensureHeaders_(SHEETS.CUSTOMERS);
+    const c = findBy_(SHEETS.CUSTOMERS, 'cid', c0.cid);
+    const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
+    const orderId = nextOrderId_();
+    appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
+      productId: claude ? claude.productId : '', product: 'Claude', plan: 'Company account', months: '', price: 0, cost: 0,
+      method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: 0, feeCost: 0, total: 0, profit: 0,
+      accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false' });
+    // The new email joins the company's account cards with the next Sub-CID, and its email list
+    const acc = companyAccounts_(c).map(function (a) { return { email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; });
+    acc.push({ email: email, address: address, city: city, postalCode: pc });
+    const list = String(c.emails || '').split(/[\s,;]+/).filter(String);
+    if (list.indexOf(email) < 0) list.push(email);
+    updateRow_(SHEETS.CUSTOMERS, c.cid, { accountsJson: JSON.stringify(withSubCids_(acc, c.cid, c.name)), emails: list.join(', ') });
+    return { requestId: id, orderId: orderId, name: c.name, cid: c.cid };
+  });
+  log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · Claude · ' + res.name + ' (' + res.cid + ') · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice');
+  vendorEmail_(res, { email: email + ' · ' + res.name + ' (' + res.cid + ')', address: address, city: city, postalCode: pc, method: method, paymentStatus: pay });
+  return { requestId: res.requestId, orderId: res.orderId, invoiceRequired: false,
+    entry: { email: email, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId } };
 }
 
 /* ============================== REVIEWS ==============================

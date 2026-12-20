@@ -314,6 +314,7 @@
   };
   const NF_KIND = {
     NEW_ORDER:  { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: () => 'New customer order' },
+    COMPANY_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Company Claude request' },
     VENDOR_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Vendor / wholesale request' },
     REQUEST:    { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
     EMAIL_FAIL: { ico: NF_ICO.warn, cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
@@ -2883,9 +2884,10 @@
   };
   const reqContact = r => { const c = custOf(r.cid); return { name: c.name === '?' ? r.name : c.name, whatsapp: c.name === '?' ? r.whatsapp : c.whatsapp, messenger: c.messenger }; };
   /* Company / Vendor (wholesale) requests from the store sign-up page: tagged, never invoiced */
-  const isVendor = r => r && r.accountType === 'Vendor';
+  const isVendor = r => r && (r.accountType === 'Vendor' || r.accountType === 'Company');   // never invoiced
+  const isCompanyReq = r => r && r.accountType === 'Company';
   const NO_INV = `<span class="tag-del tag-noinv">No invoice</span>`;
-  const vendorTag = () => `<span class="tag-vendor">Vendor / Wholesale</span>`;
+  const vendorTag = r => isCompanyReq(r) ? `<span class="tag-vendor tag-co">Company · Claude</span>` : `<span class="tag-vendor">Vendor / Wholesale</span>`;
   const vendorPay = r => `${r.method === 'Bank' ? methodBadge('Bank') : `<span class="tag-del tag-mfs">MFS</span>`} ${badge(r.paymentStatus || 'Unpaid')}`;
   const vendorAddr = r => [r.billAddress, r.billCity, r.billPostal].filter(Boolean).join(', ');
   const reqText = r => `Hi ${r.name}, thanks for requesting ${r.product} (${r.plan}) — ${money(Number(r.total) || r.price)}. `;
@@ -2926,8 +2928,8 @@
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
     $('#reqRows').innerHTML = list.map(r => isVendor(r) ? `<tr class="req-vendor">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
-          <td>${vendorTag()}<div class="muted">${esc(r.accountEmail)}</div></td>
-          <td><b>Account request</b><div>${NO_INV}</div></td>
+          <td>${isCompanyReq(r) ? `<b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div>` : `${vendorTag(r)}<div class="muted">${esc(r.accountEmail)}</div>`}</td>
+          <td>${isCompanyReq(r) ? `<b>Claude</b> ${vendorTag(r)}<div class="muted">${esc(r.accountEmail)}</div>` : '<b>Account request</b>'}<div>${NO_INV}</div></td>
           <td class="right muted">—</td>
           <td class="hide-sm">${vendorPay(r)}</td>
           <td>${badge(r.status)}</td>
@@ -2952,10 +2954,11 @@
     const row = (k, v) => `<div class="sumrow"><span>${k}</span><span>${v}</span></div>`;
     const when = String(r.date || ''), addr = vendorAddr(r);
     const m = modal(`<div class="row between"><div><h3 style="margin:0" class="row">${r.orderId ? oidTag(r.orderId, 'lg') : esc(r.requestId)} ${badge(r.status)}</h3>
-        <div class="muted">${vendorTag()} ${NO_INV} · Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
+        <div class="muted">${vendorTag(r)} ${NO_INV} · Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
         <button class="btn ghost sm" data-close>Close</button></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
+          ${isCompanyReq(r) ? row('Company', `${esc(r.name)} <span class="mono muted">${esc(r.cid)}</span>`) + row('Product', 'Claude') : ''}
           ${row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)}
           ${row('Address', `<span class="cp" title="Click to copy the full address">${esc(r.billAddress)}${copyBtn(addr, 'address')}</span>`)}
           ${row('City', `<span class="cp">${esc(r.billCity)}${copyBtn(r.billCity, 'city')}</span>`)}
@@ -2963,7 +2966,7 @@
         <div class="item"><b>Payment</b>
           ${row('Payment method', r.method === 'Bank' ? methodBadge('Bank') : 'MFS <span class="muted">(bKash / Nagad)</span>')}
           ${row('Payment status', badge(r.paymentStatus || 'Unpaid'))}
-          ${row('Invoice', 'No invoice <span class="muted">· vendor / wholesale</span>')}</div>
+          ${row('Invoice', `No invoice <span class="muted">· ${isCompanyReq(r) ? 'company order' : 'vendor / wholesale'}</span>`)}</div>
       </div>
       <div class="field" style="margin-top:12px"><label>Status</label>
         <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>

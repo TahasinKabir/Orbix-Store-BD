@@ -809,11 +809,11 @@ function AvatarGrid({ gender, value, onPick }) {
   </div>;
 }
 
-const ACCOUNT_TYPES = [{ value: 'user', label: 'New User' }, { value: 'vendor', label: 'Company / Vendor' }];
-const startType = () => { try { return /^(vendor|company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'vendor' : 'user'; } catch (e) { return 'user'; } };
+const ACCOUNT_TYPES = [{ value: 'user', label: 'New User' }, { value: 'company', label: 'Company' }];
+const startType = () => { try { return /^(vendor|company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'company' : 'user'; } catch (e) { return 'user'; } };
 function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onContinue }) {
   const [type, setTypeRaw] = useState(startType);
-  const setType = t => { setTypeRaw(t); try { const u = new URL(location.href); if (t === 'vendor') u.searchParams.set('type', 'vendor'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
+  const setType = t => { setTypeRaw(t); try { const u = new URL(location.href); if (t === 'company') u.searchParams.set('type', 'company'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
   const [gender, setGender] = useState('');
   const [avatar, setAvatar] = useState('');
   const [pickAv, setPickAv] = useState(false);
@@ -837,7 +837,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
   const copy = () => { navigator.clipboard && navigator.clipboard.writeText(done.cid).then(() => toast('CID copied'), () => {}); };
 
   return (
-    <main className="shell page narrowpage viewfade">
+    <main className={'shell page viewfade ' + (type === 'company' && !done ? 'copage' : 'narrowpage')}>
       <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
       {done ? <div className="card center regdone">
         <img className="done-av" src={custAvatar(done.avatar)} alt="" />
@@ -854,7 +854,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
       </div>
       : <div className="card">
         <SegmentedControl className="acct-type" aria-label="Account type" value={type} onValueChange={setType} size="md" items={ACCOUNT_TYPES} />
-        {type === 'vendor' ? <VendorForm /> : <>
+        {type === 'company' ? <CompanyForm /> : <>
         <div className="form-head"><h2>Create your account</h2>
           <p>Fill in the fields marked <span className="req">*</span>. You get your Customer ID (CID) right after you submit. You choose products after that.</p></div>
         <form onSubmit={submit} autoComplete="on">
@@ -893,54 +893,101 @@ function Pick2({ label, value, onChange, options }) {
   return <div className="gpick" role="radiogroup" aria-label={label}>{options.map(([v, t]) =>
     <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{t}</button>)}</div>;
 }
-function VendorForm() {
-  const [method, setMethod] = useState('');
-  const [pay, setPay] = useState('');
-  const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
+/* Company portal (Claude only): find the company by CID or phone, then request one more Claude account.
+ * No invoice is made for company orders; the server files it as Company · Claude under the company's CID. */
+const CLAUDE_ICON = (BRAND_ICONS.find(x => /claude/.test(x[0])) || []);
+const ClaudeMark = ({ size = 30 }) => CLAUDE_ICON[4]
+  ? <svg className="claude-mark" viewBox={CLAUDE_ICON[3]} width={size} height={size} aria-hidden="true" fill="#D97757" dangerouslySetInnerHTML={{ __html: CLAUDE_ICON[4] }} />
+  : null;
+const fmtDay = d => { if (!d) return ''; const t = new Date(d + 'T00:00:00'); return isNaN(t) ? d : t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+function PrevAccounts({ co }) {
+  const list = co ? co.history : [];
+  const paid = list.filter(x => x.paymentStatus === 'Paid').length, unpaid = list.filter(x => x.paymentStatus === 'Unpaid').length, onFile = list.length - paid - unpaid;
+  return (<aside className="prevacc" aria-label="Previous accounts">
+    <div className="pa-head"><div><h3>Previous Accounts</h3><p className="muted small">Short email &amp; payment history</p></div>
+      {co && <span className="pa-count">{list.length}</span>}</div>
+    {!co ? <div className="pa-empty muted small">Find your company to see the Claude accounts already on it.</div>
+      : !list.length ? <div className="pa-empty muted small">No Claude accounts on {co.name} yet. Your first one will show here.</div>
+      : <ul className="pa-list">{list.map((x, i) => <li key={x.email + i} className={x.fresh ? 'pa-new' : ''}>
+          <div className="pa-l"><b>{x.email}</b><span className="muted small">{[fmtDay(x.date), x.method, x.subCid].filter(Boolean).join(' · ') || 'On file'}</span></div>
+          {x.paymentStatus ? <span className={'pa-pill ' + (x.paymentStatus === 'Paid' ? 'ok' : 'bad')}>{x.paymentStatus}</span> : <span className="pa-pill">On file</span>}
+        </li>)}</ul>}
+    {co && list.length > 0 && <div className="pa-foot">{paid} Paid · {unpaid} Unpaid{onFile ? ` · ${onFile} on file` : ''}</div>}
+  </aside>);
+}
+function CompanyForm() {
+  const qRef = useRef(null), formRef = useRef(null);
+  const [co, setCo] = useState(null);
+  const [findErr, setFindErr] = useState(''); const [finding, setFinding] = useState(false);
+  const [method, setMethod] = useState(''); const [pay, setPay] = useState('');
+  const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [sent, setSent] = useState(null);
+  const find = async e => {
+    e && e.preventDefault();
+    const v = String(qRef.current && qRef.current.value || '').trim();
+    if (!v) { setFindErr('Enter your company CID or phone number.'); return; }
+    setFindErr(''); setFinding(true); setSent(null);
+    try { setCo(await run('lookupCompany', v)); } catch (x) { setCo(null); setFindErr(errMsg(x)); } finally { setFinding(false); }
+  };
   const submit = async e => {
     e.preventDefault();
+    if (!co) { setErr('Find your company first.'); return; }
     const f = Object.fromEntries(new FormData(e.target));
     if (!method) { setErr('Choose a payment method: Bank or MFS.'); return; }
     if (!pay) { setErr('Choose the payment status: Paid or Unpaid.'); return; }
     setErr(''); setBusy(true);
-    try { setDone(await run('submitVendorRequest', { accountEmail: f.accountEmail, address: f.address, city: f.city, postalCode: f.postalCode, method, paymentStatus: pay })); window.scrollTo(0, 0); }
-    catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+    try {
+      const r = await run('submitCompanyRequest', { company: co.cid, accountEmail: f.accountEmail, address: f.address, city: f.city, postalCode: f.postalCode, method, paymentStatus: pay });
+      setCo(c => ({ ...c, history: [{ ...r.entry, fresh: true }].concat(c.history) }));
+      setSent(r); formRef.current && formRef.current.reset(); setMethod(''); setPay('');
+    } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
-  if (done) return (<div className="center vendor-done">
-    <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
-    <h2>Vendor request sent</h2>
-    <p className="muted">Your request <b className="mono">{done.orderId}</b> for <b>{done.accountEmail}</b> is received. We'll get in touch to set up your wholesale account.</p>
-    <div className="mrow center"><AskLink about={'my vendor request ' + done.orderId} className="btn lg ask-primary">Ask on WhatsApp</AskLink></div>
-  </div>);
   return (<>
-    <div className="form-head"><h2>Company / Vendor account</h2>
-      <p>Request a wholesale account. Fill in the fields marked <span className="req">*</span>. Vendor orders don't get an invoice.</p></div>
-    <form onSubmit={submit} autoComplete="on" className="vform">
-      <fieldset className="fs"><legend><span className="vstep">1</span>Account</legend>
-        <div className="field"><label htmlFor="vEmail">Account email <span className="req">*</span></label>
-          <input id="vEmail" name="accountEmail" type="email" required autoComplete="email" placeholder="e.g. team@company.com" />
-          <div className="muted small">The email address for the new account you're requesting.</div></div>
-      </fieldset>
-      <fieldset className="fs"><legend><span className="vstep">2</span>Billing / address details</legend>
-        <div className="field"><label htmlFor="vAddr">Address <span className="req">*</span></label>
-          <input id="vAddr" name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
-        <div className="grid g2">
-          <div className="field"><label htmlFor="vCity">City <span className="req">*</span></label><input id="vCity" name="city" required autoComplete="address-level2" placeholder="e.g. Chattogram" /></div>
-          <div className="field"><label htmlFor="vPc">Postal code <span className="req">*</span></label><input id="vPc" name="postalCode" required inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="postal-code" placeholder="e.g. 4100" /></div>
-        </div>
-      </fieldset>
-      <fieldset className="fs"><legend><span className="vstep">3</span>Payment</legend>
-        <div className="grid g2">
-          <div className="field"><label>Payment method <span className="req">*</span></label>
-            <Pick2 label="Payment method" value={method} onChange={setMethod} options={[['Bank', 'Bank'], ['MFS', 'MFS']]} />
-            <div className="muted small">MFS = mobile financial services, e.g. bKash or Nagad.</div></div>
-          <div className="field"><label>Payment status <span className="req">*</span></label>
-            <Pick2 label="Payment status" value={pay} onChange={setPay} options={[['Paid', 'Paid'], ['Unpaid', 'Unpaid']]} /></div>
-        </div>
-      </fieldset>
-      <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit Vendor Request</Button>
-      <Msg err={err} />
-    </form>
+    <div className="form-head co-head">
+      <div className="co-title"><ClaudeMark /><h2>Company Account</h2><span className="claude-only">Claude Only</span></div>
+      <p>Order another Claude account for your company. Fill in the fields marked <span className="req">*</span>.</p></div>
+    <div className="co-grid">
+      <div className="co-main">
+        <form className="vform" onSubmit={find}>
+          <fieldset className="fs"><legend><span className="vstep">1</span>Company lookup</legend>
+            <div className="field"><label htmlFor="coQ">Company CID or Phone Number <span className="req">*</span></label>
+              <div className="co-find"><input id="coQ" ref={qRef} autoComplete="off" placeholder="e.g. CID-2603D or 017XXXXXXXX" onChange={() => findErr && setFindErr('')} />
+                <Button type="submit" size="lg" loading={finding}>{co ? 'Change' : 'Find'}</Button></div>
+              <div className="muted small">CID- in any case, or 01…, 8801… and +8801… phone numbers.</div></div>
+            {findErr && <div className="msg err">{findErr}</div>}
+            {co && <div className="co-card">
+              <div><b>{co.name}</b><div className="muted small"><span className="mono">{co.cid}</span>{co.phone ? ' · ' + co.phone : ''}</div></div>
+              <span className="co-ok"><Ico d={I.check} size={14} sw={2.2} />Verified Company</span></div>}
+          </fieldset>
+        </form>
+        <form ref={formRef} className={'vform' + (co ? '' : ' co-locked')} onSubmit={submit} aria-disabled={!co}>
+          <fieldset className="fs" disabled={!co}><legend><span className="vstep">2</span>New Claude account</legend>
+            <div className="field"><label htmlFor="cEmail">Account email <span className="req">*</span></label>
+              <input id="cEmail" name="accountEmail" type="email" required autoComplete="off" placeholder="e.g. lead@company.com" />
+              <div className="muted small">The email for the new Claude account.</div></div>
+            <div className="field"><label htmlFor="cAddr">Billing address <span className="req">*</span></label>
+              <input id="cAddr" name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+            <div className="grid g2">
+              <div className="field"><label htmlFor="cCity">City <span className="req">*</span></label><input id="cCity" name="city" required autoComplete="address-level2" placeholder="e.g. Chattogram" /></div>
+              <div className="field"><label htmlFor="cPc">Postal code <span className="req">*</span></label><input id="cPc" name="postalCode" required inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="postal-code" placeholder="e.g. 4100" /></div>
+            </div>
+          </fieldset>
+          <fieldset className="fs" disabled={!co}><legend><span className="vstep">3</span>Payment</legend>
+            <div className="grid g2">
+              <div className="field"><label>Payment method <span className="req">*</span></label>
+                <Pick2 label="Payment method" value={method} onChange={setMethod} options={[['Bank', 'Bank'], ['MFS', 'MFS']]} />
+                <div className="muted small">MFS = bKash, Nagad and other mobile banking.</div></div>
+              <div className="field"><label>Payment status <span className="req">*</span></label>
+                <Pick2 label="Payment status" value={pay} onChange={setPay} options={[['Paid', 'Paid'], ['Unpaid', 'Unpaid']]} /></div>
+            </div>
+            <p className="muted small co-noinv">No invoice generated for company orders.</p>
+          </fieldset>
+          {!co && <p className="muted small co-hint">Find your company in step 1 to unlock steps 2 and 3.</p>}
+          <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide" disabled={!co}>Submit Company Request</Button>
+          <Msg err={err} ok={sent ? `Request ${sent.orderId} sent. The new email is now in Previous Accounts.` : ''} />
+        </form>
+      </div>
+      <PrevAccounts co={co} />
+    </div>
   </>);
 }
 
