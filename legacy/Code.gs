@@ -149,7 +149,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.45';
+const SERVER_VERSION = '3.46';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -197,10 +197,12 @@ const SHEETS = {
     name: 'Requests',
     headers: ['Request ID', 'Date', 'CID', 'Customer Name', 'WhatsApp', 'Product ID', 'Product', 'Plan', 'Months',
               'Price', 'Cost', 'Payment Method', 'Customer Note', 'Status', 'Invoice ID', 'Handled By',
-              'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID'],
+              'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
+              'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
-              'fee', 'feeCost', 'total', 'profit', 'orderId'],
+              'fee', 'feeCost', 'total', 'profit', 'orderId',
+              'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired'],
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -818,6 +820,8 @@ function adminSaveCustomer(token, form) {
 function adminCreateInvoice(token, b) {
   const admin = requireAdmin_(token);
   b = b || {};
+  if (b.requestId && isVendorRequest_(findBy_(SHEETS.REQUESTS, 'requestId', String(b.requestId))))
+    throw new Error('Vendor / wholesale requests never get an invoice.');
   const cid = normCid_(b.cid);
   const customer = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
   if (!customer) throw new Error('Customer ' + (cid || '') + ' not found.');
@@ -2051,6 +2055,54 @@ function requestProduct(r) {
   const res = createRequest_(c, p, plan, method ? method.name : '', r.note);
   // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
   return { requestId: res.requestId, orderId: res.orderId, product: res.product, plan: res.plan, price: res.price, months: res.months, cid: cid };
+}
+
+/* ======================= COMPANY / VENDOR (WHOLESALE) =======================
+ * Store sign-up page, "Company / Vendor" tab: a wholesale account request. It goes to Order Updates tagged
+ * Vendor / Wholesale with invoiceRequired = false: no invoice (no INV-) is created or emailed for it, ever.
+ * f = { accountEmail, address, city, postalCode, method: 'Bank' | 'MFS', paymentStatus: 'Paid' | 'Unpaid' }
+ */
+const VENDOR_TAG_ = 'Vendor / Wholesale';
+function isVendorRequest_(r) { return !!r && String(r.accountType || '') === 'Vendor'; }
+function submitVendorRequest(f) {
+  f = f || {};
+  const email = clean_(f.accountEmail).toLowerCase();
+  if (!EMAIL_RX_.test(email)) throw new Error('Enter a valid account email.');
+  const address = clean_(f.address), city = clean_(f.city), pc = clean_(f.postalCode);
+  if (address.length < 5) throw new Error('Enter the address (street / address line).');
+  if (city.length < 2) throw new Error('Enter the city.');
+  if (!/^\d{4}$/.test(pc)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
+  const method = ['Bank', 'MFS'].indexOf(String(f.method)) >= 0 ? String(f.method) : fail_('Choose a payment method: Bank or MFS.');
+  const pay = ['Paid', 'Unpaid'].indexOf(String(f.paymentStatus)) >= 0 ? String(f.paymentStatus) : fail_('Choose the payment status: Paid or Unpaid.');
+  const cache = CacheService.getScriptCache();
+  const rl = 'VEN_' + email, n = Number(cache.get(rl) || 0);
+  if (n >= 3) throw new Error('Too many requests. Please wait a few minutes or message us on WhatsApp.');
+  cache.put(rl, String(n + 1), 600);
+  const res = withLock_(function () {
+    ensureHeaders_(SHEETS.REQUESTS);
+    const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
+    const orderId = nextOrderId_();
+    appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: '', name: VENDOR_TAG_, whatsapp: '',
+      productId: '', product: VENDOR_TAG_, plan: 'Account request', months: '', price: 0, cost: 0,
+      method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: 0, feeCost: 0, total: 0, profit: 0,
+      accountType: 'Vendor', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false' });
+    return { requestId: id, orderId: orderId };
+  });
+  log_('vendor', 'VENDOR_REQUEST', res.orderId + ' · ' + VENDOR_TAG_ + ' · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice');
+  vendorEmail_(res, { email: email, address: address, city: city, postalCode: pc, method: method, paymentStatus: pay });
+  return { requestId: res.requestId, orderId: res.orderId, accountEmail: email, invoiceRequired: false };
+}
+/** Tell the admin (not an invoice: the vendor gets no email) */
+function vendorEmail_(res, v) {
+  try {
+    const to = notifyEmail_();
+    if (!to) throw new Error('No admin email is set. Add one in Settings → Contact.');
+    if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Daily email limit reached.');
+    MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot', subject: '🏢 Vendor / wholesale request ' + res.orderId + ': ' + v.email,
+      htmlBody: wrapEmail_('<h3 style="margin-top:0">New Company / Vendor account request</h3>' + table_([['Order ID', res.orderId], ['Account email', v.email],
+        ['Address', v.address], ['City', v.city], ['Postal code', v.postalCode], ['Payment method', v.method], ['Payment status', v.paymentStatus],
+        ['Invoice', 'No invoice (vendor / wholesale)']])) });
+  } catch (e) { log_('system', 'EMAIL_FAIL', 'Vendor email for ' + res.requestId + ' not sent: ' + e.message); }
 }
 
 /* ============================== REVIEWS ==============================

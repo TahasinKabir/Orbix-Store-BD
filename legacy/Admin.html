@@ -314,6 +314,7 @@
   };
   const NF_KIND = {
     NEW_ORDER:  { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: () => 'New customer order' },
+    VENDOR_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Vendor / wholesale request' },
     REQUEST:    { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
     EMAIL_FAIL: { ico: NF_ICO.warn, cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
     AUTO_RELEASE_READY_MAIL: { ico: NF_ICO.mail, cls: 'sys', tab: 'mails', t: () => 'Ready mail auto-released' },
@@ -2881,6 +2882,12 @@
     return wa + ms;
   };
   const reqContact = r => { const c = custOf(r.cid); return { name: c.name === '?' ? r.name : c.name, whatsapp: c.name === '?' ? r.whatsapp : c.whatsapp, messenger: c.messenger }; };
+  /* Company / Vendor (wholesale) requests from the store sign-up page: tagged, never invoiced */
+  const isVendor = r => r && r.accountType === 'Vendor';
+  const NO_INV = `<span class="tag-del tag-noinv">No invoice</span>`;
+  const vendorTag = () => `<span class="tag-vendor">Vendor / Wholesale</span>`;
+  const vendorPay = r => `${r.method === 'Bank' ? methodBadge('Bank') : `<span class="tag-del tag-mfs">MFS</span>`} ${badge(r.paymentStatus || 'Unpaid')}`;
+  const vendorAddr = r => [r.billAddress, r.billCity, r.billPostal].filter(Boolean).join(', ');
   const reqText = r => `Hi ${r.name}, thanks for requesting ${r.product} (${r.plan}) — ${money(Number(r.total) || r.price)}. `;
   /** Draws the toolbar once; typing or changing a dropdown only redraws the rows, so the search box keeps focus. */
   function renderRequests(){
@@ -2914,10 +2921,20 @@
     const q = REQ_Q.trim().toLowerCase(), qs = squash(REQ_Q);
     const list = D.requests.filter(r =>
       (REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
-      (!q || [r.orderId, r.cid, r.name, r.requestId].join(' ').toLowerCase().includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
+      (!q || [r.orderId, r.cid, r.name, r.requestId, r.accountEmail].join(' ').toLowerCase().includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
-    $('#reqRows').innerHTML = list.map(r => `<tr>
+    $('#reqRows').innerHTML = list.map(r => isVendor(r) ? `<tr class="req-vendor">
+          <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
+          <td>${vendorTag()}<div class="muted">${esc(r.accountEmail)}</div></td>
+          <td><b>Account request</b><div>${NO_INV}</div></td>
+          <td class="right muted">—</td>
+          <td class="hide-sm">${vendorPay(r)}</td>
+          <td>${badge(r.status)}</td>
+          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+            <a class="btn ghost sm" href="mailto:${esc(r.accountEmail)}" title="Email ${esc(r.accountEmail)}">Email</a>
+            <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View" aria-label="View">${ICON_EYE}</button>
+          </div></td></tr>` : `<tr>
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
           <td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
           <td><b>${esc(r.product)}</b><div class="muted">${esc(r.plan)}</div></td>
@@ -2930,11 +2947,49 @@
           </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">No requests match.${D.requests.length ? ' Try <b>Clear filters</b>.' : ''}</td></tr>`;
     $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
   }
+  /** Vendor / wholesale request: account email, address, payment; status and Remove. No invoice button, ever. */
+  function vendorView(r){
+    const row = (k, v) => `<div class="sumrow"><span>${k}</span><span>${v}</span></div>`;
+    const when = String(r.date || ''), addr = vendorAddr(r);
+    const m = modal(`<div class="row between"><div><h3 style="margin:0" class="row">${r.orderId ? oidTag(r.orderId, 'lg') : esc(r.requestId)} ${badge(r.status)}</h3>
+        <div class="muted">${vendorTag()} ${NO_INV} · Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
+        <button class="btn ghost sm" data-close>Close</button></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="item"><b>Account</b>
+          ${row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)}
+          ${row('Address', `<span class="cp" title="Click to copy the full address">${esc(r.billAddress)}${copyBtn(addr, 'address')}</span>`)}
+          ${row('City', `<span class="cp">${esc(r.billCity)}${copyBtn(r.billCity, 'city')}</span>`)}
+          ${row('Postal code', `<span class="cp mono">${esc(r.billPostal)}${copyBtn(r.billPostal, 'postal code')}</span>`)}</div>
+        <div class="item"><b>Payment</b>
+          ${row('Payment method', r.method === 'Bank' ? methodBadge('Bank') : 'MFS <span class="muted">(bKash / Nagad)</span>')}
+          ${row('Payment status', badge(r.paymentStatus || 'Unpaid'))}
+          ${row('Invoice', 'No invoice <span class="muted">· vendor / wholesale</span>')}</div>
+      </div>
+      <div class="field" style="margin-top:12px"><label>Status</label>
+        <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>
+      <div class="row between" style="margin-top:14px">
+        <button class="btn bad sm" id="rvDel">Remove</button>
+        <a class="btn sm" href="mailto:${esc(r.accountEmail)}">Email vendor</a>
+      </div>
+      <div id="rvMsg"></div>`);
+    bindCopy('.modal');
+    $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
+      if (b.dataset.st === r.status) return;
+      busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast((r.orderId || r.requestId) + ' → ' + b.dataset.st); await load(); },
+        e => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }));
+    });
+    $('#rvDel', m).onclick = e => {
+      if (!confirm('Remove request ' + r.requestId + '? This cannot be undone.')) return;
+      busy(e.currentTarget, () => api('adminDeleteRequest', r.requestId).then(async () => { m.remove(); toast(r.requestId + ' removed'); await load(); },
+        err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
+    };
+  }
   /** '13:05' → '1:05 PM' (12-hour clock) */
   const time12 = hm => { const [h, mi] = String(hm || '').split(':').map(Number); if (isNaN(h)) return hm; return `${h % 12 || 12}:${String(mi || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
   /** Request details: date & time, full price breakdown, status, and the actions */
   function requestView(id){
     const r = D.requests.find(x => x.requestId === id); if (!r) return toast('Request not found');
+    if (isVendor(r)) return vendorView(r);
     const c = reqContact(r), mm = methodOf(r.method) || {};
     // Billing address: the one saved on the billed line, else the customer's saved address (products that need one)
     const rInv = r.invoiceId && D.invoices.find(b => b.invoiceId === r.invoiceId);

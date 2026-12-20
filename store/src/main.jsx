@@ -809,7 +809,11 @@ function AvatarGrid({ gender, value, onPick }) {
   </div>;
 }
 
+const ACCOUNT_TYPES = [{ value: 'user', label: 'New User' }, { value: 'vendor', label: 'Company / Vendor' }];
+const startType = () => { try { return /^(vendor|company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'vendor' : 'user'; } catch (e) { return 'user'; } };
 function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onContinue }) {
+  const [type, setTypeRaw] = useState(startType);
+  const setType = t => { setTypeRaw(t); try { const u = new URL(location.href); if (t === 'vendor') u.searchParams.set('type', 'vendor'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
   const [gender, setGender] = useState('');
   const [avatar, setAvatar] = useState('');
   const [pickAv, setPickAv] = useState(false);
@@ -849,6 +853,8 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
         </div>
       </div>
       : <div className="card">
+        <SegmentedControl className="acct-type" aria-label="Account type" value={type} onValueChange={setType} size="md" items={ACCOUNT_TYPES} />
+        {type === 'vendor' ? <VendorForm /> : <>
         <div className="form-head"><h2>Create your account</h2>
           <p>Fill in the fields marked <span className="req">*</span>. You get your Customer ID (CID) right after you submit. You choose products after that.</p></div>
         <form onSubmit={submit} autoComplete="on">
@@ -876,9 +882,66 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
           <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit &amp; get my CID</Button>
           <Msg err={err} />
           {existing && <div className="msg err">This phone number is already registered. Use <a href="#" onClick={e => { e.preventDefault(); onMyOrders(); }}>My Orders</a> with your phone number or CID, or <a target="_blank" rel="noopener" href={MESSENGER}>message us on Messenger</a>.</div>}
-        </form>
+        </form></>}
       </div>}
     </main>);
+}
+
+/* Company / Vendor (wholesale) request: account email, billing address, payment method and status.
+ * The server files it under Order Updates as Vendor / Wholesale and never makes an invoice for it. */
+function Pick2({ label, value, onChange, options }) {
+  return <div className="gpick" role="radiogroup" aria-label={label}>{options.map(([v, t]) =>
+    <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{t}</button>)}</div>;
+}
+function VendorForm() {
+  const [method, setMethod] = useState('');
+  const [pay, setPay] = useState('');
+  const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
+  const submit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (!method) { setErr('Choose a payment method: Bank or MFS.'); return; }
+    if (!pay) { setErr('Choose the payment status: Paid or Unpaid.'); return; }
+    setErr(''); setBusy(true);
+    try { setDone(await run('submitVendorRequest', { accountEmail: f.accountEmail, address: f.address, city: f.city, postalCode: f.postalCode, method, paymentStatus: pay })); window.scrollTo(0, 0); }
+    catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+  };
+  if (done) return (<div className="center vendor-done">
+    <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
+    <h2>Vendor request sent</h2>
+    <p className="muted">Your request <b className="mono">{done.orderId}</b> for <b>{done.accountEmail}</b> is received. We'll get in touch to set up your wholesale account.</p>
+    <div className="mrow center"><AskLink about={'my vendor request ' + done.orderId} className="btn lg ask-primary">Ask on WhatsApp</AskLink></div>
+  </div>);
+  return (<>
+    <div className="form-head"><h2>Company / Vendor account</h2>
+      <p>Request a wholesale account. Fill in the fields marked <span className="req">*</span>. Vendor orders don't get an invoice.</p></div>
+    <form onSubmit={submit} autoComplete="on" className="vform">
+      <fieldset className="fs"><legend><span className="vstep">1</span>Account</legend>
+        <div className="field"><label htmlFor="vEmail">Account email <span className="req">*</span></label>
+          <input id="vEmail" name="accountEmail" type="email" required autoComplete="email" placeholder="e.g. team@company.com" />
+          <div className="muted small">The email address for the new account you're requesting.</div></div>
+      </fieldset>
+      <fieldset className="fs"><legend><span className="vstep">2</span>Billing / address details</legend>
+        <div className="field"><label htmlFor="vAddr">Address <span className="req">*</span></label>
+          <input id="vAddr" name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+        <div className="grid g2">
+          <div className="field"><label htmlFor="vCity">City <span className="req">*</span></label><input id="vCity" name="city" required autoComplete="address-level2" placeholder="e.g. Chattogram" /></div>
+          <div className="field"><label htmlFor="vPc">Postal code <span className="req">*</span></label><input id="vPc" name="postalCode" required inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="postal-code" placeholder="e.g. 4100" /></div>
+        </div>
+      </fieldset>
+      <fieldset className="fs"><legend><span className="vstep">3</span>Payment</legend>
+        <div className="grid g2">
+          <div className="field"><label>Payment method <span className="req">*</span></label>
+            <Pick2 label="Payment method" value={method} onChange={setMethod} options={[['Bank', 'Bank'], ['MFS', 'MFS']]} />
+            <div className="muted small">MFS = mobile financial services, e.g. bKash or Nagad.</div></div>
+          <div className="field"><label>Payment status <span className="req">*</span></label>
+            <Pick2 label="Payment status" value={pay} onChange={setPay} options={[['Paid', 'Paid'], ['Unpaid', 'Unpaid']]} /></div>
+        </div>
+      </fieldset>
+      <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit Vendor Request</Button>
+      <Msg err={err} />
+    </form>
+  </>);
 }
 
 /* ------------------------------ account ------------------------------ */
