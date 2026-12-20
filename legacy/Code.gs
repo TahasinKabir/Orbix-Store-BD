@@ -122,7 +122,7 @@ const CONFIG = {
   /* Claude plans for registered companies only (Company tab on /signup, never on the public store).
      Default wholesale prices in ৳; a company's own price for a plan (Customers → Edit → Company Claude pricing) overrides it. */
   COMPANY_PLANS: [
-    { key: 'pro',  name: 'Claude Pro',  price: 2710 },
+    { key: 'pro',  name: 'Claude Pro',  price: 2710, cost: 2500 },   // cost = admin-only default costing price
     { key: 'max',  name: 'Claude Max',  price: 14350 },
     { key: 'team', name: 'Claude Team', price: 3335, perSeat: true, minSeats: 2 },
   ],
@@ -133,7 +133,7 @@ const CONFIG = {
     { match: /^amazon prime/i, name: 'Amazon Prime Video', category: 'OTT', url: 'https://www.primevideo.com', plans: [
       ['Prime Video', 1, 99], ['Prime Video', 3, 199], ['Prime Video', 6, 399]] },
     { match: /^claude$/i, name: 'Claude', category: 'AI', url: 'https://claude.ai', plans: [
-      ['Pro', 1, 3060], ['Max (5x)', 1, 16675], ['Ultra (20x)', 1, 31750]] },
+      ['Pro', 1, 3060, { cost: 2500 }], ['Max (5x)', 1, 16675], ['Ultra (20x)', 1, 31750]] },
     { match: /^claude team$/i, name: 'Claude Team', category: 'AI', url: 'https://claude.ai', after: /^claude$/i, plans: [
       ['Team (per seat)', 1, 3650, { perSeat: true, minQuantity: 2 }], ['Team Max (5x)', 1, 19955], ['Team Ultra', 1, 0, { isCustomPrice: true }]] },
     { match: /^(gemini|google ai plus)/i, name: 'Gemini', rename: true, category: 'AI', url: 'https://gemini.google.com', plans: [
@@ -2162,7 +2162,7 @@ function companyPlans_(c) {
   let own = {}; try { own = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {}
   return CONFIG.COMPANY_PLANS.map(function (pl) {
     const o = own[pl.key] || {};
-    return { key: pl.key, name: pl.name, price: num_(o.sell) > 0 ? round2_(num_(o.sell)) : pl.price, cost: num_(o.cost) > 0 ? round2_(num_(o.cost)) : 0,
+    return { key: pl.key, name: pl.name, price: num_(o.sell) > 0 ? round2_(num_(o.sell)) : pl.price, cost: num_(o.cost) > 0 ? round2_(num_(o.cost)) : num_(pl.cost),
       perSeat: !!pl.perSeat, minSeats: pl.minSeats || 1, custom: num_(o.sell) > 0 };
   });
 }
