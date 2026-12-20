@@ -416,7 +416,6 @@ const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, on
     <section className="hero shell" id="top">
       <span className="badge-line fade d1"><Ico d={I.shield} size={15} />Your digital subscription marketplace</span>
       <h1 className="fade d2 hero-h"><span className="h-a">Enter the premium</span><span className="h-b">universe.</span></h1>
-      <p className="sub fade d3">ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more, in Taka, with bank transfer or bKash.</p>
       <div className="actions fade d4">
         <Button variant="filled" size="lg" onClick={onBrowse}>Browse Plans</Button>
         {me ? <Button size="lg" onClick={onMyOrders}>My Orders</Button>
