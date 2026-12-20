@@ -615,7 +615,7 @@ function LoginModal({ open, onOpenChange, onLogin, onDone, onRegister }) {
         <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Log in</Button>
         <div className="login-foot">
           <span>New to Orbix? <a href="#" onClick={reg}>Create a new account</a></span>
-          <span>Forgot your CID? <a target="_blank" rel="noopener" href={MESSENGER}>Ask us on Messenger</a></span>
+          <span>Forgot your CID? <a target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, I forgot my CID. Can you help me log in?`)}>Ask us on WhatsApp</a></span>
         </div>
       </form>
     </Modal>);
