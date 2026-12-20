@@ -119,6 +119,13 @@ const CONFIG = {
      Applied once to the Products table (CATALOG_REV); after that edit prices in Admin → Products.
      Plan: [type, months, price ৳, flags]. flags: isCustomPrice (no fixed price: "Ask on WhatsApp" on the store,
      price typed by hand in New Order), perSeat + minQuantity (price is per seat), badge ('Popular'), features (list). */
+  /* Claude plans for registered companies only (Company tab on /signup, never on the public store).
+     Default wholesale prices in ৳; a company's own price for a plan (Customers → Edit → Company Claude pricing) overrides it. */
+  COMPANY_PLANS: [
+    { key: 'pro',  name: 'Claude Pro',  price: 2710 },
+    { key: 'max',  name: 'Claude Max',  price: 14350 },
+    { key: 'team', name: 'Claude Team', price: 3335, perSeat: true, minSeats: 2 },
+  ],
   CATALOG_REV: '2026-12-20c',
   PRODUCT_CATALOG: [
     { match: /^netflix$/i, name: 'Netflix', category: 'OTT', url: 'https://www.netflix.com', plans: [
@@ -149,7 +156,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.48';
+const SERVER_VERSION = '3.49';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -158,11 +165,11 @@ const SHEETS = {
     headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
               'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
               'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar',
-              'Company Selling Price', 'Company Costing Price'],
+              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)'],
     keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
               'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
               'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar',
-              'coSellPrice', 'coCostPrice'],
+              'coSellPrice', 'coCostPrice', 'coPricesJson'],
     textCols: [1, 3, 8],
   },
   BILLS: {
@@ -699,6 +706,7 @@ function adminDashboard(token) {
       ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(byDesc_('requestId')),
     expenses: expenses.sort(byDesc_('date')),
     readyMails: readyMailsView_(today),
+    companyPlans: CONFIG.COMPANY_PLANS,   // default company Claude prices (admin only; never on the public store)
     reviews: reviewRows_().map(function (r) { r.rating = num_(r.rating); r.date = String(r.date).slice(0, 10); r.status = reviewStatus_(r.status); return r; })
       .sort(byDesc_('reviewId')),
     trend: buildTrend_(invoices, today, 12),
@@ -763,7 +771,13 @@ function companyOrder_(form, productName) {
     const x = num_(v); if (x < 0) throw new Error(label + ' cannot be negative.'); return round2_(x);
   };
   const cost = money(form.costBill, 'Costing bill'), sell = money(form.sellBill, 'Selling bill');
-  return { coSellPrice: money(form.coSellPrice, 'Company selling price'), coCostPrice: money(form.coCostPrice, 'Company costing price'),
+  const coPrices = {};
+  CONFIG.COMPANY_PLANS.forEach(function (pl) {
+    const x = (form.coPrices || {})[pl.key] || {};
+    const sell = money(x.sell, pl.name + ' selling price'), cost = money(x.cost, pl.name + ' costing price');
+    if (sell !== '' || cost !== '') coPrices[pl.key] = { sell: sell, cost: cost };
+  });
+  return { coPricesJson: JSON.stringify(coPrices), coSellPrice: coPrices.pro ? coPrices.pro.sell : '', coCostPrice: coPrices.pro ? coPrices.pro.cost : '',
            accounts: accounts, withAddress: withAddress, customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
            costBill: cost, sellBill: sell, billProfit: cost === '' && sell === '' ? '' : round2_(num_(sell) - num_(cost)) };
 }
@@ -789,7 +803,7 @@ function adminSaveCustomer(token, form) {
     const first = co.accounts[0];
     if (co.withAddress) { data.address = first.address; data.city = first.city; data.postalCode = first.postalCode; }
     Object.assign(data, { customUrl: co.customUrl, customPrice: co.customPrice, costBill: co.costBill, sellBill: co.sellBill, billProfit: co.billProfit,
-      coSellPrice: co.coSellPrice, coCostPrice: co.coCostPrice });
+      coSellPrice: co.coSellPrice, coCostPrice: co.coCostPrice, coPricesJson: co.coPricesJson });
   }
   data.product = productName;
   delete data.paymentMethod;                       // payment method is chosen only on the final bill (invoice)
@@ -2129,8 +2143,12 @@ function companyAccounts_(c) { let a = []; try { a = JSON.parse(c.accountsJson |
 /** Previous Claude emails of a company: portal requests (with payment status), then account cards on file */
 function companyHistory_(c) {
   const reqs = readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === c.cid && String(r.accountType) === 'Company'; })
-    .sort(byDesc_('requestId')).map(function (r) {
-      return { email: r.accountEmail, date: String(r.date).slice(0, 10), method: r.method, paymentStatus: r.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid', orderId: r.orderId || '' };
+    .sort(byDesc_('requestId')).reduce(function (out, r) {
+      String(r.accountEmail || '').split(/[\s,;]+/).filter(String).forEach(function (e) { out.push(Object.assign({}, r, { email: e })); });
+      return out;
+    }, []).map(function (r) {
+      const pl = r.plan && !/^(account request|company account)$/i.test(r.plan) ? r.plan : '';
+      return { email: r.email, product: r.product || 'Claude', plan: pl, label: pl && pl.toLowerCase().indexOf(String(r.product || 'Claude').toLowerCase()) === 0 ? pl : (r.product || 'Claude') + (pl ? ' · ' + pl : ''), date: String(r.date).slice(0, 10), method: r.method, paymentStatus: r.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid', orderId: r.orderId || '' };
     });
   const seen = {}; reqs.forEach(function (x) { seen[String(x.email).toLowerCase()] = 1; });
   companyAccounts_(c).forEach(function (a) {
@@ -2139,9 +2157,24 @@ function companyHistory_(c) {
   });
   return reqs;
 }
+/** The company's Claude plans: default prices, with the company's own price per plan where set. cost stays server-side. */
+function companyPlans_(c) {
+  let own = {}; try { own = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {}
+  if (!own.pro && (num_(c.coSellPrice) || num_(c.coCostPrice))) own.pro = { sell: c.coSellPrice, cost: c.coCostPrice };   // 3.48 single rate = Pro
+  return CONFIG.COMPANY_PLANS.map(function (pl) {
+    const o = own[pl.key] || {};
+    return { key: pl.key, name: pl.name, price: num_(o.sell) > 0 ? round2_(num_(o.sell)) : pl.price, cost: num_(o.cost) > 0 ? round2_(num_(o.cost)) : 0,
+      perSeat: !!pl.perSeat, minSeats: pl.minSeats || 1, custom: num_(o.sell) > 0 };
+  });
+}
 function companyView_(c) {
   const d = normalizePhone_(c.whatsapp);
-  return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', history: companyHistory_(c) };
+  return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', history: companyHistory_(c),
+    plans: companyPlans_(c).map(function (pl) { return { key: pl.key, name: pl.name, price: pl.price, perSeat: pl.perSeat, minSeats: pl.minSeats }; }),
+    products: companyProducts_(c).map(function (p) {   // costs stay server-side
+      return { key: p.key, name: p.name, category: p.category || '', address: p.address,
+        plans: p.plans.map(function (pl) { return { key: pl.key, name: pl.name, price: pl.price, perSeat: pl.perSeat, minSeats: pl.minSeats }; }) };
+    }) };
 }
 /** Public: look a company up by CID or phone (Company tab on /signup) */
 function lookupCompany(input) {
@@ -2155,43 +2188,85 @@ function lookupCompany(input) {
 function submitCompanyRequest(f) {
   f = f || {};
   const c0 = findCompany_(f.company);
-  const email = clean_(f.accountEmail).toLowerCase();
-  if (!EMAIL_RX_.test(email)) throw new Error('Enter a valid account email for the new Claude account.');
-  const address = clean_(f.address), city = clean_(f.city), pc = clean_(f.postalCode);
-  if (address.length < 5) throw new Error('Enter the billing address.');
-  if (city.length < 2) throw new Error('Enter the city.');
-  if (!/^\d{4}$/.test(pc)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
+  // One order can carry several account emails; each is one account (or one seat on a per-seat plan).
+  const emails = [];
+  (Array.isArray(f.emails) ? f.emails : String(f.emails || f.accountEmail || '').split(/[\s,;]+/)).forEach(function (e) {
+    e = clean_(e).toLowerCase(); if (!e) return;
+    if (!EMAIL_RX_.test(e)) throw new Error(e + ' is not a valid email.');
+    if (emails.indexOf(e) >= 0) throw new Error(e + ' is entered twice.');
+    emails.push(e);
+  });
+  if (!emails.length) throw new Error('Enter a valid account email.');
+  if (emails.length > 50) throw new Error('Up to 50 emails per order. For more, ask us on WhatsApp.');
+  const email = emails.join(', ');
+  // Product + plan: Claude uses the company plans (company rates over the defaults); any other product its catalog plan.
+  const prods = companyProducts_(c0);
+  const prod = prods.filter(function (x) { return x.key === String(f.product || 'claude'); })[0] || fail_('Choose a product.');
+  const plan = prod.plans.filter(function (pl) { return pl.key === String(f.plan || ''); })[0] || fail_('Choose a plan for ' + prod.name + '.');
+  const n = emails.length;
+  if (plan.perSeat && n < plan.minSeats) throw new Error(plan.name + ' needs at least ' + plan.minSeats + ' seats. Add one email per seat.');
+  const needAddr = prod.address;
+  const address = needAddr ? clean_(f.address) : '', city = needAddr ? clean_(f.city) : '', pc = needAddr ? clean_(f.postalCode) : '';
+  if (needAddr) {
+    if (address.length < 5) throw new Error('Enter the billing address.');
+    if (city.length < 2) throw new Error('Enter the city.');
+    if (!/^\d{4}$/.test(pc)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
+  }
   const method = ['Bank', 'MFS'].indexOf(String(f.method)) >= 0 ? String(f.method) : fail_('Choose a payment method: Bank or MFS.');
   const pay = ['Paid', 'Unpaid'].indexOf(String(f.paymentStatus)) >= 0 ? String(f.paymentStatus) : fail_('Choose the payment status: Paid or Unpaid.');
-  if (companyHistory_(c0).some(function (x) { return String(x.email).toLowerCase() === email; })) throw new Error(email + ' is already on this company. Use a new email.');
+  const known = {}; companyHistory_(c0).forEach(function (x) { if (x.product === prod.name || (!x.product && prod.key === 'claude')) known[String(x.email).toLowerCase()] = 1; });
+  emails.forEach(function (e) { if (known[e]) throw new Error(e + ' already has ' + prod.name + ' on this company. Use a new email.'); });
+  const planText = plan.label + (plan.perSeat ? ' · ' + n + ' seats' : n > 1 ? ' × ' + n : '');
   const cache = CacheService.getScriptCache();
-  const rl = 'CORQ_' + c0.cid, n = Number(cache.get(rl) || 0);
-  if (n >= 10) throw new Error('Too many requests. Please wait a few minutes or ask us on WhatsApp.');
-  cache.put(rl, String(n + 1), 600);
-  const claude = readRows_(SHEETS.PRODUCTS).filter(function (p) { return /claude/i.test(p.name) && !/team/i.test(p.name); })[0];
-  // The company's own Claude rates (set on its admin profile). MFS counts as bKash for the processing fee and +1% margin.
-  const q = requestQuote_(num_(c0.coSellPrice), num_(c0.coCostPrice), method === 'MFS' ? 'bKash' : 'Bank');
+  const rl = 'CORQ_' + c0.cid, tries = Number(cache.get(rl) || 0);
+  if (tries >= 10) throw new Error('Too many requests. Please wait a few minutes or ask us on WhatsApp.');
+  cache.put(rl, String(tries + 1), 600);
+  // MFS counts as bKash for the processing fee and +1% margin.
+  const q = requestQuote_(plan.price * n, plan.cost * n, method === 'MFS' ? 'bKash' : 'Bank');
   const res = withLock_(function () {
     ensureHeaders_(SHEETS.REQUESTS); ensureHeaders_(SHEETS.CUSTOMERS);
     const c = findBy_(SHEETS.CUSTOMERS, 'cid', c0.cid);
     const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
     const orderId = nextOrderId_();
     appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
-      productId: claude ? claude.productId : '', product: 'Claude', plan: 'Claude Account', months: 1, price: q.price, cost: q.cost,
+      productId: prod.productId || '', product: prod.name, plan: planText, months: plan.months || 1, price: q.price, cost: q.cost,
       method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false' });
-    // The new email joins the company's account cards with the next Sub-CID, and its email list
-    const acc = companyAccounts_(c).map(function (a) { return { email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; });
-    acc.push({ email: email, address: address, city: city, postalCode: pc });
+    // Claude / ChatGPT emails join the company's account cards with the next Sub-CID; every email joins its email list
     const list = String(c.emails || '').split(/[\s,;]+/).filter(String);
-    if (list.indexOf(email) < 0) list.push(email);
-    updateRow_(SHEETS.CUSTOMERS, c.cid, { accountsJson: JSON.stringify(withSubCids_(acc, c.cid, c.name)), emails: list.join(', ') });
+    const upd = {};
+    if (needAddr) {
+      const acc = companyAccounts_(c).map(function (a) { return { email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; });
+      emails.forEach(function (e) { acc.push({ email: e, address: address, city: city, postalCode: pc }); });
+      upd.accountsJson = JSON.stringify(withSubCids_(acc, c.cid, c.name));
+    }
+    emails.forEach(function (e) { if (list.indexOf(e) < 0) list.push(e); });
+    upd.emails = list.join(', ');
+    updateRow_(SHEETS.CUSTOMERS, c.cid, upd);
     return { requestId: id, orderId: orderId, name: c.name, cid: c.cid };
   });
-  log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · Claude · ' + res.name + ' (' + res.cid + ') · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice');
-  vendorEmail_(res, { email: email + ' · ' + res.name + ' (' + res.cid + ')', address: address, city: city, postalCode: pc, method: method, paymentStatus: pay });
-  return { requestId: res.requestId, orderId: res.orderId, invoiceRequired: false,
-    entry: { email: email, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId } };
+  const label = planText.toLowerCase().indexOf(prod.name.toLowerCase()) === 0 ? planText : prod.name + ' · ' + planText;
+  log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · ' + label + ' · ' + money_(q.total) + ' · ' + res.name + ' (' + res.cid + ') · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice');
+  vendorEmail_(res, { email: label + ' · ' + email + ' · ' + res.name + ' (' + res.cid + ')', address: address || '-', city: city || '-', postalCode: pc || '-', method: method, paymentStatus: pay });
+  const entry = function (e) { return { email: e, product: prod.name, plan: planText, label: label, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId }; };
+  return { requestId: res.requestId, orderId: res.orderId, invoiceRequired: false, product: prod.name,
+    plan: planText, label: label, total: q.total, count: n, entries: emails.map(entry), entry: entry(emails[0]) };
+}
+
+/** Products a company can order: Claude with the company plans first, then every catalog product with a fixed-price plan. */
+function companyProducts_(c) {
+  const rows = readRows_(SHEETS.PRODUCTS).map(productView_);
+  const claude = rows.filter(function (p) { return /claude/i.test(p.name) && !/team/i.test(p.name); })[0];
+  const out = [{ key: 'claude', productId: claude ? claude.productId : '', name: 'Claude', category: claude ? claude.category : 'AI', address: true,
+    plans: companyPlans_(c).map(function (pl) { return { key: pl.key, name: pl.name.replace(/^Claude /, ''), label: pl.name, price: pl.price, cost: pl.cost, perSeat: pl.perSeat, minSeats: pl.minSeats, months: 1 }; }) }];
+  rows.filter(function (p) { return !/claude/i.test(p.name); }).sort(function (a, b) { return (num_(a.sort) - num_(b.sort)) || String(a.name).localeCompare(String(b.name)); })
+    .forEach(function (p) {
+      const plans = p.plans.filter(function (pl) { return num_(pl.price) > 0 && !planIsCustom_(pl); }).map(function (pl) {
+        return { key: pl.name, name: pl.name, label: pl.name, price: round2_(num_(pl.price)), cost: round2_(num_(pl.cost)), perSeat: planPerSeat_(pl), minSeats: planMinQty_(pl), months: planMonths_(pl) };
+      });
+      if (plans.length) out.push({ key: p.productId, productId: p.productId, name: p.name, category: p.category, address: needsAddress_(p.name), plans: plans });
+    });
+  return out;
 }
 
 /** Admin: change the selling / costing price on a request (company orders start at the company's rates). Fee and profit follow. */

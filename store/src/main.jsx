@@ -593,8 +593,9 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
             <span className="fnote">QR code on every invoice</span></div>
         </div>
         <div className="fbot">
-          <span>© {year} {BRAND} by {OWNER}. All rights reserved.</span>
-          <span>Made in Bangladesh</span>
+          <span className="fcopy">© {year} {BRAND} by {OWNER}. All rights reserved.</span>
+          <span className="fglobe"><Ico d={I.globe} size={30} sw={1.2} />
+            <span><b>Built in Bangladesh.</b><span>Connected globally.</span></span></span>
         </div>
       </div>
     </footer>);
@@ -893,7 +894,7 @@ function Pick2({ label, value, onChange, options }) {
   return <div className="gpick" role="radiogroup" aria-label={label}>{options.map(([v, t]) =>
     <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{t}</button>)}</div>;
 }
-/* Company portal (Claude only): find the company by CID or phone, then request one more Claude account.
+/* Company portal helpers (Claude mark, dates).
  * No invoice is made for company orders; the server files it as Company · Claude under the company's CID. */
 const CLAUDE_ICON = (BRAND_ICONS.find(x => /claude/.test(x[0])) || []);
 const ClaudeMark = ({ size = 30 }) => CLAUDE_ICON[4]
@@ -906,45 +907,74 @@ function PrevAccounts({ co }) {
   return (<aside className="prevacc" aria-label="Previous accounts">
     <div className="pa-head"><div><h3>Previous Accounts</h3><p className="muted small">Short email &amp; payment history</p></div>
       {co && <span className="pa-count">{list.length}</span>}</div>
-    {!co ? <div className="pa-empty muted small">Find your company to see the Claude accounts already on it.</div>
-      : !list.length ? <div className="pa-empty muted small">No Claude accounts on {co.name} yet. Your first one will show here.</div>
+    {!co ? <div className="pa-empty muted small">Find your company to see the accounts already on it.</div>
+      : !list.length ? <div className="pa-empty muted small">No accounts on {co.name} yet. Your first one will show here.</div>
       : <ul className="pa-list">{list.map((x, i) => <li key={x.email + i} className={x.fresh ? 'pa-new' : ''}>
-          <div className="pa-l"><b>{x.email}</b><span className="muted small">{[fmtDay(x.date), x.method, x.subCid].filter(Boolean).join(' · ') || 'On file'}</span></div>
+          <div className="pa-l"><b>{x.email}</b><span className="muted small">{[x.label || x.plan, fmtDay(x.date), x.method, x.subCid].filter(Boolean).join(' · ') || 'On file'}</span></div>
           {x.paymentStatus ? <span className={'pa-pill ' + (x.paymentStatus === 'Paid' ? 'ok' : 'bad')}>{x.paymentStatus}</span> : <span className="pa-pill">On file</span>}
         </li>)}</ul>}
     {co && list.length > 0 && <div className="pa-foot">{paid} Paid · {unpaid} Unpaid{onFile ? ` · ${onFile} on file` : ''}</div>}
   </aside>);
 }
+/* Company portal: find the company by CID or phone, then order accounts of any product for it (Claude Pro by default).
+ * Claude uses the company-only plans; other products their catalog plans. No invoice is made for company orders. */
+const CO_FALLBACK = [{ key: 'claude', name: 'Claude', address: true, plans: [{ key: 'pro', name: 'Pro', price: 2710 }, { key: 'max', name: 'Max', price: 14350 }, { key: 'team', name: 'Team', price: 3335, perSeat: true, minSeats: 2 }] }];
+const planOpt = pl => `${pl.name} — ${money(pl.price)}${pl.perSeat ? ' / seat · min ' + (pl.minSeats || 2) : ''}`;
 function CompanyForm() {
   const qRef = useRef(null), formRef = useRef(null);
   const [co, setCo] = useState(null);
   const [findErr, setFindErr] = useState(''); const [finding, setFinding] = useState(false);
   const [method, setMethod] = useState(''); const [pay, setPay] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [sent, setSent] = useState(null);
+  const [prodKey, setProdKey] = useState('claude'); const [planKey, setPlanKey] = useState('pro');
+  const newRow = () => ({ id: Math.random().toString(36).slice(2), v: '' });
+  const [rows, setRows] = useState(() => [newRow()]);
+  const prods = (co && co.products && co.products.length) ? co.products : CO_FALLBACK;
+  const prod = prods.find(p => p.key === prodKey) || prods[0];
+  const plan = prod.plans.find(p => p.key === planKey) || prod.plans[0];
+  const isClaude = prod.key === 'claude';
+  const minN = plan && plan.perSeat ? plan.minSeats || 2 : 1;
+  const fitRows = p => { const need = p && p.perSeat ? p.minSeats || 2 : 1; setRows(r => r.length >= need ? r : r.concat(Array.from({ length: need - r.length }, newRow))); };
+  const pickProd = k => { const p = prods.find(x => x.key === k) || prods[0]; setProdKey(p.key); const pl = p.plans[0]; setPlanKey(pl ? pl.key : ''); fitRows(pl); };
+  const pickPlan = k => { setPlanKey(k); fitRows(prod.plans.find(x => x.key === k)); };
+  const setRow = (id, v) => setRows(r => r.map(x => x.id === id ? { ...x, v } : x));
+  const addRow = () => { setRows(r => r.concat(newRow())); setTimeout(() => { const l = document.querySelectorAll('.co-em input'); l.length && l[l.length - 1].focus(); }, 30); };
+  const delRow = id => setRows(r => r.length > minN ? r.filter(x => x.id !== id) : r);
+  const count = rows.length;
+  const sub = plan ? plan.price * count : 0;
+  const total = method === 'MFS' ? Math.round(sub * 1.0185 * 100) / 100 : sub;
+  const unit = plan && plan.perSeat ? 'seat' : 'account';
   const find = async e => {
     e && e.preventDefault();
     const v = String(qRef.current && qRef.current.value || '').trim();
     if (!v) { setFindErr('Enter your company CID or phone number.'); return; }
     setFindErr(''); setFinding(true); setSent(null);
-    try { setCo(await run('lookupCompany', v)); } catch (x) { setCo(null); setFindErr(errMsg(x)); } finally { setFinding(false); }
+    try { const c = await run('lookupCompany', v); setCo(c); setProdKey('claude'); setPlanKey('pro'); }   // always back to Claude · Pro
+    catch (x) { setCo(null); setFindErr(errMsg(x)); } finally { setFinding(false); }
   };
   const submit = async e => {
     e.preventDefault();
     if (!co) { setErr('Find your company first.'); return; }
     const f = Object.fromEntries(new FormData(e.target));
+    if (!plan) { setErr('Choose a plan.'); return; }
+    const emails = rows.map(x => x.v.trim().toLowerCase()).filter(Boolean);
+    if (emails.length < rows.length) { setErr('Fill in every email, or remove the empty ones.'); return; }
+    if (new Set(emails).size < emails.length) { setErr('The same email is entered twice.'); return; }
+    if (emails.length < minN) { setErr(`${plan.name} needs at least ${minN} seats. Add one email per seat.`); return; }
     if (!method) { setErr('Choose a payment method: Bank or MFS.'); return; }
     if (!pay) { setErr('Choose the payment status: Paid or Unpaid.'); return; }
     setErr(''); setBusy(true);
     try {
-      const r = await run('submitCompanyRequest', { company: co.cid, accountEmail: f.accountEmail, address: f.address, city: f.city, postalCode: f.postalCode, method, paymentStatus: pay });
-      setCo(c => ({ ...c, history: [{ ...r.entry, fresh: true }].concat(c.history) }));
-      setSent(r); formRef.current && formRef.current.reset(); setMethod(''); setPay('');
+      const r = await run('submitCompanyRequest', { company: co.cid, product: prod.key, plan: plan.key, emails,
+        address: prod.address ? f.address : '', city: prod.address ? f.city : '', postalCode: prod.address ? f.postalCode : '', method, paymentStatus: pay });
+      setCo(c => ({ ...c, history: (r.entries || [r.entry]).map(x => ({ ...x, fresh: true })).concat(c.history) }));
+      setSent(r); formRef.current && formRef.current.reset(); setMethod(''); setPay(''); setRows([newRow()]); fitRows(plan);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (<>
     <div className="form-head co-head">
-      <div className="co-title"><ClaudeMark /><h2>Company Account</h2><span className="claude-only">Claude Only</span></div>
-      <p>Order another Claude account for your company. Fill in the fields marked <span className="req">*</span>.</p></div>
+      <div className="co-title">{isClaude ? <ClaudeMark /> : <span className="co-pico"><StoreIcon p={{ name: prod.name }} /></span>}<h2>Company Account</h2></div>
+      <p>Order an account for your company. Fill in the fields marked <span className="req">*</span>.</p></div>
     <div className="co-grid">
       <div className="co-main">
         <form className="vform" onSubmit={find}>
@@ -960,16 +990,31 @@ function CompanyForm() {
           </fieldset>
         </form>
         <form ref={formRef} className={'vform' + (co ? '' : ' co-locked')} onSubmit={submit} aria-disabled={!co}>
-          <fieldset className="fs" disabled={!co}><legend><span className="vstep">2</span>New Claude account</legend>
-            <div className="field"><label htmlFor="cEmail">Account email <span className="req">*</span></label>
-              <input id="cEmail" name="accountEmail" type="email" required autoComplete="off" placeholder="e.g. lead@company.com" />
-              <div className="muted small">The email for the new Claude account.</div></div>
-            <div className="field"><label htmlFor="cAddr">Billing address <span className="req">*</span></label>
-              <input id="cAddr" name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+          <fieldset className="fs" disabled={!co}><legend><span className="vstep">2</span>New account</legend>
             <div className="grid g2">
-              <div className="field"><label htmlFor="cCity">City <span className="req">*</span></label><input id="cCity" name="city" required autoComplete="address-level2" placeholder="e.g. Chattogram" /></div>
-              <div className="field"><label htmlFor="cPc">Postal code <span className="req">*</span></label><input id="cPc" name="postalCode" required inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="postal-code" placeholder="e.g. 4100" /></div>
+              <div className="field"><label htmlFor="coProd">Product <span className="req">*</span></label>
+                <SelectBox id="coProd" value={prod.key} onChange={e => pickProd(e.target.value)}>
+                  {prods.map(p => <option key={p.key} value={p.key}>{p.name}</option>)}</SelectBox></div>
+              <div className="field"><label htmlFor="coPlan">Plan <span className="req">*</span></label>
+                <SelectBox id="coPlan" value={plan ? plan.key : ''} onChange={e => pickPlan(e.target.value)}>
+                  {prod.plans.map(p => <option key={p.key} value={p.key}>{planOpt(p)}</option>)}</SelectBox></div>
             </div>
+            {isClaude && <div className="muted small co-sub">Claude plans at company-only prices.</div>}
+            <div className="field"><label htmlFor={'cEm' + rows[0].id}>{plan && plan.perSeat ? 'Seat emails' : 'Account emails'} <span className="req">*</span></label>
+              <div className="co-ems">{rows.map((x, i) => <div className="co-em" key={x.id}>
+                <span className="co-em-n">{i + 1}</span>
+                <input id={'cEm' + x.id} type="email" value={x.v} onChange={e => setRow(x.id, e.target.value)} autoComplete="off" placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} aria-label={'Email ' + (i + 1)} />
+                <button type="button" className="co-em-x" onClick={() => delRow(x.id)} disabled={rows.length <= minN} aria-label={'Remove email ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>
+              </div>)}</div>
+              <button type="button" className="co-add" onClick={addRow}><Ico d={I.plus} size={16} sw={2} />Add another email</button>
+              <div className="muted small">{plan && plan.perSeat ? 'One email per seat.' : 'Each email becomes its own account.'}</div></div>
+            {prod.address && <>
+              <div className="field"><label htmlFor="cAddr">Billing address <span className="req">*</span></label>
+                <input id="cAddr" name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+              <div className="grid g2">
+                <div className="field"><label htmlFor="cCity">City <span className="req">*</span></label><input id="cCity" name="city" required autoComplete="address-level2" placeholder="e.g. Chattogram" /></div>
+                <div className="field"><label htmlFor="cPc">Postal code <span className="req">*</span></label><input id="cPc" name="postalCode" required inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="postal-code" placeholder="e.g. 4100" /></div>
+              </div></>}
           </fieldset>
           <fieldset className="fs" disabled={!co}><legend><span className="vstep">3</span>Payment</legend>
             <div className="grid g2">
@@ -979,11 +1024,12 @@ function CompanyForm() {
               <div className="field"><label>Payment status <span className="req">*</span></label>
                 <Pick2 label="Payment status" value={pay} onChange={setPay} options={[['Paid', 'Paid'], ['Unpaid', 'Unpaid']]} /></div>
             </div>
+            {plan && <div className="co-total"><span className="muted small">{prod.name} {plan.name} · {count} {unit}{count > 1 ? 's' : ''} × {money(plan.price)}{method === 'MFS' ? ' + 1.85% MFS fee' : ''}</span><b>{money(total)}</b></div>}
             <p className="muted small co-noinv">No invoice generated for company orders.</p>
           </fieldset>
           {!co && <p className="muted small co-hint">Find your company in step 1 to unlock steps 2 and 3.</p>}
           <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide" disabled={!co}>Submit Company Request</Button>
-          <Msg err={err} ok={sent ? `Request ${sent.orderId} sent. The new email is now in Previous Accounts.` : ''} />
+          <Msg err={err} ok={sent ? `Request ${sent.orderId} sent: ${sent.label || sent.plan}, ${money(sent.total)}. ${(sent.count || 1) > 1 ? 'The new emails are' : 'The new email is'} now in Previous Accounts.` : ''} />
         </form>
       </div>
       <PrevAccounts co={co} />

@@ -1030,4 +1030,11 @@
   .tag-noinv{margin-top:4px} .tag-mfs{margin:0}
   .inv-badge{all:unset;cursor:pointer;display:inline-flex;align-items:center;margin-top:4px;padding:2px 9px;border-radius:980px;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--pos,#1a7f37);border:1px solid currentColor}
   .inv-badge:hover{opacity:.8} .inv-badge:focus-visible{outline:2px solid var(--accent,#0071e3);outline-offset:2px}
+  /* Company Claude pricing table (customer modal) */
+  .copl{margin-top:8px;display:grid;gap:6px}
+  .copl-h,.copl-r{display:grid;grid-template-columns:1.2fr 1fr 1fr .8fr;gap:8px;align-items:center}
+  .copl-h{font-size:12px;color:var(--muted,#86868b)} .copl-h em{font-style:normal}
+  .copl-r input{width:100%;box-sizing:border-box;margin:0}
+  @media(max-width:640px){.copl-h{display:none}.copl-r{grid-template-columns:1fr 1fr}.copl-r>span:first-child{grid-column:1/-1}}
+.em-more{display:inline-block;font-size:11px;padding:0 6px;border:1px solid var(--line,#e4e4e7);border-radius:999px;color:var(--muted,#71717a);margin-left:4px}
 </style>

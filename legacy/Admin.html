@@ -1403,7 +1403,7 @@
           ${f('Last order', esc(dLong(c.lastPurchase) || c.lastPurchase))}
           ${c.notes ? f('Notes', esc(c.notes)) : ''}
           ${isCo && c.customUrl ? f('Custom plan URL', `<a href="${esc(c.customUrl)}" target="_blank" rel="noopener">${esc(c.customUrl)}</a>`) : ''}
-          ${isCo && (Number(c.coSellPrice) || Number(c.coCostPrice)) ? f('Claude price / account', money(c.coSellPrice)) + f('Claude cost / account', money(c.coCostPrice)) : ''}
+          ${isCo ? f('Claude prices', coPlanSummary(c)) : ''}
           ${isCo && (Number(c.sellBill) || Number(c.costBill)) ? f('Selling bill', money(c.sellBill)) + f('Costing bill', money(c.costBill)) + f('Bill profit', `<b style="color:var(--pos)">${money((Number(c.sellBill) || 0) - (Number(c.costBill) || 0))}</b>`) : ''}
         </div>
         ${isCo ? `<label style="margin-top:6px">Accounts (${accountsOf(c).length})</label>
@@ -1542,11 +1542,10 @@
             <span class="muted" style="font-size:12px">Main CID <b class="mono">${esc(mainCid)}</b>${isNew ? ' (assigned on save)' : ''}</span></div>
           <div id="accList"></div>
           <button type="button" class="btn ghost sm" id="addAcc" style="margin-bottom:12px">+ Add Account</button>
-          <div class="item"><b>Company Claude pricing</b> <span class="muted" style="font-size:12px">· per account, used for requests from the website's Company tab</span>
-            <div class="grid g3" style="margin-top:8px">
-              <div class="field"><label>Company Selling Price (${esc(CFG.currency)})</label><input name="coSellPrice" id="coSP" type="number" min="0" step="0.01" value="${esc(c.coSellPrice || '')}" placeholder="0"></div>
-              <div class="field"><label>Costing Price (${esc(CFG.currency)}) <span class="muted">· admin only</span></label><input name="coCostPrice" id="coCP" type="number" min="0" step="0.01" value="${esc(c.coCostPrice || '')}" placeholder="0"></div>
-              <div class="field"><label>Profit / account</label><div class="profit-box" id="coPP"></div></div>
+          <div class="item"><b>Company Claude pricing</b> <span class="muted" style="font-size:12px">· plans this company sees on the website's Company tab. Leave a selling price blank to use the default.</span>
+            <div class="copl">
+              <div class="copl-h"><span>Plan</span><span>Selling price (${esc(CFG.currency)})</span><span>Costing price (${esc(CFG.currency)}) <em class="muted">admin only</em></span><span>Profit</span></div>
+              ${coPlanRows(c)}
             </div></div>
           <div class="item"><b>Bill</b>
             <div class="grid g3" style="margin-top:8px">
@@ -1607,8 +1606,10 @@
     $('#coName', m).oninput = refreshSubs;
     $('#addAcc', m).onclick = () => { readAccounts(); accounts.push({ email: '', address: '', city: '', postalCode: '' }); drawAccounts(); $$('#accList [data-ak="email"]', m).pop()?.focus(); };
     $('#coSell', m).oninput = profit; $('#coCost', m).oninput = profit;
-    const coPP = () => { const v = (Number($('#coSP', m).value) || 0) - (Number($('#coCP', m).value) || 0); $('#coPP', m).innerHTML = `<b style="color:${v >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(v)}</b>`; };
-    $('#coSP', m).oninput = coPP; $('#coCP', m).oninput = coPP; coPP();
+    const coPP = () => $$('[data-copl]', m).forEach(r => { const pl = (D.companyPlans || []).find(x => x.key === r.dataset.copl) || {};
+      const sell = Number($('[data-cs]', r).value) || pl.price || 0, cost = Number($('[data-cc]', r).value) || 0, v = sell - cost;
+      $('.copl-p', r).innerHTML = cost ? `<b style="color:${v >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(v)}</b>${pl.perSeat ? '<span class="muted"> /seat</span>' : ''}` : '<span class="muted">add cost</span>'; });
+    $$('[data-copl] input', m).forEach(i => i.oninput = coPP); coPP();
     sync(); drawAccounts(); profit();
     $('#custForm', m).onsubmit = async e => {
       e.preventDefault();
@@ -1622,7 +1623,8 @@
           product: custom ? 'Custom — ' + String(f.customPlan || '').trim() : coPlan(), custom, billingOn: custom ? billingOn : needAddr(coPlan()),
           customUrl: custom ? f.customUrl : '', customPrice: custom ? f.customPrice : '',
           accounts: accounts.map(a => ({ email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' })),
-          costBill: f.costBill, sellBill: f.sellBill, coSellPrice: f.coSellPrice, coCostPrice: f.coCostPrice });
+          costBill: f.costBill, sellBill: f.sellBill,
+          coPrices: Object.fromEntries($$('[data-copl]', m).map(r => [r.dataset.copl, { sell: $('[data-cs]', r).value, cost: $('[data-cc]', r).value }])) });
       } else Object.assign(data, { product: f.product, name: f.name, whatsapp: f.whatsapp, email: f.email, address: f.address, city: f.city, postalCode: f.postalCode });
       if (!isNew) data.cid = c.cid;
       try { const r = await busy(e.submitter, () => api('adminSaveCustomer', data)); m.remove(); toast('Saved ' + r.cid); await load(); }
@@ -2891,6 +2893,15 @@
       : showOff ? `<span class="icon-chat ms off" aria-disabled="true" title="No Messenger saved for this customer" aria-label="No Messenger saved">${ICON_MS}</span>` : '';
     return wa + ms;
   };
+  /* Company Claude plans: defaults from the server (D.companyPlans), the company's own price per plan in coPricesJson */
+  const coOwnPrices = c => { let o = {}; try { o = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {} if (!o.pro && (Number(c.coSellPrice) || Number(c.coCostPrice))) o.pro = { sell: c.coSellPrice, cost: c.coCostPrice }; return o; };
+  const coPlanRows = c => { const own = coOwnPrices(c || {}); return (D.companyPlans || []).map(pl => { const o = own[pl.key] || {};
+    return `<div class="copl-r" data-copl="${esc(pl.key)}"><span><b>${esc(pl.name)}</b>${pl.perSeat ? `<div class="muted" style="font-size:12px">per seat · min ${pl.minSeats} seats</div>` : ''}</span>
+      <input data-cs type="number" min="0" step="0.01" value="${esc(o.sell || '')}" placeholder="${esc(pl.price)} (default)" aria-label="${esc(pl.name)} selling price">
+      <input data-cc type="number" min="0" step="0.01" value="${esc(o.cost || '')}" placeholder="0" aria-label="${esc(pl.name)} costing price">
+      <span class="copl-p"></span></div>`; }).join(''); };
+  const coPlanSummary = c => { const own = coOwnPrices(c); return (D.companyPlans || []).map(pl => { const o = own[pl.key] || {}, sell = Number(o.sell) || pl.price;
+    return `${esc(pl.name.replace('Claude ', ''))} ${money(sell)}${pl.perSeat ? '/seat' : ''}${Number(o.sell) ? '' : ' <span class="muted">(default)</span>'}`; }).join(' · '); };
   const reqContact = r => { const c = custOf(r.cid); return { name: c.name === '?' ? r.name : c.name, whatsapp: c.name === '?' ? r.whatsapp : c.whatsapp, messenger: c.messenger }; };
   /* Company / Vendor (wholesale) requests from the store sign-up page: tagged, never invoiced */
   const isVendor = r => r && (r.accountType === 'Vendor' || r.accountType === 'Company');   // never invoiced
@@ -2905,11 +2916,22 @@
     document.querySelector('.modal') && document.querySelector('.modal').remove();
     renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: r.method === 'MFS' ? 'bKash' : 'Bank',
       payStatus: r.paymentStatus === 'Paid' ? 'full' : 'due', notes: 'Company Claude account: ' + (r.accountEmail || ''),
-      items: [{ service: 'Claude', plan: 'Claude Account', dur: '1', months: 1, startDate: today(), expiryDate: addMonths(today(), 1),
-        price: Number(r.price) || '', cost: Number(r.cost) || '', details: '', accountEmail: r.accountEmail || '',
-        billStreet: r.billAddress || '', billCity: r.billCity || '', billPostal: r.billPostal || '' }] });
+      items: (() => {   // one line per account email (Team: per seat), the order's price split evenly
+        const ems = reqEmails(r), n = Math.max(ems.length, 1), base = String(r.plan || '').replace(/ · \d+ seats$| × \d+$/, ''), claude = /^claude/i.test(r.product || 'Claude');
+        const each = v => Number(v) ? Math.round(Number(v) / n * 100) / 100 : '';
+        const months = Number(r.months) || 1;
+        return (ems.length ? ems : ['']).map(e => ({ service: claude ? (/Team/.test(base) ? 'Claude Team' : 'Claude') : (r.product || ''),
+          plan: (base || (claude ? 'Claude Account' : '')) + (/ · \d+ seats$/.test(r.plan || '') ? ' (seat)' : ''),
+          dur: String(months), months: months, startDate: today(), expiryDate: addMonths(today(), months), price: each(r.price), cost: each(r.cost), details: '', accountEmail: e,
+          billStreet: r.billAddress || '', billCity: r.billCity || '', billPostal: r.billPostal || '' }));
+      })() });
     go('newinv');
   }
+  /** "Claude · Claude Pro × 2", "Netflix · Premium · 1 month"; 3.47 orders had no plan → "Claude Account" */
+  const coLabel = r => { const pr = r.product || 'Claude', pl = r.plan && !/^(account request|company account)$/i.test(r.plan) ? r.plan : '';
+    return pl ? (/^claude/i.test(pr) && /^Claude /.test(pl) ? pl : pr + ' · ' + pl) : pr + ' Account'; };
+  const reqEmails = r => String(r.accountEmail || '').split(/[\s,;]+/).filter(Boolean);
+  const emailsShort = r => { const e = reqEmails(r); return esc(e[0] || '') + (e.length > 1 ? ` <span class="em-more">+${e.length - 1} more</span>` : ''); };
   const vendorPay = r => `${r.method === 'Bank' ? methodBadge('Bank') : `<span class="tag-del tag-mfs">MFS</span>`} ${badge(r.paymentStatus || 'Unpaid')}`;
   const vendorAddr = r => [r.billAddress, r.billCity, r.billPostal].filter(Boolean).join(', ');
   const reqText = r => `Hi ${r.name}, thanks for requesting ${r.product} (${r.plan}) — ${money(Number(r.total) || r.price)}. `;
@@ -2950,8 +2972,8 @@
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
     $('#reqRows').innerHTML = list.map(r => isVendor(r) ? `<tr class="req-vendor">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
-          <td><div class="row" style="gap:6px;flex-wrap:nowrap">${vendorTag(r)}<b>${esc(isCompanyReq(r) ? r.name : r.accountEmail)}</b></div><div class="muted">${isCompanyReq(r) ? esc(r.accountEmail) + ' · <span class="mono">' + esc(r.cid) + '</span>' : 'Vendor request'}</div></td>
-          <td><b>Claude Account</b><div>${invTag(r)}</div></td>
+          <td><div class="row" style="gap:6px;flex-wrap:nowrap">${vendorTag(r)}<b>${esc(isCompanyReq(r) ? r.name : r.accountEmail)}</b></div><div class="muted">${isCompanyReq(r) ? emailsShort(r) + ' · <span class="mono">' + esc(r.cid) + '</span>' : 'Vendor request'}</div></td>
+          <td><b>${esc(coLabel(r))}</b><div>${invTag(r)}</div></td>
           <td class="right">${reqMoney(r)}</td>
           <td class="hide-sm">${vendorPay(r)}</td>
           <td>${badge(r.status)}</td>
@@ -2983,8 +3005,10 @@
         <button class="btn ghost sm" data-close>Close</button></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
-          ${isCompanyReq(r) ? row('Company', `${esc(r.name)} <span class="mono muted">${esc(r.cid)}</span>`) + row('Product', 'Claude Account') : ''}
-          ${row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)}
+          ${isCompanyReq(r) ? row('Company', `${esc(r.name)} <span class="mono muted">${esc(r.cid)}</span>`) + row('Product', esc(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
+          ${reqEmails(r).length > 1
+            ? row(`Account emails (${reqEmails(r).length})`, reqEmails(r).map(e => `<div style="word-break:break-all"><span class="cp">${esc(e)}${copyBtn(e, 'account email')}</span></div>`).join(''))
+            : row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)}
           ${row('Address', `<span class="cp" title="Click to copy the full address">${esc(r.billAddress)}${copyBtn(addr, 'address')}</span>`)}
           ${row('City', `<span class="cp">${esc(r.billCity)}${copyBtn(r.billCity, 'city')}</span>`)}
           ${row('Postal code', `<span class="cp mono">${esc(r.billPostal)}${copyBtn(r.billPostal, 'postal code')}</span>`)}</div>
