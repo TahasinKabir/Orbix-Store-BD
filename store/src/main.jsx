@@ -28,7 +28,14 @@ const wa = text => waUrl(CFG.whatsapp, text);
 const ASK_BRAND = 'Orbix Store';
 const askText = (about, cid) => `Hi ${ASK_BRAND}, I have a question about ${about || 'your plans'}.${cid ? ` (CID: ${cid})` : ''}`;
 const askHref = (about, cid) => wa(askText(about, cid));
-const customPriced = pl => !pl || !(Number(pl.price) > 0);   // a plan with no fixed price is ordered by asking
+const customPriced = pl => !pl || !!pl.isCustomPrice || !(Number(pl.price) > 0);   // a plan with no fixed price is ordered by asking
+/* Plan flags come from the server catalog (one price list for store, Products tab and New Order):
+   isCustomPrice = no fixed price, perSeat + minQuantity = price per seat (Claude Team, min 2). */
+const minSeats = pl => pl && pl.perSeat ? Math.max(1, Number(pl.minQuantity) || 1) : 1;
+const planPrice = pl => customPriced(pl) ? 'Ask' : money(pl.price) + (pl.perSeat ? '/seat' : '');
+/** "Netflix Full Account", "Claude Team Ultra" (a plan type that repeats the product's last word drops it) */
+const planAbout = (p, pl) => { if (!pl) return p.name; const n = String(p.name), t = planType(pl), last = n.split(' ').pop();
+  return n + ' ' + (t.toLowerCase().startsWith(last.toLowerCase() + ' ') ? t.slice(last.length + 1) : t); };
 const WaIcon = ({ size = 18 }) => <span className="wa-i" style={{ width: size, height: size }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: WA_SVG }} />;
 /** Opens WhatsApp in a new tab */
 const AskLink = ({ about, cid, className = 'btn line', children }) =>
@@ -207,7 +214,7 @@ function App() {
     </main>}
     {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')}
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
-      onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan) || p.plans[0]);
+      onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && acc && <Account acc={acc} onBack={navLink('')} onShop={navLink('#products')}
       onAvatar={a => { setAcc(x => x && { ...x, customer: { ...x.customer, avatar: a } }); setMe(m => m && saveSession({ ...m, avatar: a })); }}
@@ -405,11 +412,12 @@ const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail,
         {p.plans.map((x, i) => (
           <button key={i} type="button" className={'plan' + (i === k ? ' on' : '')} role="radio" aria-checked={i === k} onClick={() => onPick(p.productId, i)}>
             <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
-            <span className="pp">{money(x.price)}</span></button>))}
+            <span className={'pp' + (customPriced(x) ? ' ask-p' : '')}>{planPrice(x)}</span></button>))}
       </div>
-      <div className="pfoot"><div className="sum"><div className="k">{planType(pl)} · {durText(pl.months)}</div><div className="v">{customPriced(pl) ? 'Ask us' : money(pl.price)}</div></div>
+      <div className="pfoot"><div className="sum"><div className="k">{planType(pl)} · {durText(pl.months)}{pl.perSeat ? <span className="minseat">Min. {minSeats(pl)} seats</span> : null}</div>
+        <div className={'v' + (customPriced(pl) ? ' sm' : '')}>{customPriced(pl) ? 'Request price' : money(pl.price * minSeats(pl))}</div></div>
         <div className="pact">{customPriced(pl)
-          ? <AskLink about={p.name + (pl.name ? ' ' + pl.name : '')} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink>
+          ? <AskLink about={planAbout(p, pl)} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink>
           : <><Button variant="filled" size="lg" className="wide" onClick={() => onOrder(p, pl)}>Order</Button>
             <AskLink about={p.name} cid={cid} className="btn line ask-mini" /></>}</div></div>
     </article>);
@@ -425,17 +433,18 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
     <Sheet open={!!p} onOpenChange={o => { if (!o) onClose(); }} title={x.name} closeButton handle>
       <div className="dsheet">
         <div className="osum"><StoreIcon p={x} /><div><b>{x.name}</b><div className="muted small">{catKey(x.category) === 'AI' ? 'AI' : (x.category || 'OTT')}</div></div>
-          {pl && <div className="oprice">{money(pl.price)}</div>}</div>
+          {pl && <div className="oprice">{customPriced(pl) ? 'Ask' : money(pl.price * minSeats(pl))}</div>}</div>
         {x.description && <p className="dtext">{x.description}</p>}
         {x.plans.length ? <>
           <div className="flabel">Plans</div>
           <div className="plans" role="radiogroup" aria-label={'Plans for ' + x.name}>
             {x.plans.map((y, i) => (
               <button key={i} type="button" className={'plan' + (i === kk ? ' on' : '')} role="radio" aria-checked={i === kk} onClick={() => onPick(x.productId, i)}>
-                <span className="pl"><span className={'ptype ' + planType(y)}>{planType(y)}</span>{durText(y.months)}</span><span className="pp">{money(y.price)}</span></button>))}
+                <span className="pl"><span className={'ptype ' + planType(y)}>{planType(y)}</span>{durText(y.months)}</span><span className={'pp' + (customPriced(y) ? ' ask-p' : '')}>{planPrice(y)}</span></button>))}
           </div>
-          {customPriced(pl) ? <AskLink about={x.name + (pl.name ? ' ' + pl.name : '')} className="btn lg ask-primary">Ask on WhatsApp</AskLink>
-            : <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(x, pl)}>Order · {money(pl.price)}</Button>}
+          {pl.perSeat && <div className="muted small">{money(pl.price)} per seat · Min. {minSeats(pl)} seats</div>}
+          {customPriced(pl) ? <AskLink about={planAbout(x, pl)} className="btn lg ask-primary">Ask on WhatsApp</AskLink>
+            : <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(x, pl)}>Order · {money(pl.price * minSeats(pl))}</Button>}
         </> : <><div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
           <AskLink about={x.name} className="btn lg ask-primary">Ask on WhatsApp</AskLink></>}
         {x.url && <a className="small" href={x.url} target="_blank" rel="noopener">Official website ↗</a>}
@@ -613,7 +622,9 @@ function LoginModal({ open, onOpenChange, onLogin, onDone, onRegister }) {
 const ORDER_BY = { cid: LOOKUP_BY.cid, phone: LOOKUP_BY.phone };
 function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout }) {
   const { p, plan } = order;
-  const total = Number(plan.price) || 0;
+  const min = minSeats(plan);
+  const [seats, setSeats] = useState(min);
+  const total = (Number(plan.price) || 0) * (plan.perSeat ? seats : 1);
   const ref = useRef(null);
   const [by, setBy] = useState('cid');
   const who = ORDER_BY[by];
@@ -630,10 +641,11 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
     const byNow = me ? 'cid' : by;
     const c = me ? me.cid : by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
     if (!c) { setErr(who.empty); return; }
+    if (plan.perSeat && !(seats >= min)) { setErr(`Minimum ${min} seats for ${p.name}.`); return; }
     const f = Object.fromEntries(new FormData(e.target));
     setErr(''); setBusy(true);
     try {
-      const r = await run('requestProduct', { [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, method, note,
+      const r = await run('requestProduct', { [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, qty: plan.perSeat ? seats : undefined, method, note,
         address: f.address || '', city: f.city || '', postalCode: f.postalCode || '' });
       setDone({ ...r, cid: r.cid || c });
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
@@ -651,6 +663,15 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
         <div className="osum"><StoreIcon p={p} /><div><b>{p.name}</b>
           <div className="muted"><span className={'ptype ' + planType(plan)}>{planType(plan)}</span> {durText(plan.months)}</div></div>
           <div className="oprice">{money(total)}</div></div>
+        {plan.perSeat && <div className="seatrow">
+          <div><div className="flabel">Seats</div><div className="muted small">{money(plan.price)} per seat · Min. {min} seats</div></div>
+          <div className="stepper" role="group" aria-label="Seats">
+            <button type="button" aria-label="Fewer seats" disabled={seats <= min} onClick={() => setSeats(n => Math.max(min, n - 1))}>−</button>
+            <input className="tin" inputMode="numeric" aria-label="Seats" value={seats}
+              onChange={e => { const v = parseInt(e.target.value.replace(/\D/g, ''), 10); setSeats(Number.isFinite(v) ? Math.min(500, v) : min); }}
+              onBlur={() => setSeats(n => Math.max(min, n || min))} />
+            <button type="button" aria-label="More seats" disabled={seats >= 500} onClick={() => setSeats(n => Math.min(500, n + 1))}>+</button>
+          </div></div>}
         {me ? <div className="whobox">
           <div className="whobox-h"><span className="flabel">Ordering as</span>
             <a href="#" className="small" onClick={e => { e.preventDefault(); onLogout(); }}>Not you? Log out</a></div>

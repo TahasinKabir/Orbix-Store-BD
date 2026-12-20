@@ -115,6 +115,23 @@ const CONFIG = {
     ['Runway', 'AI', 'https://runwayml.com', ['Standard']],
     ['ElevenLabs', 'AI', 'https://elevenlabs.io', ['Starter', 'Creator']],
   ],
+  /* Price list (Dec 2026): the one place the store, order form, Products tab and New Order read their plans from.
+     Applied once to the Products table (CATALOG_REV); after that edit prices in Admin → Products.
+     Plan: [type, months, price ৳, flags]. flags: isCustomPrice (no fixed price: "Ask on WhatsApp" on the store,
+     price typed by hand in New Order), perSeat + minQuantity (price is per seat). */
+  CATALOG_REV: '2026-12-20',
+  PRODUCT_CATALOG: [
+    { match: /^netflix$/i, name: 'Netflix', category: 'OTT', url: 'https://www.netflix.com', plans: [
+      ['Single Screen', 1, 350], ['TV', 1, 450], ['Full Account', 1, 0, { isCustomPrice: true }]] },
+    { match: /^amazon prime/i, name: 'Amazon Prime Video', category: 'OTT', url: 'https://www.primevideo.com', plans: [
+      ['Prime Video', 1, 99], ['Prime Video', 3, 199], ['Prime Video', 6, 399]] },
+    { match: /^claude$/i, name: 'Claude', category: 'AI', url: 'https://claude.ai', plans: [
+      ['Max (5x)', 1, 16675], ['Ultra (20x)', 1, 31750]] },
+    { match: /^claude team$/i, name: 'Claude Team', category: 'AI', url: 'https://claude.ai', after: /^claude$/i, plans: [
+      ['Team (per seat)', 1, 3650, { perSeat: true, minQuantity: 2 }], ['Team Max (5x)', 1, 19955], ['Team Ultra', 1, 0, { isCustomPrice: true }]] },
+    { match: /^chatgpt$/i, name: 'ChatGPT', category: 'AI', url: 'https://chatgpt.com', plans: [
+      ['GPT Go', 1, 913], ['GPT Plus', 1, 3060]] },
+  ],
   DURATIONS: [1, 2, 3, 6, 12],          // months offered for every plan (custom days also allowed on invoices)
   SERVICES: [
     'Netflix', 'Amazon Prime Video', 'Disney+ Hotstar', 'YouTube Premium', 'Spotify',
@@ -124,7 +141,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.41';
+const SERVER_VERSION = '3.42';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -612,6 +629,7 @@ function adminDashboard(token) {
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
   try { assignMissingOrderIds_(); } catch (e) { log_('system', 'ORDER_ID_FAIL', e.message); }
+  try { applyProductCatalog_(); } catch (e) { log_('system', 'CATALOG_FAIL', e.message); }
   const today = todayStr_();
   const customers = readRows_(SHEETS.CUSTOMERS);
   const pendingDelete = unconvertedCustomers_(customers);
@@ -820,7 +838,16 @@ function adminCreateInvoice(token, b) {
       const ca = [customer.address, customer.city, customer.postalCode].map(clean_).filter(function (x) { return x && x !== cfg_().ADDRESS_NOT_NEEDED; }).join(', ');
       if (ca.length >= 5) billingAddress = ca;
     }
-    return { service: service, plan: clean_(it.plan), months: num_(it.months), days: days, details: clean_(it.details),
+    // Per-seat plans (Claude Team): at least the plan's minimum seats; the seats go on the invoice line.
+    let planName = clean_(it.plan), qty = 1;
+    const prodRow = findBy_(SHEETS.PRODUCTS, 'name', service);
+    const pv = prodRow && productView_(prodRow).plans.filter(function (x) { return x.name === planName; })[0];
+    if (pv && planPerSeat_(pv)) {
+      qty = Math.round(num_(it.qty)) || planMinQty_(pv);
+      if (qty < planMinQty_(pv)) throw new Error('Item ' + (i + 1) + ': ' + service + ' needs at least ' + planMinQty_(pv) + ' seats.');
+      if (!/ · \d+ seats?$/.test(planName)) planName += ' · ' + qty + ' seat' + (qty > 1 ? 's' : '');
+    }
+    return { service: service, plan: planName, qty: qty, months: num_(it.months), days: days, details: clean_(it.details),
              accountEmail: acct, billingAddress: billingAddress,
              billStreet: clean_(it.billStreet), billCity: clean_(it.billCity), billPostal: clean_(it.billPostal), price: price, cost: cost, costUsd: costUsd,
              startDate: fmt_(start), expiryDate: expiry ? fmt_(expiry) : '' };
@@ -1328,7 +1355,8 @@ function adminCreateRequest(token, r) {
     r.note = [r.note, url].filter(String).join(' · ');
   } else {
     p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Select a product.'));
-    plan = pickPlan_(p, r.plan, months);
+    plan = pickPlan_(p, r.plan, months, { qty: r.qty, allowCustom: true });
+    if (plan.price <= 0 && num_(r.price) <= 0) throw new Error('This plan has no fixed price. Enter the selling price.');
     if (num_(r.price) > 0) plan.price = round2_(num_(r.price));                // selling price, edited in the request box
     if (r.cost !== undefined && r.cost !== '') plan.cost = round2_(num_(r.cost)); // buying / costing price, edited in the request box
   }
@@ -1966,12 +1994,18 @@ function adminSavePolicy(token, text) {
  * Products with a priced plan can be ordered; the rest show "Price on request" (ask on WhatsApp).
  */
 function getCatalog() {
+  try { applyProductCatalog_(); } catch (e) { log_('system', 'CATALOG_FAIL', e.message); }
   return readRows_(SHEETS.PRODUCTS).map(productView_)
     .map(function (p) {
-      const plans = p.plans.filter(function (pl) { return num_(pl.price) > 0; })
-        .map(function (pl) { return { name: pl.name, type: pl.type || '', months: planMonths_(pl), price: num_(pl.price) }; });
+      const plans = p.plans.filter(function (pl) { return num_(pl.price) > 0 || planIsCustom_(pl); })
+        .map(function (pl) {
+          const o = { name: pl.name, type: pl.type || '', months: planMonths_(pl), price: planIsCustom_(pl) ? 0 : num_(pl.price) };
+          if (planIsCustom_(pl)) o.isCustomPrice = true;
+          if (planPerSeat_(pl)) { o.perSeat = true; o.minQuantity = planMinQty_(pl); }
+          return o;
+        });
       return { productId: p.productId, name: p.name, category: p.category, description: p.description, image: p.image,
-        url: p.url, plans: plans, orderable: plans.length > 0, sort: p.sort };
+        url: p.url, plans: plans, orderable: plans.some(function (pl) { return !pl.isCustomPrice; }), sort: p.sort };
     })
     .sort(function (a, b) { return (b.orderable - a.orderable) || (a.sort - b.sort) || String(a.productId).localeCompare(String(b.productId)); })
     .map(function (p) { delete p.sort; return p; });
@@ -1988,7 +2022,7 @@ function requestProduct(r) {
   catch (e) { throw new Error(String(e.message).replace(' Check it or message us on Messenger.', ' Check it, or create your account first.')); }
   const cid = c.cid;
   const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Product not found.'));
-  const plan = pickPlan_(p, r.plan, r.months);
+  const plan = pickPlan_(p, r.plan, r.months, { qty: r.qty });
   if (!plan) throw new Error('Select a plan.');
   // ChatGPT / Claude invoices need a billing address: ask for it with the first such order.
   if (needsAddress_(p.name) && (!c.address || c.address === cfg_().ADDRESS_NOT_NEEDED || String(c.address).length < 5)) {
@@ -2149,8 +2183,12 @@ function adminSaveProduct(token, p) {
     if (months <= 0 || months > 36 || Math.round(months) !== months) throw new Error('Plan ' + (i + 1) + ': duration must be 1 to 36 months.');
     const type = clean_(pl.type).slice(0, 40);
     const nm = type ? type + ' · ' + durationLabel_(months) : clean_(pl.name);
-    if (p.active && price <= 0) throw new Error('Plan "' + nm + '" needs a price before the product can be Live.');
-    return { name: nm, type: type, months: months, price: price, cost: cost, costUsd: costUsd };
+    const custom = planIsCustom_(pl), seat = planPerSeat_(pl);
+    if (p.active && price <= 0 && !custom) throw new Error('Plan "' + nm + '" needs a price (or "Ask for price") before the product can be Live.');
+    const out = { name: nm, type: type, months: months, price: custom ? 0 : price, cost: cost, costUsd: costUsd };
+    if (custom) out.isCustomPrice = true;
+    if (seat) { out.perSeat = true; out.minQuantity = Math.max(1, Math.min(100, Math.round(num_(pl.minQuantity)) || 1)); }
+    return out;
   });
   if (!plans.length) throw new Error('Add at least one plan.');
   plans.forEach(function (pl, i) {
@@ -2227,12 +2265,31 @@ function seedProducts_() {
  * Each plan is its own product entry: a type (Personal / Shared), a duration and an exact selling + costing price.
  * pickPlan_ returns that plan as requested / billed. The months argument is ignored (the plan fixes it).
  */
-function pickPlan_(p, variantName, months) {
+function pickPlan_(p, variantName, months, opts) {
+  opts = opts || {};
   const v = p.plans.filter(function (pl) { return pl.name === variantName; })[0] || fail_('Select a plan.');
   const m = planMonths_(v);
-  if (num_(v.price) <= 0) throw new Error('This plan has no price yet. Set it in Products.');
-  const name = /\b(month|year)s?\b/i.test(v.name) ? v.name : v.name + ' · ' + durationLabel_(m);
-  return { name: name, variant: v.name, months: m, price: round2_(num_(v.price)), cost: round2_(num_(v.cost)) };
+  if (planIsCustom_(v) && !opts.allowCustom) throw new Error(p.name + ' · ' + (v.type || v.name) + ' has no fixed price. Ask us on WhatsApp for a quote.');
+  if (num_(v.price) <= 0 && !planIsCustom_(v)) throw new Error('This plan has no price yet. Set it in Products.');
+  let name = /\b(month|year)s?\b/i.test(v.name) ? v.name : v.name + ' · ' + durationLabel_(m);
+  // Per-seat plans (Claude Team): price = seat price × seats, never fewer than the plan's minimum.
+  const qty = planQty_(v, opts.qty);
+  if (planPerSeat_(v)) name += ' · ' + qty + ' seat' + (qty > 1 ? 's' : '');
+  return { name: name, variant: v.name, months: m, qty: qty, price: round2_(num_(v.price) * qty), cost: round2_(num_(v.cost) * qty) };
+}
+/** Catalog flags on a plan (single source of truth: the product's plansJson) */
+function planIsCustom_(v) { return !!(v && (v.isCustomPrice === true || String(v.isCustomPrice) === 'true')); }
+function planPerSeat_(v) { return !!(v && (v.perSeat === true || String(v.perSeat) === 'true')); }
+function planMinQty_(v) { return planPerSeat_(v) ? Math.max(1, Math.round(num_(v.minQuantity)) || 1) : 1; }
+/** Seats asked for: blank = the minimum; fewer than the minimum is refused. */
+function planQty_(v, qty) {
+  if (!planPerSeat_(v)) return 1;
+  const min = planMinQty_(v);
+  if (qty === undefined || qty === null || qty === '') return min;
+  const q = Math.round(num_(qty));
+  if (!(q >= min)) throw new Error('Minimum ' + min + ' seats for this plan.');
+  if (q > 500) throw new Error('Too many seats.');
+  return q;
 }
 /** Months a plan covers: saved months, else read from its name ("· 3 months", "1 year"), else 1. */
 function planMonths_(v) {
@@ -2242,6 +2299,42 @@ function planMonths_(v) {
   const mm = s.match(/(\d+)\s*months?/i); return mm ? Number(mm[1]) : 1;
 }
 function durationLabel_(m) { return m === 12 ? '1 year' : m + ' month' + (m > 1 ? 's' : ''); }
+
+/**
+ * Writes CONFIG.PRODUCT_CATALOG into the Products table once per CATALOG_REV: replaces those products' plans
+ * (keeping a saved costing price when the plan name is the same), adds missing products, and makes them Live.
+ * Other products are left alone. Runs on admin load and on the store's catalog call.
+ */
+function applyProductCatalog_() {
+  const rev = CONFIG.CATALOG_REV;
+  if (!rev || getProp_('CATALOG_REV') === rev) return false;
+  withLock_(function () {
+    if (getProp_('CATALOG_REV') === rev) return;
+    const rows = readRows_(SHEETS.PRODUCTS).map(productView_);
+    let n = maxNum_(readRows_(SHEETS.PRODUCTS), 'productId');
+    CONFIG.PRODUCT_CATALOG.forEach(function (c) {
+      const have = rows.filter(function (r) { return c.match.test(String(r.name || '').trim()); })[0];
+      const old = have ? have.plans : [];
+      const plans = c.plans.map(function (x) {
+        const nm = x[0] + ' · ' + durationLabel_(x[1]);
+        const prev = old.filter(function (o) { return o.name === nm; })[0] || {};
+        const pl = { name: nm, type: x[0], months: x[1], price: x[2], cost: num_(prev.cost), costUsd: num_(prev.costUsd) };
+        return Object.assign(pl, x[3] || {});
+      });
+      if (have) {
+        updateRow_(SHEETS.PRODUCTS, have.productId, { plansJson: JSON.stringify(plans), active: 'Yes' });
+      } else {
+        const ref = c.after && rows.filter(function (r) { return c.after.test(String(r.name || '').trim()); })[0];
+        n++;
+        appendRow_(SHEETS.PRODUCTS, { productId: 'PRD-' + String(n).padStart(4, '0'), name: c.name, category: c.category, description: '',
+          image: '', url: c.url, plansJson: JSON.stringify(plans), active: 'Yes', sort: ref ? num_(ref.sort) + 0.5 : 99 });
+      }
+    });
+    PropertiesService.getScriptProperties().setProperty('CATALOG_REV', rev);
+    log_('system', 'CATALOG_UPDATE', 'Price list ' + rev + ' applied');
+  });
+  return true;
+}
 
 /** Adds missing catalog products once (hidden, no price) so you can price them and switch them on. */
 function seedCatalog_() {

@@ -1108,7 +1108,8 @@
   const DUR_OPTS = () => (CFG.durations || [1, 2, 3, 6, 12]);
   const durLabel = m => Number(m) === 12 ? '1 year' : m + ' month' + (Number(m) > 1 ? 's' : '');
   function requestModal(cid){
-    const prods = D.products.filter(p => p.plans.some(pl => Number(pl.price) > 0));
+    const priced = pl => Number(pl.price) > 0 || pl.isCustomPrice;
+    const prods = D.products.filter(p => p.plans.some(priced));
     const methods = CFG.methods || [];
     const m = modal(`<h3>New product request</h3>
       <div class="muted" style="margin:-8px 0 12px">Make a ticket for a customer (phone call, WhatsApp, walk-in).</div>
@@ -1120,6 +1121,7 @@
             <option value="__other">Others (custom)…</option></select></div>
           <div class="field" id="rqPlanWrap"><label>Plan *</label><select name="plan" id="rqPlan"></select></div>
         </div>
+        <div class="field hidden" id="rqSeatWrap"><label>Seats</label><div class="ol-seat"><input name="qty" id="rqSeats" type="number" min="1" max="500" step="1"><span class="muted" id="rqSeatHint"></span></div></div>
         <div class="item hidden" id="rqOther">
           <div class="grid g2">
             <div class="field"><label>Product / website name *</label><input name="customName" placeholder="Canva Pro"></div>
@@ -1151,10 +1153,17 @@
     const autoFill = () => {
       const v = plan();
       $('#rqDurWrap', m).classList.toggle('hidden', !isOther());
+      const seatPl = !isOther() && v && v.perSeat, mn = seatPl ? planMin(v) : 1;
+      $('#rqSeatWrap', m).classList.toggle('hidden', !seatPl);
+      if (seatPl) { const si = $('#rqSeats', m); si.min = mn; if (!(Number(si.value) >= mn)) si.value = mn;
+        $('#rqSeatHint', m).textContent = `Min. ${mn} seats · ${money(v.price)} per seat`; }
+      const qn = seatPl ? Math.max(mn, Number($('#rqSeats', m).value) || mn) : 1;
+      if (!isOther() && v && v.isCustomPrice) { setDur(planMonths(v)); $('#rqSell', m).value = ''; $('#rqCost', m).value = r2(Number(v.cost) || 0);
+        $('#rqAuto', m).innerHTML = `${esc(v.name)} has no fixed price (Ask for price). Type the agreed selling price.`; sum(); return; }
       if (isOther() || !v) { $('#rqAuto', m).textContent = isOther() ? 'Type the selling price and your costing price for this custom product.' : ''; sum(); return; }
       setDur(planMonths(v));
-      $('#rqSell', m).value = r2(v.price);
-      $('#rqCost', m).value = r2(Number(v.cost) || 0);
+      $('#rqSell', m).value = r2(v.price * qn);
+      $('#rqCost', m).value = r2((Number(v.cost) || 0) * qn);
       $('#rqAuto', m).innerHTML = `From Products: ${esc(v.name)} · ${money(v.price)} selling · ${money(v.cost || 0)} cost. You can change both.`
         + (Number(v.cost) ? '' : ' <b style="color:var(--amber)">No buying price saved for this plan yet. Add it in Products.</b>');
       sum();
@@ -1163,7 +1172,7 @@
       const p = prod(), other = isOther();
       $('#rqOther', m).classList.toggle('hidden', !other);
       $('#rqPlanWrap', m).classList.toggle('hidden', other);
-      $('#rqPlan', m).innerHTML = p ? p.plans.filter(pl => Number(pl.price) > 0).map(pl => `<option value="${esc(pl.name)}">${esc(pl.name)} — ${money(pl.price)}</option>`).join('') : '';
+      $('#rqPlan', m).innerHTML = p ? p.plans.filter(priced).map(pl => `<option value="${esc(pl.name)}">${esc(pl.name)} — ${pl.isCustomPrice ? 'Ask for price' : money(pl.price) + (pl.perSeat ? '/seat' : '')}</option>`).join('') : '';
       if (other) { $('#rqSell', m).value = ''; $('#rqCost', m).value = ''; }
       autoFill();
     };
@@ -1189,6 +1198,7 @@
     const rqPick = custPicker($('#rqCust', m), { name: 'cid', cid: cid || '' });
     $('#rqProd', m).onchange = fillPlans; $('#rqPlan', m).onchange = autoFill;
     $('#rqSell', m).oninput = sum; $('#rqCost', m).oninput = sum;
+    $('#rqSeats', m).onchange = () => { const v = plan(), mn = planMin(v); const si = $('#rqSeats', m); si.value = Math.max(mn, parseInt(si.value, 10) || mn); autoFill(); };
     $$('#rqDur [data-d]', m).forEach(b => b.onclick = () => { months = +b.dataset.d; $$('#rqDur [data-d]', m).forEach(x => x.classList.toggle('on', x === b)); autoFill(); });
     $$('#rqPay [data-pm]', m).forEach(b => b.onclick = () => { method = b.dataset.pm; $$('#rqPay [data-pm]', m).forEach(x => x.classList.toggle('on', x === b)); sum(); });
     fillPlans();
@@ -1199,6 +1209,8 @@
       if (q.sell <= 0) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter a selling price.</div>';
       f.months = months; f.method = method; f.price = q.sell; f.cost = $('#rqCost', m).value === '' ? '' : q.cost;
       if (f.productId === '__other') f.plan = f.customPlan;
+      if (!(plan() && plan().perSeat) || f.productId === '__other') delete f.qty;
+      else if (Number(f.qty) < planMin(plan())) return $('#rqMsg', m).innerHTML = `<div class="msg err">Minimum ${planMin(plan())} seats for this plan.</div>`;
       try { const r = await busy(e.submitter, () => api('adminCreateRequest', f)); m.remove(); toast(r.requestId + ' created'); await load(); go('requests'); }
       catch (err) { $('#rqMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
     };
@@ -1733,14 +1745,19 @@
     if (it.dur === 'custom') { it.months = 0; it.expiryDate = addDays(it.startDate, it.days); }
     else { it.months = Number(it.dur) || 1; it.days = ''; it.expiryDate = addMonths(it.startDate, it.months); }
   }
+  /* Plan flags from the product's price list: isCustomPrice (no fixed price, type it), perSeat + minQuantity (Claude Team) */
+  const linePlan = it => { const p = productByName(it.service); return p && p.plans.find(x => x.name === it.plan); };
+  const planMin = v => v && v.perSeat ? Math.max(1, Number(v.minQuantity) || 1) : 1;
   function autoPrice(it){
-    const p = productByName(it.service), v = p && p.plans.find(x => x.name === it.plan);
+    const v = linePlan(it);
     if (!v) return;
-    // Each plan is priced for its own duration — no per-month multiplying.
-    if (Number(v.price)) it.price = Number(v.price);
+    const q = v.perSeat ? Math.max(planMin(v), Number(it.qty) || planMin(v)) : 1;
+    if (v.perSeat) it.qty = q; else delete it.qty;
+    // Each plan is priced for its own duration — no per-month multiplying. Per-seat plans: seat price × seats.
+    if (Number(v.price) && !v.isCustomPrice) it.price = r2c(Number(v.price) * q);
     // Costing price (৳) straight from the product; older plans saved only in $ are converted once with the USD rate
-    if (Number(v.cost)) it.cost = Number(v.cost);
-    else if (Number(v.costUsd)) it.cost = r2c(Number(v.costUsd) * defRate());
+    if (Number(v.cost)) it.cost = r2c(Number(v.cost) * q);
+    else if (Number(v.costUsd)) it.cost = r2c(Number(v.costUsd) * defRate() * q);
   }
 
   /** The next Order ID (shown on a new order before it is saved; the server gives the real one) */
@@ -2162,7 +2179,7 @@
       `<option value="__other" ${it.other ? 'selected' : ''}>Others…</option>`;
     const cur = esc(CFG.currency);
     $('#items').innerHTML = INV.items.map((it, i) => {
-      const p = productByName(it.service), chosen = itemChosen(it), f = fieldsFor(it);
+      const p = productByName(it.service), chosen = itemChosen(it), f = fieldsFor(it), lp = linePlan(it);
       const durs = f.durations.slice();
       if (it.dur !== 'custom' && Number(it.dur) && !durs.includes(Number(it.dur))) durs.push(Number(it.dur)), durs.sort((a, b) => a - b);
       const showCustom = f.customDays || it.dur === 'custom';
@@ -2192,8 +2209,11 @@
             ${it.renewFrom ? `<a href="#" class="muted" data-renfrom="${i}" style="display:inline-block;margin-top:6px;font-size:12px">${it.startDate === it.renewFrom ? 'Start today instead' : 'Continue from current expiry (' + esc(fmtDate(it.renewFrom)) + ')'}</a>` : ''}</div>
           <div class="field"><label>Expiry <span class="muted">· auto</span></label><button type="button" class="dp-input" data-dp="expiryDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.expiryDate) || 'Pick a date')}</span></button></div>
           <div class="field"><label>Costing Price (${cur}) <span class="ol-priv" title="Admin only · never shown to the customer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/></svg></span></label><input type="number" min="0" step="0.01" data-k="cost" value="${esc(it.cost)}" placeholder="0"></div>
-          <div class="field"><label>Selling Price (${cur})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}" placeholder="0"></div>
+          <div class="field"><label>Selling Price (${cur})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}" placeholder="${lp && lp.isCustomPrice ? 'Enter price' : '0'}">
+            ${lp && lp.isCustomPrice ? '<div class="muted ol-hint-sm">Ask-for-price plan: type the agreed price.</div>' : ''}</div>
         </div>
+        ${lp && lp.perSeat ? `<div class="field"><label>Seats</label><div class="ol-seat"><input data-k="qty" type="number" min="${planMin(lp)}" max="500" step="1" value="${esc(it.qty || planMin(lp))}">
+          <span class="muted">Min. ${planMin(lp)} seats · ${money(lp.price)} per seat</span></div></div>` : ''}
         ${f.requiresBillingAddress ? `<div class="ol-bill">
           <div class="field"><label>Billing address *</label><input data-k="billStreet" value="${esc(it.billStreet)}" placeholder="House, road, area" autocomplete="off"></div>
           <div class="field"><label>City *</label><input data-k="billCity" value="${esc(it.billCity)}" placeholder="Dhaka" autocomplete="off"></div>
@@ -2227,10 +2247,14 @@
     $$('#items [data-k]').forEach(inp => inp.oninput = inp.onchange = e => {
       const i = +e.target.closest('[data-i]').dataset.i, k = e.target.dataset.k, it = INV.items[i], v = e.target.value;
       const live = e.type === 'input' && e.target.tagName !== 'SELECT';
-      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.cost = '';
+      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.cost = ''; it.price = ''; delete it.qty;
         const p = productByName(it.service), pl = p && p.plans.find(x => x.name === v);
         if (pl) { it.dur = String(planMonths(pl)); setExpiry(it); }
         autoPrice(it); return renderItems(), recalc(); }
+      if (k === 'qty') { const lv = linePlan(it), mn = planMin(lv); it.qty = parseInt(v, 10) || '';
+        if (e.type === 'change') { it.qty = Math.max(mn, Number(it.qty) || mn); e.target.value = it.qty; }
+        if (Number(it.qty) >= mn) { autoPrice(it); const rw = e.target.closest('[data-i]'); $('[data-k="price"]', rw).value = it.price; $('[data-k="cost"]', rw).value = it.cost; }
+        recalc(); lineProfits(); return; }
       if (k === 'billPostal') { const d = v.replace(/\D/g, '').slice(0, 4); if (d !== v) e.target.value = d; it[k] = d; } else it[k] = v;
       if (k === 'billStreet' || k === 'billCity' || k === 'billPostal') { it.billingAddress = joinBill(it); return; }
       const row = $(`[data-i="${i}"]`);
@@ -2261,7 +2285,7 @@
   function chooseProduct(i, v){
     const it = INV.items[i]; if (!it) return;
     if (v === '__other') { it.other = true; it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; }
-    else { it.other = false; it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = ''; it.price = '';
+    else { it.other = false; it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = ''; it.price = ''; delete it.qty;
       if (p && p.plans[0]) { it.dur = String(planMonths(p.plans[0])); setExpiry(it); } autoPrice(it); }
     applyProduct(it);
     renderItems(); recalc();
@@ -2963,7 +2987,7 @@
       const months = Number(r.months) || 1, dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
       renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
         notes: r.note ? 'Request note: ' + r.note : '',
-        items: [{ service: r.product, plan: String(r.plan || ''), dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
+        items: [{ service: r.product, plan: String(r.plan || '').replace(/ · \d+ seats?$/, ''), qty: (String(r.plan || '').match(/ · (\d+) seats?$/) || [])[1] ? +String(r.plan).match(/ · (\d+) seats?$/)[1] : undefined, dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
                   price: r.price, cost: r.cost || '', details: r.note || '', accountEmail: '' }] });
       go('newinv');
     };
@@ -3003,7 +3027,7 @@
           ${p.description ? `<div class="muted" style="font-size:12px;margin-top:-4px">${esc(p.description)}</div>` : ''}
           <div><div class="pstat-h">This month <span>${esc(monthName(p.cur?.month || ref.cur?.month))}</span></div>${statBox(p.cur)}
             <div class="pstat-prev"><span>Last month${p.prev?.month ? ' · ' + esc(monthName(p.prev.month)) : ''}</span><span>Sold <b>${p.prev?.sold || 0}</b></span><span>Sales <b>${money(p.prev?.sales || 0)}</b></span><span>Profit <b style="color:${(p.prev?.profit || 0) >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(p.prev?.profit || 0)}</b></span></div></div>
-          <table class="tbl"><tbody>${p.plans.map(pl => `<tr><td>${esc(/\b(month|year)s?\b/i.test(pl.name) ? pl.name : pl.name + ' · ' + durLabel(planMonths(pl)))}</td><td class="right">${Number(pl.price) ? money(pl.price) : '<span class="muted">no price</span>'}
+          <table class="tbl"><tbody>${p.plans.map(pl => `<tr><td>${esc(/\b(month|year)s?\b/i.test(pl.name) ? pl.name : pl.name + ' · ' + durLabel(planMonths(pl)))}</td><td class="right">${pl.isCustomPrice ? '<span class="chip">Ask for price</span>' : Number(pl.price) ? money(pl.price) + (pl.perSeat ? '<span class="muted">/seat</span>' : '') : '<span class="muted">no price</span>'}${pl.perSeat ? `<div class="muted" style="font-size:11px">Min. ${Math.max(1, Number(pl.minQuantity) || 1)} seats</div>` : ''}
             <div class="muted" style="font-size:11px">cost ${pl.costUsd ? '$' + pl.costUsd + ' · ' : ''}${money(pl.cost || 0)} · profit ${money((pl.price || 0) - (pl.cost || 0))}</div></td></tr>`).join('')}</tbody></table>
           <div class="row" style="margin-top:auto"><button class="btn ghost sm" data-pe="${i}">Edit</button><button class="btn bad sm" data-pd="${esc(p.productId)}">Delete</button></div>
         </div>`; }).join('') || '<div class="muted">No products here yet.</div>'}</div>`;
@@ -3042,16 +3066,26 @@
       $('#plans', m).innerHTML = plans.map((pl, i) => { const types = PLAN_TYPES.includes(pl.type) ? PLAN_TYPES : PLAN_TYPES.concat(pl.type);
         const durs = DUR_OPTS().includes(pl.months) ? DUR_OPTS() : DUR_OPTS().concat(pl.months);
         return `<div class="plan-row plan-grid" data-pi="${i}">
-        <select data-pk="type" aria-label="Plan type">${types.map(t => `<option ${pl.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <input data-pk="type" aria-label="Plan type" list="planTypes" value="${esc(pl.type)}" placeholder="Personal">
         <select data-pk="months" aria-label="Duration">${durs.map(d => `<option value="${d}" ${pl.months === d ? 'selected' : ''}>${durLabel(d)}</option>`).join('')}</select>
-        <input data-pk="price" type="number" min="0" step="0.01" placeholder="Selling" title="Selling price for this plan (৳)" value="${esc(pl.price)}">
+        <input data-pk="price" type="number" min="0" step="0.01" placeholder="${pl.isCustomPrice ? 'Ask' : 'Selling'}" title="${pl.perSeat ? 'Price per seat (৳)' : 'Selling price for this plan (৳)'}" value="${pl.isCustomPrice ? '' : esc(pl.price)}" ${pl.isCustomPrice ? 'disabled' : ''}>
         <input data-pk="costUsd" type="number" min="0" step="0.01" placeholder="$" title="Cost in US$ (fills ৳ using the USD rate)" value="${esc(pl.costUsd || '')}">
         <input data-pk="cost" type="number" min="0" step="0.01" placeholder="Cost ৳" title="Costing price for this plan (৳)" value="${esc(pl.cost || '')}">
         <span class="pp" data-pp>${money(profitOf(pl))}</span>
-        <button type="button" class="btn ghost sm" data-prm="${i}" title="Remove plan">✕</button></div>`; }).join('');
+        <button type="button" class="btn ghost sm" data-prm="${i}" title="Remove plan">✕</button>
+        <div class="plan-opts">
+          <label><input type="checkbox" data-po="isCustomPrice" ${pl.isCustomPrice ? 'checked' : ''}> Ask for price <span class="muted">(store shows "Ask on WhatsApp")</span></label>
+          <label><input type="checkbox" data-po="perSeat" ${pl.perSeat ? 'checked' : ''}> Price per seat</label>
+          ${pl.perSeat ? `<label>Min. seats <input data-pk="minQuantity" type="number" min="1" max="100" step="1" value="${esc(pl.minQuantity || 2)}"></label>` : ''}
+        </div></div>`; }).join('') + `<datalist id="planTypes">${[...new Set(PLAN_TYPES.concat(...D.products.map(x => x.plans.map(planType))))].map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
+      $$('[data-po]', m).forEach(cb => cb.onchange = () => { const pl = plans[+cb.closest('[data-pi]').dataset.pi];
+        pl[cb.dataset.po] = cb.checked;
+        if (cb.dataset.po === 'isCustomPrice' && cb.checked) pl.price = '';
+        if (cb.dataset.po === 'perSeat' && cb.checked && !pl.minQuantity) pl.minQuantity = 2;
+        drawPlans(); });
       $$('[data-pk]', m).forEach(inp => inp.oninput = inp.onchange = e => {
         const row = e.target.closest('[data-pi]'), pl = plans[+row.dataset.pi], k = e.target.dataset.pk;
-        pl[k] = k === 'months' ? Number(e.target.value) : e.target.value;
+        pl[k] = k === 'months' || k === 'minQuantity' ? Number(e.target.value) : k === 'type' ? e.target.value.trim() : e.target.value;
         if (k === 'costUsd') { pl.cost = e.target.value ? Math.round(Number(e.target.value) * rate * 100) / 100 : ''; $('[data-pk="cost"]', row).value = pl.cost; }
         $('[data-pp]', row).textContent = money(profitOf(pl));
       });
