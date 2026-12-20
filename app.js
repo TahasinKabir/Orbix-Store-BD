@@ -70,6 +70,9 @@ const toAdminHost = (req, res, next) => {
   next();
 };
 app.get('/admin', toAdminHost, (req, res) => page(req, res, 'Admin'));
+/* Store direct links (shareable): /signup (also /new-user, /register) opens New User sign-up, /login the Log in window,
+   /my-orders the customer's orders. Same page as /; the store reads the path. */
+app.get(['/signup', '/new-user', '/register', '/login', '/my-orders'], (req, res) => page(req, res, 'Index'));
 
 /* ------------------------------- API -------------------------------
  * Same format as the Apps Script doPost, so the desktop app works too:

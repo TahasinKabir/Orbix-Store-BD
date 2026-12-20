@@ -109,6 +109,11 @@ const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
 const NOT_FOUND = /^No customer found/i;
 const localPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; };
 
+/* Direct links: /signup (or /new-user, /register), /login, /my-orders. The address follows the view so links can be shared. */
+const SIGNUP_PATH = /^\/(signup|new-user|register)\/?$/i;
+const pathView = () => SIGNUP_PATH.test(location.pathname) ? 'new' : 'home';
+const VIEW_PATH = { new: '/signup', account: '/my-orders', home: '/' };
+
 /* ------------------------------ app ------------------------------ */
 function App() {
   const [catalog, setCatalog] = useState(null);
@@ -116,7 +121,7 @@ function App() {
   const [cat, setCat] = useState('all');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState({});                 // productId → chosen plan index
-  const [view, setView] = useState('home');
+  const [view, setView] = useState(pathView);
   const [acc, setAcc] = useState(null);
   const [me, setMe] = useState(readSession);          // signed-in customer { cid, name, avatar } (persists in localStorage)
   const [myCid, setMyCid] = useState(() => (readSession() || {}).cid || '');
@@ -172,6 +177,24 @@ function App() {
     if (!meRef.current) return openLogin('orders');
     try { await signIn(meRef.current.cid, 'cid'); showView('account'); } catch (x) { openLogin('orders'); }
   }, [showView, openLogin, signIn]);
+
+  /* Keep the address in step with the view (back / forward work), and open /login and /my-orders links. */
+  const firstNav = useRef(true);
+  useEffect(() => {
+    const want = VIEW_PATH[view] || '/';
+    if (location.pathname !== want) {
+      const first = firstNav.current && /^\/(login|my-orders)\/?$/i.test(location.pathname);
+      if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + location.search);
+    }
+    firstNav.current = false;
+  }, [view]);
+  useEffect(() => {
+    const onPop = () => setView(v => { const w = pathView(); return w === 'home' && /^\/my-orders\/?$/i.test(location.pathname) && accOpen.current ? 'account' : w; });
+    window.addEventListener('popstate', onPop);
+    if (/^\/login\/?$/i.test(location.pathname)) { history.replaceState(null, '', '/' + location.search); openLogin(); }
+    else if (/^\/my-orders\/?$/i.test(location.pathname)) { history.replaceState(null, '', '/' + location.search); openMyOrders(); }
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Stay signed in across reloads: re-fetch the account by its CID. A customer that no longer exists is signed out. */
   useEffect(() => {
@@ -340,8 +363,8 @@ const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, on
   }, [catalog]);
   return (
     <section className="hero shell" id="top">
-      <span className="badge-line fade d1"><Ico d={I.shield} size={15} />100% Official AI &amp; OTT Subscriptions</span>
-      <h1 className="fade d2">Official AI &amp; OTT subscriptions, delivered in minutes.</h1>
+      <span className="badge-line fade d1"><Ico d={I.shield} size={15} />Your digital subscription marketplace</span>
+      <h1 className="fade d2 hero-h"><span className="h-a">Enter the premium</span><span className="h-b">universe.</span></h1>
       <p className="sub fade d3">ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more, in Taka, with bank transfer or bKash.</p>
       <div className="actions fade d4">
         <Button variant="filled" size="lg" onClick={onBrowse}>Browse Plans</Button>
