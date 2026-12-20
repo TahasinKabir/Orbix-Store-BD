@@ -31,6 +31,20 @@ const askHref = (about, cid) => wa(askText(about, cid));
 const customPriced = pl => !pl || !!pl.isCustomPrice || !(Number(pl.price) > 0);   // a plan with no fixed price is ordered by asking
 /* Plan flags come from the server catalog (one price list for store, Products tab and New Order):
    isCustomPrice = no fixed price, perSeat + minQuantity = price per seat (Claude Team, min 2). */
+/* "Official website" goes to the brand's own plans / pricing page (checked Dec 2026), else the product's saved URL */
+const OFFICIAL_PLANS = [
+  [/claude/i, 'https://claude.com/pricing'],
+  [/chatgpt|\bgpt\b/i, 'https://chatgpt.com/pricing'],
+  [/gemini|google ai/i, 'https://one.google.com/about/google-ai-plans/'],
+  [/elevenlabs/i, 'https://elevenlabs.io/pricing'],
+  [/heygen/i, 'https://www.heygen.com/pricing'],
+  [/runway/i, 'https://runwayml.com/pricing'],
+  [/netflix/i, 'https://help.netflix.com/en/node/24926'],
+  [/youtube/i, 'https://www.youtube.com/premium'],
+  [/spotify/i, 'https://www.spotify.com/premium/'],
+  [/prime video|amazon prime/i, 'https://www.primevideo.com/'],
+];
+const plansUrl = p => { const m = OFFICIAL_PLANS.find(([re]) => re.test(p.name || '')); return m ? m[1] : p.url || ''; };
 const minSeats = pl => pl && pl.perSeat ? Math.max(1, Number(pl.minQuantity) || 1) : 1;
 /** Plan badge ("Popular") and the selected plan's feature list with ticks */
 const PlanBadge = ({ pl }) => pl && pl.badge ? <span className="pbadge">{pl.badge}</span> : null;
@@ -529,7 +543,7 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
             : <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(x, pl)}>Order · {money(pl.price * minSeats(pl))}</Button>}
         </> : <><div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
           <AskLink about={x.name} className="btn lg ask-primary">Ask on WhatsApp</AskLink></>}
-        {x.url && <a className="small" href={x.url} target="_blank" rel="noopener">Official website ↗</a>}
+        {plansUrl(x) && <a className="small" href={plansUrl(x)} target="_blank" rel="noopener noreferrer">Official website ↗</a>}
       </div>
     </Sheet>);
 }
