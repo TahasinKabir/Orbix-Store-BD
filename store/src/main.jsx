@@ -244,7 +244,7 @@ function App() {
   return (<>
     <Nav onLink={navLink} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
     {view === 'home' && <main key="home" className="viewfade">
-      <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} />
+      <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={setDetail} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
         onOrder={onOrder} onDetail={setDetail} cid={me ? me.cid : ''} />
       <Reviews data={reviews} onWrite={onWrite} />
@@ -360,10 +360,57 @@ function ProfileMenu({ me, onMyOrders, onLogout }) {
 }
 
 /* ------------------------------ hero ------------------------------ */
-const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, onRegister }) {
+/* Hero product carousel: the middle card is big and in focus, side cards smaller and dimmed; auto-swipes in a loop.
+ * Pauses on hover / focus / hidden tab; swipe or drag on touch; tap a side card to bring it to the middle.
+ * prefers-reduced-motion: no auto-swipe and no sliding (cards still change on tap / arrows). */
+const CAR_MS = 3200;
+const carFrom = p => { const pl = (p.plans || []).filter(x => !customPriced(x) && Number(x.price) > 0).sort((a, b) => a.price * minSeats(a) - b.price * minSeats(b))[0];
+  return pl ? { price: pl.price, perSeat: pl.perSeat, monthly: (Number(pl.months) || 1) === 1 } : null; };
+const carTag = p => { const b = (p.plans || []).map(x => x.badge).find(Boolean); return b || (catKey(p.category) === 'AI' ? 'AI' : catKey(p.category) === 'OTT' ? 'Streaming' : p.category || ''); };
+const carSub = p => { const t = [...new Set((p.plans || []).map(x => String(x.type || x.name || '').replace(/\s*·.*$/, '').trim()).filter(Boolean))].slice(0, 2);
+  return t.join(' & ') || p.category || ''; };
+function HeroCarousel({ items, onOpen }) {
+  const n = items.length;
+  const [cur, setCur] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const reduce = useMemo(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, []);
+  const drag = useRef(null), dragged = useRef(0);
+  const go = d => setCur(c => (c + d + n) % n);
+  useEffect(() => {
+    if (reduce || paused || n < 2) return;
+    const t = setInterval(() => { if (!document.hidden) go(1); }, CAR_MS);
+    return () => clearInterval(t);
+  }, [reduce, paused, n]);
+  if (!n) return null;
+  const off = i => { let d = i - cur; if (d > n / 2) d -= n; if (d < -n / 2) d += n; return d; };
+  const down = e => { drag.current = { x: e.clientX, moved: false }; };
+  const up = e => { const g = drag.current; drag.current = null; if (!g) return; const dx = e.clientX - g.x; if (Math.abs(dx) > 40) { g.moved = true; dragged.current = Date.now(); go(dx < 0 ? 1 : -1); } return g.moved; };
+  return (
+    <div className={'hcar fade d4' + (reduce ? ' still' : '')} role="region" aria-roledescription="carousel" aria-label="Popular products"
+      onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}
+      onKeyDown={e => { if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } }}
+      onPointerDown={down} onPointerUp={e => { if (up(e)) e.preventDefault(); }} onPointerCancel={() => { drag.current = null; }}>
+      <div className="hcar-track">
+        {items.map((p, i) => { const d = off(i), a = Math.abs(d), f = carFrom(p);
+          return (<button type="button" key={p.productId} className={'hcar-card' + (d === 0 ? ' on' : '')} data-off={a > 2 ? 'x' : a}
+            style={{ '--d': d }} tabIndex={d === 0 ? 0 : -1} aria-hidden={a > 2} aria-label={d === 0 ? `${p.name}: view plans` : `Show ${p.name}`}
+            onClick={() => { if (Date.now() - dragged.current < 350) return; d === 0 ? onOpen(p) : setCur(i); }}>
+            <span className="hc-top"><StoreIcon p={p} />{carTag(p) && <span className="hc-tag">{carTag(p)}</span>}</span>
+            <span className="hc-name">{p.name}</span>
+            <span className="hc-sub">{carSub(p)}</span>
+            <span className="hc-price">{f ? <>From <b>{money(f.price)}</b>{f.perSeat ? ' /seat' : f.monthly ? ' /mo' : ''}</> : <span className="hc-ask">Ask for price</span>}</span>
+          </button>); })}
+      </div>
+      <div className="hcar-dots" role="tablist" aria-label="Choose product">
+        {items.map((p, i) => <button type="button" key={p.productId} role="tab" aria-selected={i === cur} aria-label={p.name} className={i === cur ? 'on' : ''} onClick={() => setCur(i)} />)}
+      </div>
+    </div>);
+}
+
+const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, onRegister, onOpen }) {
   const icons = useMemo(() => {
     const seen = new Set();
-    return (catalog || []).filter(p => { const k = brandKey(p); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
+    return (catalog || []).filter(p => { const k = brandKey(p); if (seen.has(k)) return false; seen.add(k); return p.orderable !== false || (p.plans || []).length; }).slice(0, 12);
   }, [catalog]);
   return (
     <section className="hero shell" id="top">
@@ -377,9 +424,7 @@ const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, on
       </div>
       {me ? <div className="newline fade d4">Signed in as <b>{me.name || me.cid}</b> · <span className="mono">{me.cid}</span></div>
         : <div className="newline fade d4">New here? <a href="/signup" onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); onRegister(); }}>Create your account</a></div>}
-      {icons.length > 0 && <div className="logos" aria-hidden="true">
-        {icons.map((p, i) => <span key={p.productId} className="logo-in" style={{ animationDelay: 0.35 + i * 0.05 + 's' }}><StoreIcon p={p} /></span>)}
-      </div>}
+      {icons.length > 0 && <HeroCarousel items={icons} onOpen={onOpen || onBrowse} />}
       <div className="portals" data-reveal="">
         <button className="portal" type="button" onClick={onRegister}>
           <span className="pi"><Ico d={I.userPlus} size={28} /></span><span className="pt">New User</span>
