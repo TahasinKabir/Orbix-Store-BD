@@ -18,7 +18,6 @@ const BRAND = 'Orbix';
 const BUILD = (() => { try { const s = document.querySelector('script[src*="/assets/store.js"]'); return s ? new URL(s.src).searchParams.get('v') || '' : ''; } catch (e) { return ''; } })();
 const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
 const CONTACTS = Object.assign({}, INV_CONTACTS_DEFAULT, CFG.contacts || {});
-const FOUNDER = Object.assign({ title: 'Founder, Orbix', photo: '', bio: '', location: '' }, CFG.founder || {});
 const OWNER = CFG.owner || 'Tahasin Kabir';
 const catKey = c => String(c || '').toUpperCase() === 'AI' ? 'AI' : 'OTT';   // Music, Video etc. count as OTT
 const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
@@ -196,7 +195,6 @@ function App() {
         onOrder={onOrder} onDetail={setDetail} />
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
-      <About />
     </main>}
     {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')}
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
@@ -252,7 +250,6 @@ const Nav = memo(function Nav({ onLink, me, onMyOrders, onLogin, onLogout, onReg
           <a href="#products" onClick={onLink('#products')}>Products</a>
           <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
           <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
-          <a href="#about" onClick={onLink('#about')}>About</a>
         </nav>
         <div className="nav-cta">
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -462,7 +459,7 @@ const Why = memo(function Why() {
     [I.shield, 'Genuine accounts', '100% official subscriptions for the AI tools and streaming services you rely on. No cracked or shared-risk logins.'],
     [I.invoice, 'Instant bank & bKash invoicing', 'Pay by bank transfer with no extra charge, or bKash. Every order gets an automated invoice.'],
     [I.tag, 'Transparent pricing', 'The price you see in BDT is the price you pay. Any bKash charge is shown before you order.'],
-    [I.chat, 'Direct human support', 'Talk to the founder on WhatsApp or Messenger, before you buy and at every renewal.'],
+    [I.chat, 'Direct human support', 'Talk to us directly on WhatsApp or Messenger, before you buy and at every renewal.'],
   ];
   return (
     <section className="sec gray" id="why">
@@ -473,33 +470,6 @@ const Why = memo(function Why() {
       </div>
     </section>);
 });
-const About = memo(function About() {
-  const photo = /^(https:\/\/|\/assets\/)/i.test(FOUNDER.photo || '');
-  const links = [
-    ['WhatsApp', wa(`Hi ${BRAND}, I have a question.`), INV_ICONS.wa],
-    ['LinkedIn', CONTACTS.linkedin, INV_ICONS.in],
-    ['Facebook', CONTACTS.facebook, INV_ICONS.fb],
-    ['Messenger', CONTACTS.messenger, INV_ICONS.ms],
-  ].filter(x => x[1]);
-  return (
-    <section className="sec" id="about">
-      <div className="shell">
-        <div data-reveal=""><p className="kicker">About</p>
-        <h2 className="h">A real person behind every order.</h2></div>
-        <div className="about" data-reveal="">
-          <div className="avatar-slot">{photo ? <img src={FOUNDER.photo} alt={OWNER} referrerPolicy="no-referrer" /> : <span className="ini">{initials(OWNER)}</span>}</div>
-          <div>
-            <h3>{OWNER}</h3>
-            <div className="role">{FOUNDER.title}</div>
-            {FOUNDER.location && <div className="loc"><Ico d={I.pin} size={14} />{FOUNDER.location}</div>}
-            <p className="bio">{FOUNDER.bio}</p>
-            <div className="social">{links.map(([l, h, svg]) => <a key={l} className="soc" href={h} target="_blank" rel="noopener"><Html html={svg} className="si" />{l}</a>)}</div>
-          </div>
-        </div>
-      </div>
-    </section>);
-});
-
 /* Payment methods: the same logo tiles and names as the admin and invoices (Shared.html PM_LOGOS / normalizePaymentMethod).
  * Bank: Heroicons building-library (MIT). bKash: bird from Arcticons by Donnnno (CC BY-SA 4.0) on bKash pink. */
 function PayLogo({ method, size = 18 }) {
@@ -549,8 +519,7 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
             <a href="#products" onClick={onLink('#products')}>Products</a>
             <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a></div>
           <div className="fcol"><h4>Orbix</h4>
-            <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
-            <a href="#about" onClick={onLink('#about')}>About</a></div>
+            <a href="#why" onClick={onLink('#why')}>Why Orbix</a></div>
           <div className="fcol"><h4>Account</h4>
             <a href="#" onClick={pd(onMyOrders)}>My Orders</a>
             <a href="#" onClick={pd(onRegister)}>Create account</a></div>
