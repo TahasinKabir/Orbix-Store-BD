@@ -363,7 +363,7 @@ function ProfileMenu({ me, onMyOrders, onLogout }) {
 /* Hero product carousel: the middle card is big and in focus, side cards smaller and dimmed; auto-swipes in a loop.
  * Pauses on hover / focus / hidden tab; swipe or drag on touch; tap a side card to bring it to the middle.
  * prefers-reduced-motion: no auto-swipe and no sliding (cards still change on tap / arrows). */
-const CAR_MS = 1000;
+const CAR_MS = 2450;   // each card holds still for 2s in the middle, plus the 0.45s slide
 const carFrom = p => { const pl = (p.plans || []).filter(x => !customPriced(x) && Number(x.price) > 0).sort((a, b) => a.price * minSeats(a) - b.price * minSeats(b))[0];
   return pl ? { price: pl.price * minSeats(pl), perSeat: pl.perSeat, months: Number(pl.months) || 1 } : null; };
 const carTag = p => { const b = (p.plans || []).map(x => x.badge).find(Boolean); return b || (catKey(p.category) === 'AI' ? 'AI' : catKey(p.category) === 'OTT' ? 'Streaming' : p.category || ''); };
