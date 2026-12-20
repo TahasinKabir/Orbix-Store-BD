@@ -132,6 +132,11 @@ const CONFIG = {
       ['Single Screen', 1, 350], ['TV', 1, 450], ['Full Account', 1, 0, { isCustomPrice: true }]] },
     { match: /^youtube premium$/i, name: 'YouTube Premium', category: 'OTT', url: 'https://www.youtube.com/premium', plans: [
       ['Student', 1, 295, { cost: 194.35 }], ['Individual', 1, 571, { cost: 320.85 }], ['Two-person', 1, 732, { cost: 481.85 }], ['Family', 1, 985, { cost: 734.85 }]] },
+    { match: /^spotify/i, name: 'Spotify', rename: true, category: 'OTT', url: 'https://www.spotify.com/premium', plans: [
+      ['Student', 1, 226, { badge: 'Popular', features: ['1 verified Premium account', 'Discount for eligible students', 'Cancel anytime'] }],
+      ['Individual', 1, 352, { features: ['1 Premium account', 'Cancel anytime'] }],
+      ['Duo', 1, 594, { features: ['2 Premium accounts', 'For couples at the same address', 'Cancel anytime'] }],
+      ['Family', 1, 686, { features: ['Up to 6 Premium accounts', 'Parental controls for the plan manager', 'Cancel anytime'] }]] },
     { match: /^amazon prime/i, name: 'Amazon Prime Video', category: 'OTT', url: 'https://www.primevideo.com', plans: [
       ['Prime Video', 1, 99], ['Prime Video', 3, 199], ['Prime Video', 6, 399]] },
     { match: /^claude$/i, name: 'Claude', category: 'AI', url: 'https://claude.ai', plans: [
