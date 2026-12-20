@@ -124,7 +124,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.40';
+const SERVER_VERSION = '3.41';
 
 const SHEETS = {
   CUSTOMERS: {

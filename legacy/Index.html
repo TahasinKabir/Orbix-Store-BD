@@ -393,6 +393,23 @@
       .navwrap .nav-cta .lg-button{padding-left:14px;padding-right:14px}}
     @media(max-width:380px){.ppill-t{display:none}.ppill{padding-right:8px}}
     @media(prefers-reduced-motion:reduce){.pmenu-card{animation:none}.ppill-chev{transition:none}}
+
+    /* ===== Ask on WhatsApp: floating pill + product card buttons (flat, 1px border, WhatsApp green icon only) ===== */
+    .wa-i{display:inline-flex;flex:none;color:#25D366} .wa-i svg{width:100%;height:100%;fill:currentColor}
+    .askfab{position:fixed;right:20px;bottom:20px;z-index:50;display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 18px 0 14px;border-radius:999px;
+      background:#fff;color:var(--text);border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.12);font-size:15px;font-weight:600;
+      text-decoration:none!important;transition:transform .15s,border-color .15s;animation:askIn .35s .6s both ease-out}
+    html[data-theme="dark"] .askfab{background:#141418;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+    .askfab:hover{border-color:var(--line3)} .askfab:active{transform:scale(.96)} .askfab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    @keyframes askIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+    body:has([role=dialog]) .askfab{opacity:0;pointer-events:none}
+    .pact{display:flex;gap:8px;align-items:stretch} .pact .wide{flex:1 1 auto;width:auto}
+    .pfoot .pact .ask-mini{flex:none;width:auto;gap:6px;padding:0 18px;font-size:15px;color:var(--text)!important}
+    .ask-primary{width:100%;gap:8px;background:var(--card)!important;color:var(--text)!important;border-color:var(--line2)!important}
+    .ask-primary:hover{border-color:var(--line3)!important;opacity:1}
+    .updbar{bottom:80px}
+    @media(max-width:560px){.askfab{right:16px;bottom:16px;height:46px;padding:0 16px 0 13px}.askfab-x{display:none}}
+    @media(prefers-reduced-motion:reduce){.askfab{animation:none;transition:none}}
   </style>
 </head>
 <body class="store">

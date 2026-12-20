@@ -24,6 +24,15 @@ const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl
 const durText = m => { m = Number(m) || 1; return m % 12 === 0 ? (m / 12 === 1 ? '1 year' : m / 12 + ' years') : m + (m === 1 ? ' month' : ' months'); };
 const initials = n => String(n || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const wa = text => waUrl(CFG.whatsapp, text);
+/* "Ask" on WhatsApp: one helper for the floating button, product cards and custom-priced plans. */
+const ASK_BRAND = 'Orbix Store';
+const askText = (about, cid) => `Hi ${ASK_BRAND}, I have a question about ${about || 'your plans'}.${cid ? ` (CID: ${cid})` : ''}`;
+const askHref = (about, cid) => wa(askText(about, cid));
+const customPriced = pl => !pl || !(Number(pl.price) > 0);   // a plan with no fixed price is ordered by asking
+const WaIcon = ({ size = 18 }) => <span className="wa-i" style={{ width: size, height: size }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: WA_SVG }} />;
+/** Opens WhatsApp in a new tab */
+const AskLink = ({ about, cid, className = 'btn line', children }) =>
+  <a className={className} target="_blank" rel="noopener noreferrer" href={askHref(about, cid)}><WaIcon />{children || 'Ask'}</a>;
 const hasBrand = p => p.image || BRAND_ICONS.some(x => new RegExp(x[0], 'i').test(p.name || ''));
 const brandKey = p => { const i = BRAND_ICONS.findIndex(x => new RegExp(x[0], 'i').test(p.name || '')); return i >= 0 ? 'b' + i : p.image || String(p.name).toLowerCase(); };
 
@@ -192,7 +201,7 @@ function App() {
     {view === 'home' && <main key="home" className="viewfade">
       <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
-        onOrder={onOrder} onDetail={setDetail} />
+        onOrder={onOrder} onDetail={setDetail} cid={me ? me.cid : ''} />
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
     </main>}
@@ -205,6 +214,7 @@ function App() {
       onReview={() => setReviewOpen(true)}
       onLogout={signOut} />}
     <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
+    <AskFab cid={me ? me.cid : ''} />
     {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
@@ -262,6 +272,12 @@ const Nav = memo(function Nav({ onLink, me, onMyOrders, onLogin, onLogout, onReg
       </Glass>
     </header>);
 });
+
+/* Floating "Ask on WhatsApp" pill, bottom-right on every view. Adds the CID when signed in. */
+function AskFab({ cid }) {
+  return <a className="askfab" target="_blank" rel="noopener noreferrer" href={askHref('your plans', cid)}
+    aria-label="Ask on WhatsApp" title="Ask us anything on WhatsApp"><WaIcon size={20} /><span>Ask<span className="askfab-x"> on WhatsApp</span></span></a>;
+}
 
 /* Signed-in pill: avatar + first name, a small flat menu with My Orders and Log out. Esc / outside click closes it. */
 function ProfileMenu({ me, onMyOrders, onLogout }) {
@@ -344,7 +360,7 @@ function Chev() {
 }
 
 /* ------------------------------ products ------------------------------ */
-const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, sel, onPick, onOrder, onDetail }) {
+const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, sel, onPick, onOrder, onDetail, cid }) {
   const all = catalog || [];
   const n = k => all.filter(p => k === 'all' || catKey(p.category) === k).length;
   const ql = q.trim().toLowerCase();
@@ -365,13 +381,13 @@ const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, se
           {err ? <div className="empty">{err}</div>
             : !catalog ? [0, 1, 2].map(i => <div key={i} className="ph-card" />)
             : list.length ? list.map(p => <ProductCard key={p.productId} p={p} k={Math.min(sel[p.productId] || 0, Math.max(0, p.plans.length - 1))}
-                onPick={onPick} onOrder={onOrder} onDetail={onDetail} />)
+                onPick={onPick} onOrder={onOrder} onDetail={onDetail} cid={cid} />)
             : <div className="empty">No products match. <a href="#" onClick={e => { e.preventDefault(); setQ(''); setCat('all'); }}>Show all products</a> or message us on WhatsApp.</div>}
         </div>
       </div>
     </section>);
 });
-const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail }) {
+const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail, cid }) {
   const head = (<>
     <button type="button" className="ph" onClick={() => onDetail(p)} aria-label={'Details of ' + p.name}><StoreIcon p={p} /><span><span className="pname">{p.name}</span>
       <span className="catx">{catKey(p.category) === 'AI' ? 'AI' : (p.category || 'OTT')} · Details</span></span></button>
@@ -380,7 +396,7 @@ const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail 
     <article className="pcard" data-reveal="" data-stagger="">{head}
       <div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
       <div className="pfoot"><div className="sum"><div className="k">Plans</div><div className="v sm">Ask us</div></div>
-        <a className="btn line" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, what is the price of ${p.name}?`)}>Ask for price</a></div>
+        <AskLink about={p.name} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink></div>
     </article>);
   const pl = p.plans[k];
   return (
@@ -391,8 +407,11 @@ const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail 
             <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
             <span className="pp">{money(x.price)}</span></button>))}
       </div>
-      <div className="pfoot"><div className="sum"><div className="k">{planType(pl)} · {durText(pl.months)}</div><div className="v">{money(pl.price)}</div></div>
-        <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(p, pl)}>Order</Button></div>
+      <div className="pfoot"><div className="sum"><div className="k">{planType(pl)} · {durText(pl.months)}</div><div className="v">{customPriced(pl) ? 'Ask us' : money(pl.price)}</div></div>
+        <div className="pact">{customPriced(pl)
+          ? <AskLink about={p.name + (pl.name ? ' ' + pl.name : '')} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink>
+          : <><Button variant="filled" size="lg" className="wide" onClick={() => onOrder(p, pl)}>Order</Button>
+            <AskLink about={p.name} cid={cid} className="btn line ask-mini" /></>}</div></div>
     </article>);
 });
 
@@ -415,9 +434,10 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
               <button key={i} type="button" className={'plan' + (i === kk ? ' on' : '')} role="radio" aria-checked={i === kk} onClick={() => onPick(x.productId, i)}>
                 <span className="pl"><span className={'ptype ' + planType(y)}>{planType(y)}</span>{durText(y.months)}</span><span className="pp">{money(y.price)}</span></button>))}
           </div>
-          <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(x, pl)}>Order · {money(pl.price)}</Button>
+          {customPriced(pl) ? <AskLink about={x.name + (pl.name ? ' ' + pl.name : '')} className="btn lg ask-primary">Ask on WhatsApp</AskLink>
+            : <Button variant="filled" size="lg" className="wide" onClick={() => onOrder(x, pl)}>Order · {money(pl.price)}</Button>}
         </> : <><div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
-          <a className="btn lg" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, what is the price of ${x.name}?`)}>Ask for price on WhatsApp</a></>}
+          <AskLink about={x.name} className="btn lg ask-primary">Ask on WhatsApp</AskLink></>}
         {x.url && <a className="small" href={x.url} target="_blank" rel="noopener">Official website ↗</a>}
       </div>
     </Sheet>);
