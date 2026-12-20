@@ -411,7 +411,7 @@
     html[data-theme="dark"] .askfab{background:#141418;box-shadow:0 6px 20px rgba(0,0,0,.5)}
     .askfab:hover{border-color:var(--line3)} .askfab:active{transform:scale(.96)} .askfab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     @keyframes askIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-    body:has([role=dialog]) .askfab{opacity:0;pointer-events:none}
+    body:has([role=dialog]) .askfab,body:has(.lg-sheet-panel) .askfab,body:has(.lg-modal-card) .askfab{opacity:0;pointer-events:none}
     .pact{display:flex;gap:8px;align-items:stretch} .pact .wide{flex:1 1 auto;width:auto}
     .pfoot .pact .ask-mini{flex:none;width:auto;gap:6px;padding:0 18px;font-size:15px;color:var(--text)!important}
     .ask-primary{width:100%;gap:8px;background:var(--card)!important;color:var(--text)!important;border-color:var(--line2)!important}
@@ -419,6 +419,14 @@
     .updbar{bottom:80px}
     @media(max-width:560px){.askfab{right:16px;bottom:16px;height:46px;padding:0 16px 0 13px}.askfab-x{display:none}}
     @media(prefers-reduced-motion:reduce){.askfab{animation:none;transition:none}}
+
+    /* Ask chips: WhatsApp icon + "Ask", always a link to WhatsApp (no-price plan rows, price spots) */
+    .ask-chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px 0 10px;border-radius:999px;border:1px solid var(--line2);
+      background:var(--card);color:var(--text)!important;font-size:14px;font-weight:600;letter-spacing:0;text-decoration:none!important;white-space:nowrap;transition:border-color .15s}
+    a.ask-chip:hover,.plan-ask:hover .ask-chip{border-color:var(--line3)}
+    .plan.plan-ask{text-decoration:none!important;color:var(--text)}
+    .plan.plan-ask:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .oprice .ask-chip,.pfoot .v .ask-chip{font-size:14px;vertical-align:middle}
   </style>
 </head>
 <body class="store">

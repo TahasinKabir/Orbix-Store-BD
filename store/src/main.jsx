@@ -40,6 +40,17 @@ const WaIcon = ({ size = 18 }) => <span className="wa-i" style={{ width: size, h
 /** Opens WhatsApp in a new tab */
 const AskLink = ({ about, cid, className = 'btn line', children }) =>
   <a className={className} target="_blank" rel="noopener noreferrer" href={askHref(about, cid)}><WaIcon />{children || 'Ask'}</a>;
+/** Small "WhatsApp icon + Ask" chip that opens WhatsApp (used wherever a price would be) */
+const AskChip = ({ about, cid }) => <a className="ask-chip" target="_blank" rel="noopener noreferrer" href={askHref(about, cid)}
+  aria-label={'Ask about ' + about + ' on WhatsApp'}><WaIcon size={16} />Ask</a>;
+/** One plan row. A fixed-price plan selects itself; a no-price plan is a link straight to WhatsApp with that plan filled in. */
+const PlanRow = ({ p, x, on, onPick, cid }) => customPriced(x)
+  ? <a className="plan plan-ask" target="_blank" rel="noopener noreferrer" href={askHref(planAbout(p, x), cid)} aria-label={'Ask about ' + planAbout(p, x) + ' on WhatsApp'}>
+      <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
+      <span className="ask-chip"><WaIcon size={16} />Ask</span></a>
+  : <button type="button" className={'plan' + (on ? ' on' : '')} role="radio" aria-checked={on} onClick={onPick}>
+      <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
+      <span className="pp">{planPrice(x)}</span></button>;
 const hasBrand = p => p.image || BRAND_ICONS.some(x => new RegExp(x[0], 'i').test(p.name || ''));
 const brandKey = p => { const i = BRAND_ICONS.findIndex(x => new RegExp(x[0], 'i').test(p.name || '')); return i >= 0 ? 'b' + i : p.image || String(p.name).toLowerCase(); };
 
@@ -402,17 +413,14 @@ const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail,
   if (!p.plans.length) return (
     <article className="pcard" data-reveal="" data-stagger="">{head}
       <div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
-      <div className="pfoot"><div className="sum"><div className="k">Plans</div><div className="v sm">Ask us</div></div>
+      <div className="pfoot"><div className="sum"><div className="k">Plans</div><div className="v sm"><AskChip about={p.name} cid={cid} /></div></div>
         <AskLink about={p.name} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink></div>
     </article>);
   const pl = p.plans[k];
   return (
     <article className="pcard" data-reveal="" data-stagger="">{head}
       <div className="plans" role="radiogroup" aria-label={'Plans for ' + p.name}>
-        {p.plans.map((x, i) => (
-          <button key={i} type="button" className={'plan' + (i === k ? ' on' : '')} role="radio" aria-checked={i === k} onClick={() => onPick(p.productId, i)}>
-            <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
-            <span className={'pp' + (customPriced(x) ? ' ask-p' : '')}>{planPrice(x)}</span></button>))}
+        {p.plans.map((x, i) => <PlanRow key={i} p={p} x={x} on={i === k} cid={cid} onPick={() => onPick(p.productId, i)} />)}
       </div>
       <div className="pfoot"><div className="sum"><div className="k">{planType(pl)} · {durText(pl.months)}{pl.perSeat ? <span className="minseat">Min. {minSeats(pl)} seats</span> : null}</div>
         <div className={'v' + (customPriced(pl) ? ' sm' : '')}>{customPriced(pl) ? 'Request price' : money(pl.price * minSeats(pl))}</div></div>
@@ -433,14 +441,12 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
     <Sheet open={!!p} onOpenChange={o => { if (!o) onClose(); }} title={x.name} closeButton handle>
       <div className="dsheet">
         <div className="osum"><StoreIcon p={x} /><div><b>{x.name}</b><div className="muted small">{catKey(x.category) === 'AI' ? 'AI' : (x.category || 'OTT')}</div></div>
-          {pl && <div className="oprice">{customPriced(pl) ? 'Ask' : money(pl.price * minSeats(pl))}</div>}</div>
+          {pl && <div className="oprice">{customPriced(pl) ? <AskChip about={planAbout(x, pl)} /> : money(pl.price * minSeats(pl))}</div>}</div>
         {x.description && <p className="dtext">{x.description}</p>}
         {x.plans.length ? <>
           <div className="flabel">Plans</div>
           <div className="plans" role="radiogroup" aria-label={'Plans for ' + x.name}>
-            {x.plans.map((y, i) => (
-              <button key={i} type="button" className={'plan' + (i === kk ? ' on' : '')} role="radio" aria-checked={i === kk} onClick={() => onPick(x.productId, i)}>
-                <span className="pl"><span className={'ptype ' + planType(y)}>{planType(y)}</span>{durText(y.months)}</span><span className={'pp' + (customPriced(y) ? ' ask-p' : '')}>{planPrice(y)}</span></button>))}
+            {x.plans.map((y, i) => <PlanRow key={i} p={x} x={y} on={i === kk} onPick={() => onPick(x.productId, i)} />)}
           </div>
           {pl.perSeat && <div className="muted small">{money(pl.price)} per seat · Min. {minSeats(pl)} seats</div>}
           {customPriced(pl) ? <AskLink about={planAbout(x, pl)} className="btn lg ask-primary">Ask on WhatsApp</AskLink>
