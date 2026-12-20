@@ -365,7 +365,7 @@ function ProfileMenu({ me, onMyOrders, onLogout }) {
  * prefers-reduced-motion: no auto-swipe and no sliding (cards still change on tap / arrows). */
 const CAR_MS = 1000;
 const carFrom = p => { const pl = (p.plans || []).filter(x => !customPriced(x) && Number(x.price) > 0).sort((a, b) => a.price * minSeats(a) - b.price * minSeats(b))[0];
-  return pl ? { price: pl.price, perSeat: pl.perSeat, monthly: (Number(pl.months) || 1) === 1 } : null; };
+  return pl ? { price: pl.price * minSeats(pl), perSeat: pl.perSeat, months: Number(pl.months) || 1 } : null; };
 const carTag = p => { const b = (p.plans || []).map(x => x.badge).find(Boolean); return b || (catKey(p.category) === 'AI' ? 'AI' : catKey(p.category) === 'OTT' ? 'Streaming' : p.category || ''); };
 const carSub = p => { const t = [...new Set((p.plans || []).map(x => String(x.type || x.name || '').replace(/\s*·.*$/, '').trim()).filter(Boolean))].slice(0, 2);
   return t.join(' & ') || p.category || ''; };
@@ -393,12 +393,12 @@ function HeroCarousel({ items, onOpen }) {
       <div className="hcar-track">
         {items.map((p, i) => { const d = off(i), a = Math.abs(d), f = carFrom(p);
           return (<button type="button" key={p.productId} className={'hcar-card' + (d === 0 ? ' on' : '')} data-off={a > 2 ? 'x' : a}
-            style={{ '--d': d }} tabIndex={d === 0 ? 0 : -1} aria-hidden={a > 2} aria-label={d === 0 ? `${p.name}: view plans` : `Show ${p.name}`}
-            onClick={() => { if (Date.now() - dragged.current < 350) return; d === 0 ? onOpen(p) : setCur(i); }}>
+            style={{ '--d': d }} tabIndex={d === 0 ? 0 : -1} aria-hidden={a > 2} aria-label={`${p.name}: view plans`}
+            onClick={() => { if (Date.now() - dragged.current < 350) return; setCur(i); onOpen(p); }}>
             <span className="hc-top"><StoreIcon p={p} />{carTag(p) && <span className="hc-tag">{carTag(p)}</span>}</span>
             <span className="hc-name">{p.name}</span>
             <span className="hc-sub">{carSub(p)}</span>
-            <span className="hc-price">{f ? <>From <b>{money(f.price)}</b>{f.perSeat ? ' /seat' : f.monthly ? ' /mo' : ''}</> : <span className="hc-ask">Ask for price</span>}</span>
+            <span className="hc-price">{f ? <>Starting from <b>{money(f.price)}</b>{f.months === 1 ? ' /mo' : f.months % 12 === 0 ? ` / ${f.months / 12} year${f.months > 12 ? 's' : ''}` : ` / ${f.months} months`}</> : <span className="hc-ask">Ask for price</span>}</span>
           </button>); })}
       </div>
       <div className="hcar-dots" role="tablist" aria-label="Choose product">
