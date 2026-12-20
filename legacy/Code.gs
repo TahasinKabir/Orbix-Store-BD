@@ -149,7 +149,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.47';
+const SERVER_VERSION = '3.48';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -157,10 +157,12 @@ const SHEETS = {
     newestFirst: true,
     headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
               'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
-              'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar'],
+              'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar',
+              'Company Selling Price', 'Company Costing Price'],
     keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
               'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
-              'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar'],
+              'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar',
+              'coSellPrice', 'coCostPrice'],
     textCols: [1, 3, 8],
   },
   BILLS: {
@@ -761,7 +763,8 @@ function companyOrder_(form, productName) {
     const x = num_(v); if (x < 0) throw new Error(label + ' cannot be negative.'); return round2_(x);
   };
   const cost = money(form.costBill, 'Costing bill'), sell = money(form.sellBill, 'Selling bill');
-  return { accounts: accounts, withAddress: withAddress, customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
+  return { coSellPrice: money(form.coSellPrice, 'Company selling price'), coCostPrice: money(form.coCostPrice, 'Company costing price'),
+           accounts: accounts, withAddress: withAddress, customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
            costBill: cost, sellBill: sell, billProfit: cost === '' && sell === '' ? '' : round2_(num_(sell) - num_(cost)) };
 }
 
@@ -785,7 +788,8 @@ function adminSaveCustomer(token, form) {
   if (co) {
     const first = co.accounts[0];
     if (co.withAddress) { data.address = first.address; data.city = first.city; data.postalCode = first.postalCode; }
-    Object.assign(data, { customUrl: co.customUrl, customPrice: co.customPrice, costBill: co.costBill, sellBill: co.sellBill, billProfit: co.billProfit });
+    Object.assign(data, { customUrl: co.customUrl, customPrice: co.customPrice, costBill: co.costBill, sellBill: co.sellBill, billProfit: co.billProfit,
+      coSellPrice: co.coSellPrice, coCostPrice: co.coCostPrice });
   }
   data.product = productName;
   delete data.paymentMethod;                       // payment method is chosen only on the final bill (invoice)
@@ -820,8 +824,8 @@ function adminSaveCustomer(token, form) {
 function adminCreateInvoice(token, b) {
   const admin = requireAdmin_(token);
   b = b || {};
-  if (b.requestId && isVendorRequest_(findBy_(SHEETS.REQUESTS, 'requestId', String(b.requestId))))
-    throw new Error('Vendor / wholesale requests never get an invoice.');
+  const vreq = b.requestId ? findBy_(SHEETS.REQUESTS, 'requestId', String(b.requestId)) : null;
+  if (vreq && String(vreq.accountType) === 'Vendor') throw new Error('Vendor / wholesale requests never get an invoice.');
   const cid = normCid_(b.cid);
   const customer = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
   if (!customer) throw new Error('Customer ' + (cid || '') + ' not found.');
@@ -2165,14 +2169,16 @@ function submitCompanyRequest(f) {
   if (n >= 10) throw new Error('Too many requests. Please wait a few minutes or ask us on WhatsApp.');
   cache.put(rl, String(n + 1), 600);
   const claude = readRows_(SHEETS.PRODUCTS).filter(function (p) { return /claude/i.test(p.name) && !/team/i.test(p.name); })[0];
+  // The company's own Claude rates (set on its admin profile). MFS counts as bKash for the processing fee and +1% margin.
+  const q = requestQuote_(num_(c0.coSellPrice), num_(c0.coCostPrice), method === 'MFS' ? 'bKash' : 'Bank');
   const res = withLock_(function () {
     ensureHeaders_(SHEETS.REQUESTS); ensureHeaders_(SHEETS.CUSTOMERS);
     const c = findBy_(SHEETS.CUSTOMERS, 'cid', c0.cid);
     const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
     const orderId = nextOrderId_();
     appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
-      productId: claude ? claude.productId : '', product: 'Claude', plan: 'Company account', months: '', price: 0, cost: 0,
-      method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: 0, feeCost: 0, total: 0, profit: 0,
+      productId: claude ? claude.productId : '', product: 'Claude', plan: 'Claude Account', months: 1, price: q.price, cost: q.cost,
+      method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false' });
     // The new email joins the company's account cards with the next Sub-CID, and its email list
     const acc = companyAccounts_(c).map(function (a) { return { email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; });
@@ -2186,6 +2192,18 @@ function submitCompanyRequest(f) {
   vendorEmail_(res, { email: email + ' · ' + res.name + ' (' + res.cid + ')', address: address, city: city, postalCode: pc, method: method, paymentStatus: pay });
   return { requestId: res.requestId, orderId: res.orderId, invoiceRequired: false,
     entry: { email: email, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId } };
+}
+
+/** Admin: change the selling / costing price on a request (company orders start at the company's rates). Fee and profit follow. */
+function adminUpdateRequestPrice(token, id, price, cost) {
+  const admin = requireAdmin_(token);
+  const r = findBy_(SHEETS.REQUESTS, 'requestId', String(id)) || fail_('Request not found.');
+  if (r.invoiceId) throw new Error('This order already has invoice ' + r.invoiceId + '. Change the price on the invoice.');
+  if (num_(price) < 0 || num_(cost) < 0) throw new Error('Prices cannot be negative.');
+  const q = requestQuote_(price, cost, String(r.method) === 'MFS' ? 'bKash' : r.method);
+  updateRow_(SHEETS.REQUESTS, r.requestId, { price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit, handledBy: admin });
+  log_(admin, 'UPDATE_REQUEST', (r.orderId || r.requestId) + ' price ' + money_(q.price) + ' / cost ' + money_(q.cost));
+  return { price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit };
 }
 
 /* ============================== REVIEWS ==============================

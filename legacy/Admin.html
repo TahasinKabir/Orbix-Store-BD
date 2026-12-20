@@ -314,7 +314,7 @@
   };
   const NF_KIND = {
     NEW_ORDER:  { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: () => 'New customer order' },
-    COMPANY_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Company Claude request' },
+    COMPANY_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Company Claude request' }, UPDATE_REQUEST: { tab: 'requests' },
     VENDOR_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Vendor / wholesale request' },
     REQUEST:    { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
     EMAIL_FAIL: { ico: NF_ICO.warn, cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
@@ -1403,6 +1403,7 @@
           ${f('Last order', esc(dLong(c.lastPurchase) || c.lastPurchase))}
           ${c.notes ? f('Notes', esc(c.notes)) : ''}
           ${isCo && c.customUrl ? f('Custom plan URL', `<a href="${esc(c.customUrl)}" target="_blank" rel="noopener">${esc(c.customUrl)}</a>`) : ''}
+          ${isCo && (Number(c.coSellPrice) || Number(c.coCostPrice)) ? f('Claude price / account', money(c.coSellPrice)) + f('Claude cost / account', money(c.coCostPrice)) : ''}
           ${isCo && (Number(c.sellBill) || Number(c.costBill)) ? f('Selling bill', money(c.sellBill)) + f('Costing bill', money(c.costBill)) + f('Bill profit', `<b style="color:var(--pos)">${money((Number(c.sellBill) || 0) - (Number(c.costBill) || 0))}</b>`) : ''}
         </div>
         ${isCo ? `<label style="margin-top:6px">Accounts (${accountsOf(c).length})</label>
@@ -1541,6 +1542,12 @@
             <span class="muted" style="font-size:12px">Main CID <b class="mono">${esc(mainCid)}</b>${isNew ? ' (assigned on save)' : ''}</span></div>
           <div id="accList"></div>
           <button type="button" class="btn ghost sm" id="addAcc" style="margin-bottom:12px">+ Add Account</button>
+          <div class="item"><b>Company Claude pricing</b> <span class="muted" style="font-size:12px">· per account, used for requests from the website's Company tab</span>
+            <div class="grid g3" style="margin-top:8px">
+              <div class="field"><label>Company Selling Price (${esc(CFG.currency)})</label><input name="coSellPrice" id="coSP" type="number" min="0" step="0.01" value="${esc(c.coSellPrice || '')}" placeholder="0"></div>
+              <div class="field"><label>Costing Price (${esc(CFG.currency)}) <span class="muted">· admin only</span></label><input name="coCostPrice" id="coCP" type="number" min="0" step="0.01" value="${esc(c.coCostPrice || '')}" placeholder="0"></div>
+              <div class="field"><label>Profit / account</label><div class="profit-box" id="coPP"></div></div>
+            </div></div>
           <div class="item"><b>Bill</b>
             <div class="grid g3" style="margin-top:8px">
               <div class="field"><label>Costing Bill (${esc(CFG.currency)})</label><input name="costBill" id="coCost" type="number" min="0" step="0.01" value="${esc(c.costBill || '')}" placeholder="0"></div>
@@ -1600,6 +1607,8 @@
     $('#coName', m).oninput = refreshSubs;
     $('#addAcc', m).onclick = () => { readAccounts(); accounts.push({ email: '', address: '', city: '', postalCode: '' }); drawAccounts(); $$('#accList [data-ak="email"]', m).pop()?.focus(); };
     $('#coSell', m).oninput = profit; $('#coCost', m).oninput = profit;
+    const coPP = () => { const v = (Number($('#coSP', m).value) || 0) - (Number($('#coCP', m).value) || 0); $('#coPP', m).innerHTML = `<b style="color:${v >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(v)}</b>`; };
+    $('#coSP', m).oninput = coPP; $('#coCP', m).oninput = coPP; coPP();
     sync(); drawAccounts(); profit();
     $('#custForm', m).onsubmit = async e => {
       e.preventDefault();
@@ -1613,7 +1622,7 @@
           product: custom ? 'Custom — ' + String(f.customPlan || '').trim() : coPlan(), custom, billingOn: custom ? billingOn : needAddr(coPlan()),
           customUrl: custom ? f.customUrl : '', customPrice: custom ? f.customPrice : '',
           accounts: accounts.map(a => ({ email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' })),
-          costBill: f.costBill, sellBill: f.sellBill });
+          costBill: f.costBill, sellBill: f.sellBill, coSellPrice: f.coSellPrice, coCostPrice: f.coCostPrice });
       } else Object.assign(data, { product: f.product, name: f.name, whatsapp: f.whatsapp, email: f.email, address: f.address, city: f.city, postalCode: f.postalCode });
       if (!isNew) data.cid = c.cid;
       try { const r = await busy(e.submitter, () => api('adminSaveCustomer', data)); m.remove(); toast('Saved ' + r.cid); await load(); }
@@ -2887,7 +2896,20 @@
   const isVendor = r => r && (r.accountType === 'Vendor' || r.accountType === 'Company');   // never invoiced
   const isCompanyReq = r => r && r.accountType === 'Company';
   const NO_INV = `<span class="tag-del tag-noinv">No invoice</span>`;
-  const vendorTag = r => isCompanyReq(r) ? `<span class="tag-vendor tag-co">Company · Claude</span>` : `<span class="tag-vendor">Vendor / Wholesale</span>`;
+  const vendorTag = () => `<span class="tag-vendor tag-co">Company</span>`;
+  /** No invoice (muted) until the admin makes one, then the clickable INV- badge */
+  const invTag = r => r.invoiceId ? `<button type="button" class="inv-badge" data-openinv="${esc(r.invoiceId)}" title="Open invoice">${esc(r.invoiceId)}</button>` : NO_INV;
+  const reqMoney = r => Number(r.total) || Number(r.price) ? `<b>${money(Number(r.total) || r.price)}</b>` : '<span class="muted">—</span>';
+  /** Company order → New Order, filled in with the company, the account email, billing address and the order's prices */
+  function companyInvoice(r){
+    document.querySelector('.modal') && document.querySelector('.modal').remove();
+    renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: r.method === 'MFS' ? 'bKash' : 'Bank',
+      payStatus: r.paymentStatus === 'Paid' ? 'full' : 'due', notes: 'Company Claude account: ' + (r.accountEmail || ''),
+      items: [{ service: 'Claude', plan: 'Claude Account', dur: '1', months: 1, startDate: today(), expiryDate: addMonths(today(), 1),
+        price: Number(r.price) || '', cost: Number(r.cost) || '', details: '', accountEmail: r.accountEmail || '',
+        billStreet: r.billAddress || '', billCity: r.billCity || '', billPostal: r.billPostal || '' }] });
+    go('newinv');
+  }
   const vendorPay = r => `${r.method === 'Bank' ? methodBadge('Bank') : `<span class="tag-del tag-mfs">MFS</span>`} ${badge(r.paymentStatus || 'Unpaid')}`;
   const vendorAddr = r => [r.billAddress, r.billCity, r.billPostal].filter(Boolean).join(', ');
   const reqText = r => `Hi ${r.name}, thanks for requesting ${r.product} (${r.plan}) — ${money(Number(r.total) || r.price)}. `;
@@ -2928,12 +2950,13 @@
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
     $('#reqRows').innerHTML = list.map(r => isVendor(r) ? `<tr class="req-vendor">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
-          <td>${isCompanyReq(r) ? `<b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div>` : `${vendorTag(r)}<div class="muted">${esc(r.accountEmail)}</div>`}</td>
-          <td>${isCompanyReq(r) ? `<b>Claude</b> ${vendorTag(r)}<div class="muted">${esc(r.accountEmail)}</div>` : '<b>Account request</b>'}<div>${NO_INV}</div></td>
-          <td class="right muted">—</td>
+          <td><div class="row" style="gap:6px;flex-wrap:nowrap">${vendorTag(r)}<b>${esc(isCompanyReq(r) ? r.name : r.accountEmail)}</b></div><div class="muted">${isCompanyReq(r) ? esc(r.accountEmail) + ' · <span class="mono">' + esc(r.cid) + '</span>' : 'Vendor request'}</div></td>
+          <td><b>Claude Account</b><div>${invTag(r)}</div></td>
+          <td class="right">${reqMoney(r)}</td>
           <td class="hide-sm">${vendorPay(r)}</td>
           <td>${badge(r.status)}</td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+            ${isCompanyReq(r) && !r.invoiceId ? `<button class="btn sm" data-geninv="${esc(r.requestId)}" title="Generate invoice">Invoice</button>` : ''}
             <a class="btn ghost sm" href="mailto:${esc(r.accountEmail)}" title="Email ${esc(r.accountEmail)}">Email</a>
             <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View" aria-label="View">${ICON_EYE}</button>
           </div></td></tr>` : `<tr>
@@ -2948,17 +2971,19 @@
             <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View" aria-label="View">${ICON_EYE}</button>
           </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">No requests match.${D.requests.length ? ' Try <b>Clear filters</b>.' : ''}</td></tr>`;
     $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
+    $$('#reqRows [data-openinv]').forEach(b => b.onclick = () => openInvoice(b.dataset.openinv));
+    $$('#reqRows [data-geninv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.geninv); if (r) companyInvoice(r); });
   }
   /** Vendor / wholesale request: account email, address, payment; status and Remove. No invoice button, ever. */
   function vendorView(r){
     const row = (k, v) => `<div class="sumrow"><span>${k}</span><span>${v}</span></div>`;
     const when = String(r.date || ''), addr = vendorAddr(r);
     const m = modal(`<div class="row between"><div><h3 style="margin:0" class="row">${r.orderId ? oidTag(r.orderId, 'lg') : esc(r.requestId)} ${badge(r.status)}</h3>
-        <div class="muted">${vendorTag(r)} ${NO_INV} · Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
+        <div class="muted">${vendorTag(r)} ${invTag(r)} · Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
         <button class="btn ghost sm" data-close>Close</button></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
-          ${isCompanyReq(r) ? row('Company', `${esc(r.name)} <span class="mono muted">${esc(r.cid)}</span>`) + row('Product', 'Claude') : ''}
+          ${isCompanyReq(r) ? row('Company', `${esc(r.name)} <span class="mono muted">${esc(r.cid)}</span>`) + row('Product', 'Claude Account') : ''}
           ${row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)}
           ${row('Address', `<span class="cp" title="Click to copy the full address">${esc(r.billAddress)}${copyBtn(addr, 'address')}</span>`)}
           ${row('City', `<span class="cp">${esc(r.billCity)}${copyBtn(r.billCity, 'city')}</span>`)}
@@ -2966,16 +2991,38 @@
         <div class="item"><b>Payment</b>
           ${row('Payment method', r.method === 'Bank' ? methodBadge('Bank') : 'MFS <span class="muted">(bKash / Nagad)</span>')}
           ${row('Payment status', badge(r.paymentStatus || 'Unpaid'))}
-          ${row('Invoice', `No invoice <span class="muted">· ${isCompanyReq(r) ? 'company order' : 'vendor / wholesale'}</span>`)}</div>
+          ${row('Invoice', r.invoiceId ? invTag(r) : `No invoice <span class="muted">· ${isCompanyReq(r) ? 'made from the admin panel only' : 'vendor / wholesale'}</span>`)}</div>
       </div>
+      ${isCompanyReq(r) ? `<div class="item"><b>Price</b> <span class="muted" style="font-size:12px">· from the company's rates, edit if needed</span>
+        <div class="grid g3" style="margin-top:8px">
+          <div class="field"><label>Selling price (${esc(CFG.currency)})</label><input id="cpSell" type="number" min="0" step="0.01" value="${esc(Number(r.price) || '')}" ${r.invoiceId ? 'disabled' : ''}></div>
+          <div class="field"><label>Costing price (${esc(CFG.currency)})</label><input id="cpCost" type="number" min="0" step="0.01" value="${esc(Number(r.cost) || '')}" ${r.invoiceId ? 'disabled' : ''}></div>
+          <div class="field"><label>Profit</label><div class="profit-box" id="cpProfit"></div></div>
+        </div>
+        <div class="muted" id="cpNote" style="font-size:12px"></div>
+        ${r.invoiceId ? '' : `<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost sm" id="cpSave">Save price</button></div>`}</div>` : ''}
       <div class="field" style="margin-top:12px"><label>Status</label>
         <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>
       <div class="row between" style="margin-top:14px">
         <button class="btn bad sm" id="rvDel">Remove</button>
-        <a class="btn sm" href="mailto:${esc(r.accountEmail)}">Email vendor</a>
+        <div class="row"><a class="btn ghost sm" href="mailto:${esc(r.accountEmail)}">Email</a>
+          ${isCompanyReq(r) && !r.invoiceId ? `<button class="btn sm" id="cpInv">Generate invoice</button>` : ''}</div>
       </div>
       <div id="rvMsg"></div>`);
     bindCopy('.modal');
+    $$('[data-openinv]', m).forEach(b => b.onclick = () => { m.remove(); openInvoice(b.dataset.openinv); });
+    if (isCompanyReq(r)) {
+      // Profit = selling − costing, plus the +1% margin bKash/MFS keeps (1.85% fee paid by the customer − 0.85% cost)
+      const mm = methodOf(r.method === 'MFS' ? 'bKash' : 'Bank') || {};
+      const calc = () => { const sell = Number($('#cpSell', m).value) || 0, cost = Number($('#cpCost', m).value) || 0;
+        const fee = Math.round(sell * (Number(mm.fee) || 0)) / 100, feeCost = Math.round(sell * (Number(mm.costPct) || 0)) / 100, net = sell - cost + fee - feeCost;
+        $('#cpProfit', m).innerHTML = `<b style="color:${net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(net)}</b>`;
+        $('#cpNote', m).textContent = fee ? `Includes +${money(fee - feeCost)} MFS margin. Customer pays ${money(sell + fee)}.` : sell ? `Bank: no extra fee. Customer pays ${money(sell)}.` : 'No company rate set yet. Add it on the company profile (Customers → Edit), or type it here.'; };
+      $('#cpSell', m).oninput = calc; $('#cpCost', m).oninput = calc; calc();
+      if ($('#cpSave', m)) $('#cpSave', m).onclick = e => busy(e.currentTarget, () => api('adminUpdateRequestPrice', r.requestId, $('#cpSell', m).value, $('#cpCost', m).value)
+        .then(async q => { Object.assign(r, q); toast('Price saved'); await load(); }, err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
+      if ($('#cpInv', m)) $('#cpInv', m).onclick = () => { r.price = Number($('#cpSell', m).value) || r.price; r.cost = Number($('#cpCost', m).value) || r.cost; companyInvoice(r); };
+    }
     $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
       if (b.dataset.st === r.status) return;
       busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast((r.orderId || r.requestId) + ' → ' + b.dataset.st); await load(); },

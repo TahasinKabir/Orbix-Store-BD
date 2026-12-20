@@ -376,7 +376,7 @@ const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, on
           : <Button size="lg" onClick={() => onLogin()}>Existing Customer Login</Button>}
       </div>
       {me ? <div className="newline fade d4">Signed in as <b>{me.name || me.cid}</b> · <span className="mono">{me.cid}</span></div>
-        : <div className="newline fade d4">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account and get your CID ›</a></div>}
+        : <div className="newline fade d4">New here? <a href="/signup" onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); onRegister(); }}>Create your account</a></div>}
       {icons.length > 0 && <div className="logos" aria-hidden="true">
         {icons.map((p, i) => <span key={p.productId} className="logo-in" style={{ animationDelay: 0.35 + i * 0.05 + 's' }}><StoreIcon p={p} /></span>)}
       </div>}
