@@ -927,7 +927,7 @@ function CompanyForm() {
   const [method, setMethod] = useState(''); const [pay, setPay] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [sent, setSent] = useState(null);
   const [prodKey, setProdKey] = useState('claude'); const [planKey, setPlanKey] = useState('pro');
-  const newRow = () => ({ id: Math.random().toString(36).slice(2), v: '' });
+  const newRow = () => ({ id: Math.random().toString(36).slice(2), v: '', address: '', city: '', pc: '' });
   const [rows, setRows] = useState(() => [newRow()]);
   const prods = (co && co.products && co.products.length) ? co.products : CO_FALLBACK;
   const prod = prods.find(p => p.key === prodKey) || prods[0];
@@ -937,7 +937,7 @@ function CompanyForm() {
   const fitRows = p => { const need = p && p.perSeat ? p.minSeats || 2 : 1; setRows(r => r.length >= need ? r : r.concat(Array.from({ length: need - r.length }, newRow))); };
   const pickProd = k => { const p = prods.find(x => x.key === k) || prods[0]; setProdKey(p.key); const pl = p.plans[0]; setPlanKey(pl ? pl.key : ''); fitRows(pl); };
   const pickPlan = k => { setPlanKey(k); fitRows(prod.plans.find(x => x.key === k)); };
-  const setRow = (id, v) => setRows(r => r.map(x => x.id === id ? { ...x, v } : x));
+  const setRow = (id, v, k = 'v') => setRows(r => r.map(x => x.id === id ? { ...x, [k]: v } : x));
   const addRow = () => { setRows(r => r.concat(newRow())); setTimeout(() => { const l = document.querySelectorAll('.co-em input'); l.length && l[l.length - 1].focus(); }, 30); };
   const delRow = id => setRows(r => r.length > minN ? r.filter(x => x.id !== id) : r);
   const count = rows.length;
@@ -961,12 +961,18 @@ function CompanyForm() {
     if (emails.length < rows.length) { setErr('Fill in every email, or remove the empty ones.'); return; }
     if (new Set(emails).size < emails.length) { setErr('The same email is entered twice.'); return; }
     if (emails.length < minN) { setErr(`${plan.name} needs at least ${minN} seats. Add one email per seat.`); return; }
+    if (prod.address) for (const x of rows) {
+      const em = x.v.trim();
+      if (x.address.trim().length < 5) { setErr(`Enter the billing address for ${em}.`); return; }
+      if (x.city.trim().length < 2) { setErr(`Enter the city for ${em}.`); return; }
+      if (!/^\d{4}$/.test(x.pc.trim())) { setErr(`Postal code for ${em} must be 4 digits (e.g. 4100).`); return; }
+    }
     if (!method) { setErr('Choose a payment method: Bank or MFS.'); return; }
     if (!pay) { setErr('Choose the payment status: Paid or Unpaid.'); return; }
     setErr(''); setBusy(true);
     try {
-      const r = await run('submitCompanyRequest', { company: co.cid, product: prod.key, plan: plan.key, emails,
-        address: prod.address ? f.address : '', city: prod.address ? f.city : '', postalCode: prod.address ? f.postalCode : '', method, paymentStatus: pay });
+      const accounts = rows.map(x => prod.address ? { email: x.v.trim().toLowerCase(), address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() } : { email: x.v.trim().toLowerCase() });
+      const r = await run('submitCompanyRequest', { company: co.cid, product: prod.key, plan: plan.key, accounts, method, paymentStatus: pay });
       setCo(c => ({ ...c, history: (r.entries || [r.entry]).map(x => ({ ...x, fresh: true })).concat(c.history) }));
       setSent(r); formRef.current && formRef.current.reset(); setMethod(''); setPay(''); setRows([newRow()]); fitRows(plan);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
@@ -1001,20 +1007,22 @@ function CompanyForm() {
             </div>
             {isClaude && <div className="muted small co-sub">Claude plans at company-only prices.</div>}
             <div className="field"><label htmlFor={'cEm' + rows[0].id}>{plan && plan.perSeat ? 'Seat emails' : 'Account emails'} <span className="req">*</span></label>
-              <div className="co-ems">{rows.map((x, i) => <div className="co-em" key={x.id}>
-                <span className="co-em-n">{i + 1}</span>
-                <input id={'cEm' + x.id} type="email" value={x.v} onChange={e => setRow(x.id, e.target.value)} autoComplete="off" placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} aria-label={'Email ' + (i + 1)} />
-                <button type="button" className="co-em-x" onClick={() => delRow(x.id)} disabled={rows.length <= minN} aria-label={'Remove email ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>
+              <div className={'co-ems' + (prod.address ? ' with-addr' : '')}>{rows.map((x, i) => <div className="co-acct" key={x.id}>
+                <div className="co-em">
+                  <span className="co-em-n">{i + 1}</span>
+                  <input id={'cEm' + x.id} type="email" value={x.v} onChange={e => setRow(x.id, e.target.value)} autoComplete="off" placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} aria-label={'Email ' + (i + 1)} />
+                  <button type="button" className="co-em-x" onClick={() => delRow(x.id)} disabled={rows.length <= minN} aria-label={'Remove email ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>
+                </div>
+                {prod.address && <div className="co-addr">
+                  <div className="field"><label htmlFor={'cA' + x.id}>Billing address <span className="req">*</span></label>
+                    <input id={'cA' + x.id} value={x.address} onChange={e => setRow(x.id, e.target.value, 'address')} autoComplete="off" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+                  <div className="grid g2">
+                    <div className="field"><label htmlFor={'cC' + x.id}>City <span className="req">*</span></label><input id={'cC' + x.id} value={x.city} onChange={e => setRow(x.id, e.target.value, 'city')} autoComplete="off" placeholder="e.g. Chattogram" /></div>
+                    <div className="field"><label htmlFor={'cP' + x.id}>Postal code <span className="req">*</span></label><input id={'cP' + x.id} value={x.pc} onChange={e => setRow(x.id, e.target.value.replace(/\D/g, '').slice(0, 4), 'pc')} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="e.g. 4100" /></div>
+                  </div></div>}
               </div>)}</div>
               <button type="button" className="co-add" onClick={addRow}><Ico d={I.plus} size={16} sw={2} />Add another email</button>
-              <div className="muted small">{plan && plan.perSeat ? 'One email per seat.' : 'Each email becomes its own account.'}</div></div>
-            {prod.address && <>
-              <div className="field"><label htmlFor="cAddr">Billing address <span className="req">*</span></label>
-                <input id="cAddr" name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
-              <div className="grid g2">
-                <div className="field"><label htmlFor="cCity">City <span className="req">*</span></label><input id="cCity" name="city" required autoComplete="address-level2" placeholder="e.g. Chattogram" /></div>
-                <div className="field"><label htmlFor="cPc">Postal code <span className="req">*</span></label><input id="cPc" name="postalCode" required inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="postal-code" placeholder="e.g. 4100" /></div>
-              </div></>}
+              <div className="muted small">{(plan && plan.perSeat ? 'One email per seat.' : 'Each email becomes its own account.') + (prod.address ? ' Every email needs its own billing address.' : '')}</div></div>
           </fieldset>
           <fieldset className="fs" disabled={!co}><legend><span className="vstep">3</span>Payment</legend>
             <div className="grid g2">

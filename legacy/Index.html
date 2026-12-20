@@ -514,6 +514,13 @@
     .sfoot .fglobe b{color:var(--text);font-weight:500;font-size:15px}
     .sfoot .fglobe>span>span{font-size:13px;color:var(--muted)}
     @media (max-width:560px){.sfoot .fbot{flex-direction:column-reverse;align-items:flex-start;gap:16px}}
+    /* Company order: one card per email with its own billing address */
+    .co-ems.with-addr{gap:12px}
+    .co-ems.with-addr .co-acct{border:1px solid var(--line);border-radius:14px;padding:12px}
+    .co-acct .co-addr{margin:10px 0 0 30px}
+    .co-acct .co-addr .field{margin-bottom:8px}
+    .co-acct .co-addr .field:last-child{margin-bottom:0}
+    @media (max-width:560px){.co-acct .co-addr{margin-left:0}}
   </style>
 </head>
 <body class="store">

@@ -2894,7 +2894,7 @@
     return wa + ms;
   };
   /* Company Claude plans: defaults from the server (D.companyPlans), the company's own price per plan in coPricesJson */
-  const coOwnPrices = c => { let o = {}; try { o = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {} if (!o.pro && (Number(c.coSellPrice) || Number(c.coCostPrice))) o.pro = { sell: c.coSellPrice, cost: c.coCostPrice }; return o; };
+  const coOwnPrices = c => { let o = {}; try { o = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {} return o; };
   const coPlanRows = c => { const own = coOwnPrices(c || {}); return (D.companyPlans || []).map(pl => { const o = own[pl.key] || {};
     return `<div class="copl-r" data-copl="${esc(pl.key)}"><span><b>${esc(pl.name)}</b>${pl.perSeat ? `<div class="muted" style="font-size:12px">per seat · min ${pl.minSeats} seats</div>` : ''}</span>
       <input data-cs type="number" min="0" step="0.01" value="${esc(o.sell || '')}" placeholder="${esc(pl.price)} (default)" aria-label="${esc(pl.name)} selling price">
@@ -2917,19 +2917,22 @@
     renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: r.method === 'MFS' ? 'bKash' : 'Bank',
       payStatus: r.paymentStatus === 'Paid' ? 'full' : 'due', notes: 'Company Claude account: ' + (r.accountEmail || ''),
       items: (() => {   // one line per account email (Team: per seat), the order's price split evenly
-        const ems = reqEmails(r), n = Math.max(ems.length, 1), base = String(r.plan || '').replace(/ · \d+ seats$| × \d+$/, ''), claude = /^claude/i.test(r.product || 'Claude');
+        const ems = reqAccts(r), n = Math.max(ems.length, 1), base = String(r.plan || '').replace(/ · \d+ seats$| × \d+$/, ''), claude = /^claude/i.test(r.product || 'Claude');
         const each = v => Number(v) ? Math.round(Number(v) / n * 100) / 100 : '';
         const months = Number(r.months) || 1;
-        return (ems.length ? ems : ['']).map(e => ({ service: claude ? (/Team/.test(base) ? 'Claude Team' : 'Claude') : (r.product || ''),
+        return (ems.length ? ems : [{ email: '' }]).map(a => ({ service: claude ? (/Team/.test(base) ? 'Claude Team' : 'Claude') : (r.product || ''),
           plan: (base || (claude ? 'Claude Account' : '')) + (/ · \d+ seats$/.test(r.plan || '') ? ' (seat)' : ''),
-          dur: String(months), months: months, startDate: today(), expiryDate: addMonths(today(), months), price: each(r.price), cost: each(r.cost), details: '', accountEmail: e,
-          billStreet: r.billAddress || '', billCity: r.billCity || '', billPostal: r.billPostal || '' }));
+          dur: String(months), months: months, startDate: today(), expiryDate: addMonths(today(), months), price: each(r.price), cost: each(r.cost), details: '', accountEmail: a.email,
+          billStreet: a.address || '', billCity: a.city || '', billPostal: a.postalCode || '' }));
       })() });
     go('newinv');
   }
   /** "Claude · Claude Pro × 2", "Netflix · Premium · 1 month"; 3.47 orders had no plan → "Claude Account" */
   const coLabel = r => { const pr = r.product || 'Claude', pl = r.plan && !/^(account request|company account)$/i.test(r.plan) ? r.plan : '';
     return pl ? (/^claude/i.test(pr) && /^Claude /.test(pl) ? pl : pr + ' · ' + pl) : pr + ' Account'; };
+  /** Accounts on a company order: per-email billing address (3.50+), else the order's one address for every email */
+  const reqAccts = r => { let a = []; try { a = JSON.parse(r.accountsJson || '[]'); } catch (e) {}
+    return Array.isArray(a) && a.length ? a : reqEmails(r).map(e => ({ email: e, address: r.billAddress || '', city: r.billCity || '', postalCode: r.billPostal || '' })); };
   const reqEmails = r => String(r.accountEmail || '').split(/[\s,;]+/).filter(Boolean);
   const emailsShort = r => { const e = reqEmails(r); return esc(e[0] || '') + (e.length > 1 ? ` <span class="em-more">+${e.length - 1} more</span>` : ''); };
   const vendorPay = r => `${r.method === 'Bank' ? methodBadge('Bank') : `<span class="tag-del tag-mfs">MFS</span>`} ${badge(r.paymentStatus || 'Unpaid')}`;
@@ -2952,7 +2955,7 @@
           <button class="btn ghost sm hidden" id="reqClear">Clear filters</button>
           <span class="muted" id="reqCountTxt"></span>
         </div>
-        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th class="oid-col">Order</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th class="hide-sm">Pays via</th><th>Status</th><th class="right">Actions</th></tr></thead>
+        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th class="oid-col">Order</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th>Status</th><th class="right">Actions</th></tr></thead>
         <tbody id="reqRows"></tbody></table></div>
       </div>`;
     $('#reqQ').oninput = e => { REQ_Q = e.target.value; renderReqRows(); };
@@ -2970,32 +2973,27 @@
       (!q || [r.orderId, r.cid, r.name, r.requestId, r.accountEmail].join(' ').toLowerCase().includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
-    $('#reqRows').innerHTML = list.map(r => isVendor(r) ? `<tr class="req-vendor">
+    // Clean rows: order, customer, product / plan, price, status, View + one main action. Emails, CID, payment, Email live in View.
+    $('#reqRows').innerHTML = list.map(r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
-          <td><div class="row" style="gap:6px;flex-wrap:nowrap">${vendorTag(r)}<b>${esc(isCompanyReq(r) ? r.name : r.accountEmail)}</b></div><div class="muted">${isCompanyReq(r) ? emailsShort(r) + ' · <span class="mono">' + esc(r.cid) + '</span>' : 'Vendor request'}</div></td>
-          <td><b>${esc(coLabel(r))}</b><div>${invTag(r)}</div></td>
-          <td class="right">${reqMoney(r)}</td>
-          <td class="hide-sm">${vendorPay(r)}</td>
+          <td><div class="row req-who">${isCompanyReq(r) ? `<b>${esc(r.name)}</b><span class="tag-co-sm">Company</span>` : isVendor(r) ? `<b>${esc(r.accountEmail)}</b><span class="tag-co-sm">Vendor</span>` : `<b>${esc(r.name)}</b>`}</div></td>
+          <td>${isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : `<b>${esc(r.product)}</b>${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}`}</td>
+          <td class="right nowrap">${isVendor(r) ? payDot(r) : ''}${reqMoney(r)}</td>
           <td>${badge(r.status)}</td>
-          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
-            ${isCompanyReq(r) && !r.invoiceId ? `<button class="btn sm" data-geninv="${esc(r.requestId)}" title="Generate invoice">Invoice</button>` : ''}
-            <a class="btn ghost sm" href="mailto:${esc(r.accountEmail)}" title="Email ${esc(r.accountEmail)}">Email</a>
-            <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View" aria-label="View">${ICON_EYE}</button>
-          </div></td></tr>` : `<tr>
-          <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
-          <td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
-          <td><b>${esc(r.product)}</b><div class="muted">${esc(r.plan)}</div></td>
-          <td class="right"><b>${money(Number(r.total) || r.price)}</b></td>
-          <td class="hide-sm">${methodBadge(r.method)}</td>
-          <td>${badge(r.status)}</td>
-          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
-            ${iconBtns(reqContact(r), reqText(r), true)}
-            <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View" aria-label="View">${ICON_EYE}</button>
-          </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">No requests match.${D.requests.length ? ' Try <b>Clear filters</b>.' : ''}</td></tr>`;
+          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${reqMainAct(r)}
+            <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View details" aria-label="View details">${ICON_EYE}</button>
+          </div></td></tr>`).join('') || `<tr><td colspan="6" class="muted">No requests match.${D.requests.length ? ' Try <b>Clear filters</b>.' : ''}</td></tr>`;
+    $$('#reqRows [data-reqinv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.reqinv); if (r) reqInvoice(r); });
     $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
     $$('#reqRows [data-openinv]').forEach(b => b.onclick = () => openInvoice(b.dataset.openinv));
     $$('#reqRows [data-geninv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.geninv); if (r) companyInvoice(r); });
   }
+  /** One main action per row: open its invoice, else make one (company → companyInvoice, others while Processing) */
+  const reqMainAct = r => r.invoiceId ? invTag(r)
+    : isCompanyReq(r) ? `<button class="btn sm" data-geninv="${esc(r.requestId)}" title="Generate invoice">Invoice</button>`
+    : !isVendor(r) && r.status === 'Processing' ? `<button class="btn sm" data-reqinv="${esc(r.requestId)}" title="Create invoice">Invoice</button>` : '';
+  const payDot = r => { const paid = r.paymentStatus === 'Paid', via = r.method === 'Bank' ? 'Bank' : 'MFS';
+    return `<span class="pay-dot ${paid ? 'ok' : 'bad'}" title="${paid ? 'Paid' : 'Unpaid'} · ${via}" aria-label="${paid ? 'Paid' : 'Unpaid'} via ${via}"></span>`; };
   /** Vendor / wholesale request: account email, address, payment; status and Remove. No invoice button, ever. */
   function vendorView(r){
     const row = (k, v) => `<div class="sumrow"><span>${k}</span><span>${v}</span></div>`;
@@ -3006,12 +3004,15 @@
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
           ${isCompanyReq(r) ? row('Company', `${esc(r.name)} <span class="mono muted">${esc(r.cid)}</span>`) + row('Product', esc(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
-          ${reqEmails(r).length > 1
-            ? row(`Account emails (${reqEmails(r).length})`, reqEmails(r).map(e => `<div style="word-break:break-all"><span class="cp">${esc(e)}${copyBtn(e, 'account email')}</span></div>`).join(''))
-            : row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)}
-          ${row('Address', `<span class="cp" title="Click to copy the full address">${esc(r.billAddress)}${copyBtn(addr, 'address')}</span>`)}
-          ${row('City', `<span class="cp">${esc(r.billCity)}${copyBtn(r.billCity, 'city')}</span>`)}
-          ${row('Postal code', `<span class="cp mono">${esc(r.billPostal)}${copyBtn(r.billPostal, 'postal code')}</span>`)}</div>
+          ${reqAccts(r).length > 1 || r.accountsJson
+            ? `<div class="acc-list"><div class="muted" style="font-size:12px;margin:8px 0 4px">Accounts (${reqAccts(r).length})</div>${reqAccts(r).map((a, i) => {
+                const full = [a.address, a.city, a.postalCode].filter(Boolean).join(', ');
+                return `<div class="acc-li"><span class="acc-n">${i + 1}</span><div><span class="cp" style="word-break:break-all"><b>${esc(a.email)}</b>${copyBtn(a.email, 'account email')}</span>
+                  ${full ? `<div><span class="cp muted" title="Click to copy the full address">${esc(full)}${copyBtn(full, 'address')}</span></div>` : ''}</div></div>`; }).join('')}</div>`
+            : row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)
+              + (r.billAddress ? row('Address', `<span class="cp" title="Click to copy the full address">${esc(r.billAddress)}${copyBtn(addr, 'address')}</span>`)
+              + row('City', `<span class="cp">${esc(r.billCity)}${copyBtn(r.billCity, 'city')}</span>`)
+              + row('Postal code', `<span class="cp mono">${esc(r.billPostal)}${copyBtn(r.billPostal, 'postal code')}</span>`) : '')}</div>
         <div class="item"><b>Payment</b>
           ${row('Payment method', r.method === 'Bank' ? methodBadge('Bank') : 'MFS <span class="muted">(bKash / Nagad)</span>')}
           ${row('Payment status', badge(r.paymentStatus || 'Unpaid'))}
@@ -3111,8 +3112,12 @@
       busy(e.currentTarget, () => api('adminDeleteRequest', r.requestId).then(async () => { m.remove(); toast(r.requestId + ' removed'); await load(); },
         err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
     };
-    if ($('#rvInv', m)) $('#rvInv', m).onclick = () => {
-      m.remove();
+    if ($('#rvInv', m)) $('#rvInv', m).onclick = () => { m.remove(); reqInvoice(r); };
+  }
+  /** Store / admin request → New Order, filled in from the request */
+  function reqInvoice(r){
+    {
+      document.querySelector('.modal') && document.querySelector('.modal').remove();
       const months = Number(r.months) || 1, dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
       renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
         notes: r.note ? 'Request note: ' + r.note : '',

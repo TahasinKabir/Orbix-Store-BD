@@ -156,7 +156,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.49';
+const SERVER_VERSION = '3.50';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -207,11 +207,11 @@ const SHEETS = {
     headers: ['Request ID', 'Date', 'CID', 'Customer Name', 'WhatsApp', 'Product ID', 'Product', 'Plan', 'Months',
               'Price', 'Cost', 'Payment Method', 'Customer Note', 'Status', 'Invoice ID', 'Handled By',
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
-              'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required'],
+              'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
-              'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired'],
+              'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson'],
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -2160,7 +2160,6 @@ function companyHistory_(c) {
 /** The company's Claude plans: default prices, with the company's own price per plan where set. cost stays server-side. */
 function companyPlans_(c) {
   let own = {}; try { own = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {}
-  if (!own.pro && (num_(c.coSellPrice) || num_(c.coCostPrice))) own.pro = { sell: c.coSellPrice, cost: c.coCostPrice };   // 3.48 single rate = Pro
   return CONFIG.COMPANY_PLANS.map(function (pl) {
     const o = own[pl.key] || {};
     return { key: pl.key, name: pl.name, price: num_(o.sell) > 0 ? round2_(num_(o.sell)) : pl.price, cost: num_(o.cost) > 0 ? round2_(num_(o.cost)) : 0,
@@ -2189,9 +2188,12 @@ function submitCompanyRequest(f) {
   f = f || {};
   const c0 = findCompany_(f.company);
   // One order can carry several account emails; each is one account (or one seat on a per-seat plan).
-  const emails = [];
-  (Array.isArray(f.emails) ? f.emails : String(f.emails || f.accountEmail || '').split(/[\s,;]+/)).forEach(function (e) {
-    e = clean_(e).toLowerCase(); if (!e) return;
+  const emails = [], addrOf = {};
+  const given = Array.isArray(f.accounts) ? f.accounts : (Array.isArray(f.emails) ? f.emails : String(f.emails || f.accountEmail || '').split(/[\s,;]+/))
+    .map(function (e) { return { email: e, address: f.address, city: f.city, postalCode: f.postalCode }; });
+  given.forEach(function (a) {
+    a = a || {}; let e = clean_(a.email).toLowerCase(); if (!e) return;
+    addrOf[e] = { address: clean_(a.address), city: clean_(a.city), postalCode: clean_(a.postalCode) };
     if (!EMAIL_RX_.test(e)) throw new Error(e + ' is not a valid email.');
     if (emails.indexOf(e) >= 0) throw new Error(e + ' is entered twice.');
     emails.push(e);
@@ -2206,12 +2208,16 @@ function submitCompanyRequest(f) {
   const n = emails.length;
   if (plan.perSeat && n < plan.minSeats) throw new Error(plan.name + ' needs at least ' + plan.minSeats + ' seats. Add one email per seat.');
   const needAddr = prod.address;
-  const address = needAddr ? clean_(f.address) : '', city = needAddr ? clean_(f.city) : '', pc = needAddr ? clean_(f.postalCode) : '';
-  if (needAddr) {
-    if (address.length < 5) throw new Error('Enter the billing address.');
-    if (city.length < 2) throw new Error('Enter the city.');
-    if (!/^\d{4}$/.test(pc)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
-  }
+  // Claude / ChatGPT: every email carries its own billing address, city and postal code.
+  const accts = emails.map(function (e) {
+    const a = addrOf[e] || {};
+    if (!needAddr) return { email: e };
+    if (String(a.address || '').length < 5) throw new Error('Enter the billing address for ' + e + '.');
+    if (String(a.city || '').length < 2) throw new Error('Enter the city for ' + e + '.');
+    if (!/^\d{4}$/.test(String(a.postalCode || ''))) throw new Error('Postal code for ' + e + ' must be 4 digits (e.g. 4100).');
+    return { email: e, address: a.address, city: a.city, postalCode: a.postalCode };
+  });
+  const address = needAddr ? accts[0].address : '', city = needAddr ? accts[0].city : '', pc = needAddr ? accts[0].postalCode : '';
   const method = ['Bank', 'MFS'].indexOf(String(f.method)) >= 0 ? String(f.method) : fail_('Choose a payment method: Bank or MFS.');
   const pay = ['Paid', 'Unpaid'].indexOf(String(f.paymentStatus)) >= 0 ? String(f.paymentStatus) : fail_('Choose the payment status: Paid or Unpaid.');
   const known = {}; companyHistory_(c0).forEach(function (x) { if (x.product === prod.name || (!x.product && prod.key === 'claude')) known[String(x.email).toLowerCase()] = 1; });
@@ -2231,13 +2237,14 @@ function submitCompanyRequest(f) {
     appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
       productId: prod.productId || '', product: prod.name, plan: planText, months: plan.months || 1, price: q.price, cost: q.cost,
       method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
-      accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false' });
+      accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false',
+      accountsJson: needAddr ? JSON.stringify(accts) : '' });
     // Claude / ChatGPT emails join the company's account cards with the next Sub-CID; every email joins its email list
     const list = String(c.emails || '').split(/[\s,;]+/).filter(String);
     const upd = {};
     if (needAddr) {
       const acc = companyAccounts_(c).map(function (a) { return { email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; });
-      emails.forEach(function (e) { acc.push({ email: e, address: address, city: city, postalCode: pc }); });
+      accts.forEach(function (a) { acc.push({ email: a.email, address: a.address, city: a.city, postalCode: a.postalCode }); });
       upd.accountsJson = JSON.stringify(withSubCids_(acc, c.cid, c.name));
     }
     emails.forEach(function (e) { if (list.indexOf(e) < 0) list.push(e); });
@@ -2247,7 +2254,8 @@ function submitCompanyRequest(f) {
   });
   const label = planText.toLowerCase().indexOf(prod.name.toLowerCase()) === 0 ? planText : prod.name + ' · ' + planText;
   log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · ' + label + ' · ' + money_(q.total) + ' · ' + res.name + ' (' + res.cid + ') · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice');
-  vendorEmail_(res, { email: label + ' · ' + email + ' · ' + res.name + ' (' + res.cid + ')', address: address || '-', city: city || '-', postalCode: pc || '-', method: method, paymentStatus: pay });
+  vendorEmail_(res, { email: label + ' · ' + res.name + ' (' + res.cid + ') · ' + (needAddr ? accts.map(function (a) { return a.email + ' (' + [a.address, a.city, a.postalCode].join(', ') + ')'; }).join('; ') : email),
+    address: address || '-', city: city || '-', postalCode: pc || '-', method: method, paymentStatus: pay });
   const entry = function (e) { return { email: e, product: prod.name, plan: planText, label: label, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId }; };
   return { requestId: res.requestId, orderId: res.orderId, invoiceRequired: false, product: prod.name,
     plan: planText, label: label, total: q.total, count: n, entries: emails.map(entry), entry: entry(emails[0]) };
