@@ -72,6 +72,17 @@ function useReveal() {
   }, []);
 }
 
+/* ------------------------------ customer session ------------------------------
+ * Only the CID, name and avatar are kept on the device. Everything else (orders, phone, email) is fetched from the
+ * server by CID after a reload, so the customer list never reaches the browser. */
+const SESSION_KEY = 'orbix_customer';
+const readSession = () => { try { const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); return s && s.cid ? s : null; } catch (e) { return null; } };
+const saveSession = c => { const s = { cid: c.cid, name: c.name || '', avatar: c.avatar || '' }; try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {} return s; };
+const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} };
+const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
+const NOT_FOUND = /^No customer found/i;
+const localPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; };
+
 /* ------------------------------ app ------------------------------ */
 function App() {
   const [catalog, setCatalog] = useState(null);
@@ -81,9 +92,11 @@ function App() {
   const [sel, setSel] = useState({});                 // productId → chosen plan index
   const [view, setView] = useState('home');
   const [acc, setAcc] = useState(null);
-  const [myCid, setMyCid] = useState('');
+  const [me, setMe] = useState(readSession);          // signed-in customer { cid, name, avatar } (persists in localStorage)
+  const [myCid, setMyCid] = useState(() => (readSession() || {}).cid || '');
   const [reviews, setReviews] = useState({ count: 0, average: 0, items: [] });
   const [cidOpen, setCidOpen] = useState(false);
+  const [loginThen, setLoginThen] = useState('');     // 'orders' → open My Orders after signing in
   const [order, setOrder] = useState(null);           // { p, plan }
   const [reviewOpen, setReviewOpen] = useState(false);
   const [regPreset, setRegPreset] = useState(null);   // { productId, plan } when coming from an order
@@ -106,16 +119,39 @@ function App() {
   }, []);
   const showView = useCallback(v => { setView(v); window.scrollTo(0, 0); }, []);
   const accOpen = useRef(false); accOpen.current = !!acc;
-  const openMyOrders = useCallback(() => accOpen.current ? showView('account') : setCidOpen(true), [showView]);
+  const meRef = useRef(me); meRef.current = me;
+  const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setCidOpen(true); }, []);
   const openRegister = useCallback(preset => { setRegPreset(preset && preset.productId ? preset : null); setOrder(null); setDetail(null); setCidOpen(false); showView('new'); }, [showView]);
   const onOrder = useCallback((p, plan) => { setDetail(null); setOrder({ p, plan }); }, []);
   const onPick = useCallback((id, k) => setSel(s => ({ ...s, [id]: k })), []);
   const onWrite = useCallback(() => setReviewOpen(true), []);
 
-  const loadAccount = useCallback(async (q, by) => {
+  /* Sign in: the server matches the phone (017…, 88017…, +88017…), CID (with or without CID-, any case) or email. */
+  const signIn = useCallback(async (q, by) => {
     const a = await run('lookupCustomer', q, by || 'cid');
-    setAcc(a); setMyCid(a.customer.cid); showView('account');
+    setAcc(a); setMyCid(a.customer.cid); setMe(saveSession(a.customer));
     return a;
+  }, []);
+  const signOut = useCallback(() => {
+    clearSession(); setMe(null); setAcc(null); setMyCid('');
+    if (viewRef.current === 'account') goHome('');
+    toast('Signed out');
+  }, [goHome]);
+  const onLoggedIn = useCallback(a => {
+    if (loginThen === 'orders') showView('account');
+    else toast('Welcome back, ' + (firstName(a.customer.name) || a.customer.cid));
+  }, [loginThen, showView]);
+  const openMyOrders = useCallback(async () => {
+    if (accOpen.current) return showView('account');
+    if (!meRef.current) return openLogin('orders');
+    try { await signIn(meRef.current.cid, 'cid'); showView('account'); } catch (x) { openLogin('orders'); }
+  }, [showView, openLogin, signIn]);
+
+  /* Stay signed in across reloads: re-fetch the account by its CID. A customer that no longer exists is signed out. */
+  useEffect(() => {
+    const s = readSession(); if (!s) return;
+    run('lookupCustomer', s.cid, 'cid').then(a => { setAcc(a); setMyCid(a.customer.cid); setMe(saveSession(a.customer)); },
+      e => { if (NOT_FOUND.test(errMsg(e))) { clearSession(); setMe(null); setMyCid(''); } });
   }, []);
 
 
@@ -153,31 +189,31 @@ function App() {
   const toProducts = useMemo(() => navLink('#products'), [navLink]);
 
   return (<>
-    <Nav onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
+    <Nav onLink={navLink} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
     {view === 'home' && <main key="home" className="viewfade">
-      <Hero catalog={catalog} onBrowse={toProducts} onMyOrders={openMyOrders} onRegister={openRegister} />
+      <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
         onOrder={onOrder} onDetail={setDetail} />
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
       <About />
     </main>}
-    {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => setCidOpen(true)}
-      onDone={r => setMyCid(r.cid)} onBrowse={toProducts}
+    {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')}
+      onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan) || p.plans[0]);
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && acc && <Account acc={acc} onBack={navLink('')} onShop={navLink('#products')}
-      onAvatar={a => setAcc(x => x && { ...x, customer: { ...x.customer, avatar: a } })}
+      onAvatar={a => { setAcc(x => x && { ...x, customer: { ...x.customer, avatar: a } }); setMe(m => m && saveSession({ ...m, avatar: a })); }}
       onReview={() => setReviewOpen(true)}
-      onSwitch={() => { setAcc(null); setMyCid(''); goHome(''); setCidOpen(true); }} />}
+      onLogout={signOut} />}
     <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
     {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
-    <CidModal open={cidOpen} onOpenChange={setCidOpen} onLookup={loadAccount} onRegister={openRegister} />
+    <LoginModal open={cidOpen} onOpenChange={setCidOpen} onLogin={signIn} onDone={onLoggedIn} onRegister={openRegister} />
     <DetailSheet p={detail} k={detail ? sel[detail.productId] || 0 : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
-    {order && <OrderModal key={order.p.productId + order.plan.name} order={order} cid={myCid} acc={acc}
-      onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
+    {order && <OrderModal key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
+      onLogin={() => openLogin()} onLogout={signOut} onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
     <ReviewModal open={reviewOpen} onOpenChange={setReviewOpen} cid={myCid} catalog={catalog || []} />
   </>);
 }
@@ -206,7 +242,7 @@ const SUN = HI.sun;
 const MOON = HI.moon;
 
 /* ------------------------------ nav (floating Liquid Glass) ------------------------------ */
-const Nav = memo(function Nav({ onLink, onMyOrders, onRegister }) {
+const Nav = memo(function Nav({ onLink, me, onMyOrders, onLogin, onLogout, onRegister }) {
   const [theme, toggleTheme] = useTheme();
   return (
     <header className="navwrap">
@@ -222,14 +258,51 @@ const Nav = memo(function Nav({ onLink, onMyOrders, onRegister }) {
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light mode' : 'Dark mode'}><Ico d={theme === 'dark' ? SUN : MOON} size={20} /></button>
           <Button size="md" className="nav-orders" onClick={onMyOrders}>My Orders</Button>
-          <Button variant="filled" size="md" onClick={onRegister}>New User</Button>
+          {me ? <ProfileMenu me={me} onMyOrders={onMyOrders} onLogout={onLogout} />
+            : <><Button size="md" className="nav-login" onClick={() => onLogin()}>Login</Button>
+              <Button variant="filled" size="md" className="nav-new" onClick={onRegister}>New User</Button></>}
         </div>
       </Glass>
     </header>);
 });
 
+/* Signed-in pill: avatar + first name, a small flat menu with My Orders and Log out. Esc / outside click closes it. */
+function ProfileMenu({ me, onMyOrders, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null), btn = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const key = e => { if (e.key === 'Escape') { setOpen(false); btn.current && btn.current.focus(); } };
+    document.addEventListener('pointerdown', down); document.addEventListener('keydown', key);
+    const first = box.current && box.current.querySelector('[role=menuitem]'); if (first) first.focus();
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); };
+  }, [open]);
+  const pick = fn => () => { setOpen(false); fn(); };
+  const onMenuKey = e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = Array.from(box.current.querySelectorAll('[role=menuitem]')), i = items.indexOf(document.activeElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  };
+  const src = me.avatar ? custAvatar(me.avatar) : '';
+  return (<div className="pmenu" ref={box}>
+    <button type="button" ref={btn} className={'ppill' + (open ? ' on' : '')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}
+      title={me.name ? me.name + ' · ' + me.cid : me.cid}>
+      {src ? <img className="ppill-av" src={src} alt="" /> : <span className="ppill-av ini">{initials(me.name || 'C')}</span>}
+      <span className="ppill-t">{firstName(me.name) || me.cid}</span>
+      <svg className="ppill-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{HI.chevDown.map((d, i) => <path key={i} d={d} />)}</svg>
+    </button>
+    {open && <div className="pmenu-card" role="menu" aria-label="Account" onKeyDown={onMenuKey}>
+      <div className="pmenu-who"><b>{me.name || 'Customer'}</b><span className="mono">{me.cid}</span></div>
+      <button type="button" role="menuitem" onClick={pick(onMyOrders)}><Ico d={I.bag} size={18} />My Orders</button>
+      <button type="button" role="menuitem" onClick={pick(onLogout)}><Ico d={I.logout} size={18} />Log out</button>
+    </div>}
+  </div>);
+}
+
 /* ------------------------------ hero ------------------------------ */
-const Hero = memo(function Hero({ catalog, onBrowse, onMyOrders, onRegister }) {
+const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, onRegister }) {
   const icons = useMemo(() => {
     const seen = new Set();
     return (catalog || []).filter(p => { const k = brandKey(p); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
@@ -241,9 +314,11 @@ const Hero = memo(function Hero({ catalog, onBrowse, onMyOrders, onRegister }) {
       <p className="sub fade d3">ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more, in Taka, with bank transfer or bKash.</p>
       <div className="actions fade d4">
         <Button variant="filled" size="lg" onClick={onBrowse}>Browse Plans</Button>
-        <Button size="lg" onClick={onMyOrders}>Existing Customer Login</Button>
+        {me ? <Button size="lg" onClick={onMyOrders}>My Orders</Button>
+          : <Button size="lg" onClick={() => onLogin()}>Existing Customer Login</Button>}
       </div>
-      <div className="newline fade d4">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account and get your CID ›</a></div>
+      {me ? <div className="newline fade d4">Signed in as <b>{me.name || me.cid}</b> · <span className="mono">{me.cid}</span></div>
+        : <div className="newline fade d4">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account and get your CID ›</a></div>}
       {icons.length > 0 && <div className="logos" aria-hidden="true">
         {icons.map((p, i) => <span key={p.productId} className="logo-in" style={{ animationDelay: 0.35 + i * 0.05 + 's' }}><StoreIcon p={p} /></span>)}
       </div>}
@@ -501,40 +576,53 @@ const LOOKUP_BY = {
   phone: { label: 'Phone', field: 'Phone number',      ph: '01XXXXXXXXX',     empty: 'Type the phone number you registered with.' },
   email: { label: 'Email', field: 'Email address',     ph: 'you@example.com', empty: 'Type the email address you registered with.' },
 };
-function CidModal({ open, onOpenChange, onLookup, onRegister }) {
+const LOGIN_ORDER = ['phone', 'cid', 'email'];
+function LoginModal({ open, onOpenChange, onLogin, onDone, onRegister }) {
   const ref = useRef(null);
-  const [by, setBy] = useState('cid');
-  const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
-  useEffect(() => { if (open) { setErr(''); setTimeout(() => ref.current && ref.current.focus(), 60); } }, [open]);
-  useEffect(() => { setErr(''); if (open) setTimeout(() => ref.current && ref.current.focus(), 30); }, [by]);
+  const [by, setBy] = useState('phone');
+  const [err, setErr] = useState(''); const [missing, setMissing] = useState(false); const [busyNow, setBusy] = useState(false);
+  const focus = d => setTimeout(() => ref.current && ref.current.focus(), d);
+  useEffect(() => { if (open) { setErr(''); setMissing(false); focus(60); } }, [open]);
+  useEffect(() => { setErr(''); setMissing(false); if (open) focus(30); }, [by]);
   const m = LOOKUP_BY[by];
   const submit = async e => {
     e.preventDefault();
     const v = by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
-    if (!v) { setErr(m.empty); return; }
-    setErr(''); setBusy(true);
-    try { await onLookup(v, by); onOpenChange(false); } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+    if (!v) { setErr(m.empty); setMissing(false); return; }
+    setErr(''); setMissing(false); setBusy(true);
+    try { const a = await onLogin(v, by); onOpenChange(false); onDone(a); }
+    catch (x) { const t = errMsg(x); if (NOT_FOUND.test(t)) setMissing(true); else setErr(t); }
+    finally { setBusy(false); }
   };
+  const reg = e => { e.preventDefault(); onRegister(); };
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="My Orders" size="lg">
-      <form className="mform" onSubmit={submit}>
-        <p className="muted">Find your subscriptions, expiry dates and invoices with your CID, phone number or email.</p>
-        <SegmentedControl className="lookup-by" aria-label="Search by" value={by} onValueChange={setBy} size="md"
-          items={Object.entries(LOOKUP_BY).map(([value, x]) => ({ value, label: x.label }))} />
-        <label className="flabel" htmlFor="cidIn">{m.field}</label>
+    <Modal open={open} onOpenChange={onOpenChange} title="Log in" size="lg">
+      <form className="mform login" onSubmit={submit} noValidate>
+        <p className="muted">Sign in with the phone number, CID or email you registered with.</p>
+        <SegmentedControl className="lookup-by" aria-label="Sign in with" value={by} onValueChange={setBy} size="md"
+          items={LOGIN_ORDER.map(value => ({ value, label: LOOKUP_BY[value].label }))} />
+        <label className="flabel" htmlFor="loginIn">{m.field}</label>
         {by === 'cid'
-          ? <SearchField key="cid" id="cidIn" ref={ref} data-cid="" required placeholder={m.ph} autoComplete="off" clearable={false} size="lg" />
-          : <SearchField key={by} id="cidIn" ref={ref} required placeholder={m.ph} clearable={false} size="lg"
-              type={by === 'email' ? 'email' : 'tel'} inputMode={by === 'email' ? 'email' : 'tel'} autoComplete={by === 'email' ? 'email' : 'tel'} />}
-        <Msg err={err} />
-        <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Check my account</Button>
-        <p className="muted small center">Forgot your CID? <a target="_blank" rel="noopener" href={MESSENGER}>Ask us on Messenger</a> · New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Register</a></p>
+          ? <SearchField key="cid" id="loginIn" ref={ref} data-cid="" placeholder="CID-2603D" autoComplete="off" clearable={false} size="lg"
+              aria-invalid={missing || !!err} aria-describedby="loginErr" />
+          : <SearchField key={by} id="loginIn" ref={ref} placeholder={by === 'email' ? 'you@example.com' : '017XXXXXXXX'} clearable={false} size="lg"
+              type={by === 'email' ? 'email' : 'tel'} inputMode={by === 'email' ? 'email' : 'tel'} autoComplete={by === 'email' ? 'email' : 'tel'}
+              aria-invalid={missing || !!err} aria-describedby="loginErr" />}
+        <div className="muted small login-hint">{by === 'phone' ? '017…, 88017… and +88017… all work.' : by === 'cid' ? 'With or without CID-, any case. For example 2603D.' : 'The email on your Orbix account.'}</div>
+        <div id="loginErr" aria-live="polite">
+          {missing ? <div className="msg err">No account found. Check your details or <a href="#" onClick={reg}>create a new account</a>.</div> : <Msg err={err} />}
+        </div>
+        <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Log in</Button>
+        <div className="login-foot">
+          <span>New to Orbix? <a href="#" onClick={reg}>Create a new account</a></span>
+          <span>Forgot your CID? <a target="_blank" rel="noopener" href={MESSENGER}>Ask us on Messenger</a></span>
+        </div>
       </form>
     </Modal>);
 }
 
 const ORDER_BY = { cid: LOOKUP_BY.cid, phone: LOOKUP_BY.phone };
-function OrderModal({ order, cid, acc, onClose, onRegister }) {
+function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout }) {
   const { p, plan } = order;
   const total = Number(plan.price) || 0;
   const ref = useRef(null);
@@ -550,12 +638,13 @@ function OrderModal({ order, cid, acc, onClose, onRegister }) {
   const mm = methodOf(method), fee = methodCharge(mm, total);
   const submit = async e => {
     e.preventDefault();
-    const c = by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
+    const byNow = me ? 'cid' : by;
+    const c = me ? me.cid : by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
     if (!c) { setErr(who.empty); return; }
     const f = Object.fromEntries(new FormData(e.target));
     setErr(''); setBusy(true);
     try {
-      const r = await run('requestProduct', { [by === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, method, note,
+      const r = await run('requestProduct', { [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, method, note,
         address: f.address || '', city: f.city || '', postalCode: f.postalCode || '' });
       setDone({ ...r, cid: r.cid || c });
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
@@ -573,14 +662,23 @@ function OrderModal({ order, cid, acc, onClose, onRegister }) {
         <div className="osum"><StoreIcon p={p} /><div><b>{p.name}</b>
           <div className="muted"><span className={'ptype ' + planType(plan)}>{planType(plan)}</span> {durText(plan.months)}</div></div>
           <div className="oprice">{money(total)}</div></div>
+        {me ? <div className="whobox">
+          <div className="whobox-h"><span className="flabel">Ordering as</span>
+            <a href="#" className="small" onClick={e => { e.preventDefault(); onLogout(); }}>Not you? Log out</a></div>
+          <div className="whobox-grid">
+            <label><span>CID</span><input className="tin" readOnly value={me.cid} /></label>
+            <label><span>Phone</span><input className="tin" readOnly value={localPhone(me.whatsapp) || '—'} /></label>
+            <label className="wide2"><span>Email</span><input className="tin" readOnly value={me.email || '—'} /></label>
+          </div></div>
+        : <>
         <SegmentedControl className="lookup-by" aria-label="Order with" value={by} onValueChange={v => { setBy(v); setErr(''); }} size="md"
           items={Object.entries(ORDER_BY).map(([value, x]) => ({ value, label: x.label }))} />
         <label className="flabel" htmlFor="ordCid">{by === 'cid' ? 'Your CID' : 'Your phone number'}</label>
         {by === 'cid'
           ? <Input key="cid" id="ordCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} autoComplete="off" clearable={false} />
-          : <Input key="phone" id="ordCid" ref={ref} required placeholder="01XXXXXXXXX" type="tel" inputMode="tel" autoComplete="tel" clearable={false}
-              defaultValue={me && me.whatsapp ? '0' + String(me.whatsapp).replace(/\D/g, '').slice(-10) : ''} />}
-        <p className="muted small">New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account</a> to get your CID, then come back to this plan.</p>
+          : <Input key="phone" id="ordCid" ref={ref} required placeholder="01XXXXXXXXX" type="tel" inputMode="tel" autoComplete="tel" clearable={false} />}
+        <p className="muted small">Have an account? <a href="#" onClick={e => { e.preventDefault(); onLogin(); }}>Log in</a> to fill this in. New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account</a>.</p>
+        </>}
         {needAddr && <>
           <label className="flabel">Billing address <span className="muted">({p.name} needs it on the invoice)</span></label>
           <input className="tin" name="address" required autoComplete="street-address" placeholder="e.g. House 12, Road 3, Agrabad" />
@@ -739,7 +837,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
 }
 
 /* ------------------------------ account ------------------------------ */
-function Account({ acc, onBack, onShop, onReview, onSwitch, onAvatar }) {
+function Account({ acc, onBack, onShop, onReview, onLogout, onAvatar }) {
   const { customer: c, purchases, subscriptions: subs, requests, summary: s } = acc;
   const [tab, setTab] = useState('subs');
   const [avOpen, setAvOpen] = useState(false); const [avSel, setAvSel] = useState(''); const [avBusy, setAvBusy] = useState(false); const [avErr, setAvErr] = useState('');
@@ -760,7 +858,7 @@ function Account({ acc, onBack, onShop, onReview, onSwitch, onAvatar }) {
           <div><div className="muted small">Welcome back</div><div className="acc-name">{c.name}</div>
             <div className="muted"><span className="mono">{c.cid}</span> · Member since {c.registeredAt} {c.status && c.status !== 'Active' && <Html html={badge(c.status)} />}</div>
             {(c.gender || c.occupation) && <div className="acc-tags">{c.gender && <span>{c.gender}</span>}{c.occupation && <span>{c.occupation}</span>}</div>}</div></div>
-        <div className="mrow"><Button variant="filled" onClick={onShop}>Order a product</Button><Button onClick={onReview}>Write a review</Button><Button onClick={onSwitch}>Switch CID</Button></div>
+        <div className="mrow"><Button variant="filled" onClick={onShop}>Order a product</Button><Button onClick={onReview}>Write a review</Button><Button onClick={onLogout}>Log out</Button></div>
       </div>
       <div className="stats3">
         <div className="stat"><div className="k">Active subscriptions</div><div className="v">{s.active}</div></div>
