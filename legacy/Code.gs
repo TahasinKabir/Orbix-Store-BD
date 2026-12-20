@@ -130,6 +130,8 @@ const CONFIG = {
   PRODUCT_CATALOG: [
     { match: /^netflix$/i, name: 'Netflix', category: 'OTT', url: 'https://www.netflix.com', plans: [
       ['Single Screen', 1, 350], ['TV', 1, 450], ['Full Account', 1, 0, { isCustomPrice: true }]] },
+    { match: /^youtube premium$/i, name: 'YouTube Premium', category: 'OTT', url: 'https://www.youtube.com/premium', plans: [
+      ['Student', 1, 295, { cost: 194.35 }], ['Individual', 1, 571, { cost: 320.85 }], ['Two-person', 1, 732, { cost: 481.85 }], ['Family', 1, 985, { cost: 734.85 }]] },
     { match: /^amazon prime/i, name: 'Amazon Prime Video', category: 'OTT', url: 'https://www.primevideo.com', plans: [
       ['Prime Video', 1, 99], ['Prime Video', 3, 199], ['Prime Video', 6, 399]] },
     { match: /^claude$/i, name: 'Claude', category: 'AI', url: 'https://claude.ai', plans: [
