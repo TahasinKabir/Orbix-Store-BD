@@ -124,7 +124,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.39';
+const SERVER_VERSION = '3.40';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -805,7 +805,7 @@ function adminCreateInvoice(token, b) {
     const start = parseDate_(it.startDate) || parseDate_(todayStr_());
     const days = num_(it.days);
     let expiry = parseDate_(it.expiryDate);
-    if (!expiry && days > 0) expiry = new Date(start.getTime() + days * 864e5);
+    if (!expiry && days > 0) { expiry = new Date(start.getTime()); expiry.setDate(expiry.getDate() + days); }
     if (!expiry && num_(it.months) > 0) expiry = addMonths_(start, num_(it.months));
     const costUsd = num_(it.costUsd);
     let cost = num_(it.cost);
@@ -2860,11 +2860,11 @@ function daysBetween_(a, b) {
   const x = String(a).split('-'), y = String(b).split('-');
   return Math.round((Date.UTC(+y[0], +y[1] - 1, +y[2]) - Date.UTC(+x[0], +x[1] - 1, +x[2])) / 864e5);
 }
+/** Every month is exactly 30 days (MONTH_DAYS): a 1-month plan from 20 Dec ends 19 Jan, 3 months = 90 days. */
+const MONTH_DAYS = 30;
 function addMonths_(d, months) {
   const r = new Date(d.getTime());
-  const day = r.getDate();
-  r.setMonth(r.getMonth() + months);
-  if (r.getDate() < day) r.setDate(0);
+  r.setDate(r.getDate() + Math.round(num_(months) * MONTH_DAYS));
   return r;
 }
 
