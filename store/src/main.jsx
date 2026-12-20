@@ -410,7 +410,10 @@ function HeroCarousel({ items, onOpen }) {
 const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, onRegister, onOpen }) {
   const icons = useMemo(() => {
     const seen = new Set();
-    return (catalog || []).filter(p => { const k = brandKey(p); if (seen.has(k)) return false; seen.add(k); return p.orderable !== false || (p.plans || []).length; }).slice(0, 12);
+    // Carousel order: Claude (Pro, not Team) first and in the middle on load, then ChatGPT, then Netflix, then the rest
+    const FIRST = [p => /claude/i.test(p.name) && !/team/i.test(p.name), p => /chatgpt|\bgpt\b/i.test(p.name), p => /netflix/i.test(p.name)];
+    const rank = p => { const i = FIRST.findIndex(f => f(p)); return i < 0 ? FIRST.length : i; };
+    return (catalog || []).map((p, i) => [p, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]).filter(p => { const k = brandKey(p); if (seen.has(k)) return false; seen.add(k); return p.orderable !== false || (p.plans || []).length; }).slice(0, 12);
   }, [catalog]);
   return (
     <section className="hero shell" id="top">
