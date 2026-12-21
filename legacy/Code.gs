@@ -144,7 +144,8 @@ const CONFIG = {
     { match: /^claude team$/i, name: 'Claude Team', category: 'AI', url: 'https://claude.ai', after: /^claude$/i, plans: [
       ['Team (per seat)', 1, 3650, { perSeat: true, minQuantity: 2 }], ['Team Max (5x)', 1, 19955], ['Team Ultra', 1, 0, { isCustomPrice: true }]] },
     { match: /^(gemini|google ai plus)/i, name: 'Gemini', rename: true, category: 'AI', url: 'https://gemini.google.com', plans: [
-      ['Plus (Shared)', 1, 250], ['Pro (Shared)', 1, 550], ['Pro (Personal)', 1, 3150], ['Ultra', 1, 10400]] },
+      ['Google AI Plus', 1, 250], ['Google AI Pro (Shared)', 1, 550], ['Google AI Pro (Personal)', 1, 3150],
+      ['Google AI Ultra 5x', 1, 10400], ['Google AI Ultra 20x', 1, 0, { isCustomPrice: true }]] },
     { match: /^elevenlabs$/i, name: 'ElevenLabs', category: 'AI', url: 'https://elevenlabs.io', plans: [
       ['Starter', 1, 1013, { features: ['30k credits/mo', '20 Studio Projects', 'Instant Voice Cloning', 'Access to Dubbing Studio',
         'Commercial License for Speech & Music', 'Everything in Free'] }],
