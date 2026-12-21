@@ -1140,12 +1140,14 @@
         <div class="muted" id="rqAuto" style="font-size:12px;margin:-4px 0 12px"></div>
         <div class="field"><label>Payment method</label>
           <div class="seg seg-2" id="rqPay">${methods.map((x, i) => `<button type="button" data-pm="${esc(x.name)}" class="${i === 0 ? 'on' : ''}">${pmLogo(x.name)}${esc(pmLabel(x.name))}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ' <small>no fee</small>'}</button>`).join('')}</div></div>
+        <div class="field"><label>Order source</label>${chSeg('rqCh', 'WhatsApp')}</div>
         <div id="rqSum" class="item"></div>
         <div class="field"><label>Note</label><input name="note" placeholder="Wants it from 10 Dec"></div>
         <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Create request</button></div>
         <div id="rqMsg"></div>
       </form>`);
-    let months = DUR_OPTS()[0], method = methods[0]?.name;
+    let months = DUR_OPTS()[0], method = methods[0]?.name, channel = 'WhatsApp';
+    bindChSeg($('#rqCh', m), ch => { channel = ch; });
     const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
     const isOther = () => $('#rqProd', m).value === '__other';
     const prod = () => prods.find(x => x.productId === $('#rqProd', m).value);
@@ -1209,7 +1211,7 @@
       const q = quote();
       if (!f.cid) { rqPick.focus(); return $('#rqMsg', m).innerHTML = `<div class="msg err">${rqPick.typed() ? 'No customer picked. Choose one from the list.' : 'Search and pick the customer by CID, email or phone.'}</div>`; }
       if (q.sell <= 0) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter a selling price.</div>';
-      f.months = months; f.method = method; f.price = q.sell; f.cost = $('#rqCost', m).value === '' ? '' : q.cost;
+      f.months = months; f.method = method; f.channel = channel; f.price = q.sell; f.cost = $('#rqCost', m).value === '' ? '' : q.cost;
       if (f.productId === '__other') f.plan = f.customPlan;
       if (!(plan() && plan().perSeat) || f.productId === '__other') delete f.qty;
       else if (Number(f.qty) < planMin(plan())) return $('#rqMsg', m).innerHTML = `<div class="msg err">Minimum ${planMin(plan())} seats for this plan.</div>`;
@@ -1780,7 +1782,7 @@
     return 'OID-' + String(max + 1).padStart(5, '0');
   }
   function renderNewInvoice(prefill){
-    if (prefill || !INV) INV = Object.assign({ cid: '', items: [blankItem()], discount: 0, discountPct: 0, method: CFG.methods[0].name, payStatus: 'due', paid: 0, trxId: '', notes: '', renewOf: [], emailInvoice: true }, prefill || {});
+    if (prefill || !INV) INV = Object.assign({ cid: '', channel: 'WhatsApp', items: [blankItem()], discount: 0, discountPct: 0, method: CFG.methods[0].name, payStatus: 'due', paid: 0, trxId: '', notes: '', renewOf: [], emailInvoice: true }, prefill || {});
     INV.items.forEach(it => { if (!it.dur) it.dur = it.days ? 'custom' : String(it.months || 1); if (!it.expiryDate) setExpiry(it); delete it.costUsd; delete it.usdRate; });
     const oid = INV.orderId || nextOid();
     $('#tab-newinv').innerHTML = `
@@ -1803,6 +1805,7 @@
           <div class="field"><label>Payment method</label>
             <div class="seg seg-2" id="iPm">${CFG.methods.map(x => `<button type="button" data-pm="${esc(x.name)}" class="${INV.method === x.name ? 'on' : ''}">${pmLogo(x.name)}${esc(pmLabel(x.name))}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ''}</button>`).join('')}</div></div>
           <div id="iWarn">${invWarn(INV.method)}</div>
+          ${INV.requestId ? '' : `<div class="field"><label>Order source <span class="muted" style="font-weight:400">· for the Live Sales feed</span></label>${chSeg('iCh', INV.channel || 'WhatsApp')}</div>`}
           <div class="field"><label>Discount (%)</label><div class="suffix-wrap"><input id="iDisc" type="number" min="0" max="100" step="0.01" value="${esc(INV.discountPct || '')}" placeholder="0"><span class="suffix">%</span></div></div>
           <label>Payment status</label>
           <div class="seg" id="iPay">
@@ -1830,6 +1833,7 @@
     } });
     $('#addItem').onclick = () => { INV.items.push(blankItem()); renderItems(); recalc();
       const last = $$('#items .oline').pop(); if (last) { last.classList.add('ol-new'); $('select', last)?.focus(); } };
+    if ($('#iCh')) bindChSeg($('#iCh'), ch => { INV.channel = ch; });
     $$('#iPm [data-pm]').forEach(b => b.onclick = () => { INV.method = b.dataset.pm; $$('#iPm [data-pm]').forEach(x => x.classList.toggle('on', x === b)); $('#iWarn').innerHTML = invWarn(INV.method); recalc(); });
     $('#iDisc').oninput = e => { INV.discountPct = e.target.value; recalc(); };
     $('#iPaid').oninput = e => { INV.paid = e.target.value; recalc(); };
@@ -2882,7 +2886,33 @@
   }
 
   /* ---------------- REQUESTS (from customer website and admin) ---------------- */
-  let REQ_F = 'Processing', REQ_P = '', REQ_Q = '';
+  let REQ_F = 'Processing', REQ_P = '', REQ_Q = '', REQ_LIVE = false;
+  /* ---- Live Sales feed (store #live) + Order Source ----
+     An order shows on the public store only after Approve Live. Only Done orders can be approved; vendor rows never. */
+  const CHANNELS = ['Website', 'WhatsApp', 'Facebook'];
+  const CH_ICO = { Website: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg>',
+    WhatsApp: WA_SVG, Facebook: INV_ICONS.fb };
+  const reqChannel = r => CHANNELS.includes(r.channel) ? r.channel : /Created by /.test(r.note || '') ? 'WhatsApp' : 'Website';
+  const chIcon = ch => `<span class="ch-ico ch-${esc(ch.toLowerCase())}">${CH_ICO[ch] || ''}</span>`;
+  const chSeg = (id, val) => `<div class="seg ch-seg" id="${id}" role="radiogroup" aria-label="Order source">${CHANNELS.map(c =>
+    `<button type="button" role="radio" aria-checked="${c === val}" data-ch="${c}" class="${c === val ? 'on' : ''}">${chIcon(c)}${c}</button>`).join('')}</div>`;
+  const bindChSeg = (root, onPick) => $$('[data-ch]', root).forEach(b => b.onclick = () => {
+    $$('[data-ch]', root).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); onPick(b.dataset.ch); });
+  const isLive = r => r.liveFeedApproved === 'true';
+  const liveAllowed = r => r && r.accountType !== 'Vendor';
+  const pendingLive = r => liveAllowed(r) && r.status === 'Done' && !isLive(r);
+  /** Approve Live (muted) / Live ✓ (green). Disabled until the order is Done. */
+  const liveBtn = r => !liveAllowed(r) ? '<span class="muted">—</span>'
+    : isLive(r) ? `<button type="button" class="live-pill" data-live="${esc(r.requestId)}" data-on="0" title="On the store's Live Sales feed. Click to hide it.">Live ✓</button>`
+    : `<button type="button" class="live-btn" data-live="${esc(r.requestId)}" data-on="1" ${r.status === 'Done' ? 'title="Show this sale on the store Live Sales feed (name, product and source only)"' : 'disabled title="Mark the order Done first"'}>Approve Live</button>`;
+  function setLive(id, on, btn, after){
+    return busy(btn, () => api('adminSetLiveFeed', id, on).then(q => {
+      const r = D.requests.find(x => x.requestId === id); if (r) Object.assign(r, { liveFeedApproved: q.liveFeedApproved, livePublishedAt: q.livePublishedAt, channel: q.channel || r.channel });
+      toast(on ? (r && r.orderId || id) + ' is live on the store' : (r && r.orderId || id) + ' hidden from the store');
+      if ($('#reqRows')) renderReqRows();
+      if (after) after(r);
+    }, e => toast(errMsg(e))));
+  }
   const REQ_STATUSES = [['all', 'All'], ['Processing', 'Processing'], ['Done', 'Done']];
   const squash = t => String(t || '').toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
   /** Icon-only chat buttons for a request row: shown only for contacts saved on the customer */
@@ -2952,27 +2982,31 @@
           <input id="reqQ" type="search" placeholder="Search OID, CID or name…" value="${esc(REQ_Q)}" autocomplete="off">
           <select id="reqS" aria-label="Status">${REQ_STATUSES.map(([v, l]) => `<option value="${v}" ${REQ_F === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <select id="reqP" aria-label="Product"><option value="">All products</option>${prods.map(p => `<option ${REQ_P === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+          <button type="button" class="live-filter" id="reqLive" aria-pressed="${REQ_LIVE}"><span class="live-dot" aria-hidden="true"></span>Pending Live <b id="reqLiveN"></b></button>
           <button class="btn ghost sm hidden" id="reqClear">Clear filters</button>
           <span class="muted" id="reqCountTxt"></span>
         </div>
-        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th class="oid-col">Order</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th>Status</th><th class="right">Actions</th></tr></thead>
+        <div class="scroll"><table class="tbl req-tbl"><thead><tr><th class="oid-col">Order</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th>Status</th><th>Live Feed</th><th class="right">Actions</th></tr></thead>
         <tbody id="reqRows"></tbody></table></div>
       </div>`;
     $('#reqQ').oninput = e => { REQ_Q = e.target.value; renderReqRows(); };
     $('#reqS').onchange = e => { REQ_F = e.target.value; renderReqRows(); };
     $('#reqP').onchange = e => { REQ_P = e.target.value; renderReqRows(); };
     fdrop($('#reqS')); fdrop($('#reqP'), { icon: 'cube', dots: false });
-    $('#reqClear').onclick = () => { REQ_Q = ''; REQ_F = 'all'; REQ_P = ''; $('#reqQ').value = ''; $('#reqS').value = 'all'; $('#reqP').value = ''; renderReqRows(); };
+    $('#reqLive').onclick = () => { REQ_LIVE = !REQ_LIVE; $('#reqLive').setAttribute('aria-pressed', REQ_LIVE); renderReqRows(); };
+    $('#reqClear').onclick = () => { REQ_Q = ''; REQ_F = 'all'; REQ_P = ''; REQ_LIVE = false; $('#reqLive').setAttribute('aria-pressed', false); $('#reqQ').value = ''; $('#reqS').value = 'all'; $('#reqP').value = ''; renderReqRows(); };
     $('#newReq').onclick = () => requestModal();
     renderReqRows();
   }
   function renderReqRows(){
     const q = REQ_Q.trim().toLowerCase(), qs = squash(REQ_Q);
     const list = D.requests.filter(r =>
-      (REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
+      (REQ_LIVE ? pendingLive(r) : REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
       (!q || [r.orderId, r.cid, r.name, r.requestId, r.accountEmail].join(' ').toLowerCase().includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
-    $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_F !== 'Processing'));
+    $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_LIVE || REQ_F !== 'Processing'));
+    const nPend = D.requests.filter(pendingLive).length;
+    $('#reqLiveN').textContent = nPend || ''; $('#reqLive').classList.toggle('has', nPend > 0);
     // Clean rows: order, customer, product / plan, price, status, View + one main action. Emails, CID, payment, Email live in View.
     $('#reqRows').innerHTML = list.map(r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
@@ -2980,9 +3014,11 @@
           <td>${isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : `<b>${esc(r.product)}</b>${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}`}</td>
           <td class="right nowrap">${isVendor(r) ? payDot(r) : ''}${reqMoney(r)}</td>
           <td>${badge(r.status)}</td>
+          <td class="nowrap"><div class="live-cell">${liveAllowed(r) ? `<span class="ch-mini" title="Order source: ${esc(reqChannel(r))}">${chIcon(reqChannel(r))}</span>` : ''}${liveBtn(r)}</div></td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${reqMainAct(r)}
             <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View details" aria-label="View details">${ICON_EYE}</button>
-          </div></td></tr>`).join('') || `<tr><td colspan="6" class="muted">No requests match.${D.requests.length ? ' Try <b>Clear filters</b>.' : ''}</td></tr>`;
+          </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">${REQ_LIVE ? 'Nothing waiting. Every Done order is already live.' : 'No requests match.' + (D.requests.length ? ' Try <b>Clear filters</b>.' : '')}</td></tr>`;
+    $$('#reqRows [data-live]').forEach(b => b.onclick = () => setLive(b.dataset.live, b.dataset.on === '1', b));
     $$('#reqRows [data-reqinv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.reqinv); if (r) reqInvoice(r); });
     $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
     $$('#reqRows [data-openinv]').forEach(b => b.onclick = () => openInvoice(b.dataset.openinv));
@@ -3028,6 +3064,10 @@
         ${r.invoiceId ? '' : `<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost sm" id="cpSave">Save price</button></div>`}</div>` : ''}
       <div class="field" style="margin-top:12px"><label>Status</label>
         <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>
+      ${isVendor(r) && !isCompanyReq(r) ? '' : `<div class="grid g2 live-box">
+        <div class="field"><label>Order source</label>${chSeg('rvCh', reqChannel(r))}</div>
+        <div class="field"><label>Live Sales feed <span class="muted" style="font-weight:400">· name, product and source only</span></label><div id="rvLive" class="live-cell">${liveBtn(r)}</div></div>
+      </div>`}
       <div class="row between" style="margin-top:14px">
         <button class="btn bad sm" id="rvDel">Remove</button>
         <div class="row"><a class="btn ghost sm" href="mailto:${esc(r.accountEmail)}">Email</a>
@@ -3048,6 +3088,7 @@
         .then(async q => { Object.assign(r, q); toast('Price saved'); await load(); }, err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
       if ($('#cpInv', m)) $('#cpInv', m).onclick = () => { r.price = Number($('#cpSell', m).value) || r.price; r.cost = Number($('#cpCost', m).value) || r.cost; companyInvoice(r); };
     }
+    bindLiveBox(m, r);
     $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
       if (b.dataset.st === r.status) return;
       busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast((r.orderId || r.requestId) + ' → ' + b.dataset.st); await load(); },
@@ -3058,6 +3099,13 @@
       busy(e.currentTarget, () => api('adminDeleteRequest', r.requestId).then(async () => { m.remove(); toast(r.requestId + ' removed'); await load(); },
         err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
     };
+  }
+  /** Order source + Live Sales toggle inside the order window */
+  function bindLiveBox(m, r){
+    if (!$('#rvCh', m)) return;
+    bindChSeg($('#rvCh', m), ch => api('adminSetOrderChannel', r.requestId, ch).then(() => { r.channel = ch; toast('Order source: ' + ch); if ($('#reqRows')) renderReqRows(); }, e => toast(errMsg(e))));
+    const wire = () => $$('#rvLive [data-live]', m).forEach(b => b.onclick = () => setLive(r.requestId, b.dataset.on === '1', b, x => { if (x) { $('#rvLive', m).innerHTML = liveBtn(x); wire(); } }));
+    wire();
   }
   /** '13:05' → '1:05 PM' (12-hour clock) */
   const time12 = hm => { const [h, mi] = String(hm || '').split(':').map(Number); if (isNaN(h)) return hm; return `${h % 12 || 12}:${String(mi || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -3095,6 +3143,10 @@
         ${row('<b>Final customer price</b>', `<b>${money(total)}</b>`, 'total')}</div>
       <div class="field" style="margin-top:12px"><label>Status</label>
         <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>
+      ${isVendor(r) && !isCompanyReq(r) ? '' : `<div class="grid g2 live-box">
+        <div class="field"><label>Order source</label>${chSeg('rvCh', reqChannel(r))}</div>
+        <div class="field"><label>Live Sales feed <span class="muted" style="font-weight:400">· name, product and source only</span></label><div id="rvLive" class="live-cell">${liveBtn(r)}</div></div>
+      </div>`}
       <div class="row between" style="margin-top:14px">
         <button class="btn bad sm" id="rvDel">Remove</button>
         <div class="row">${contactBtns(c, reqText(r))}
@@ -3102,6 +3154,7 @@
       </div>
       <div id="rvMsg"></div>`);
     bindCopy('.modal');
+    bindLiveBox(m, r);
     $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
       if (b.dataset.st === r.status) return;
       busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast((r.orderId || r.requestId) + ' → ' + b.dataset.st); await load(); },

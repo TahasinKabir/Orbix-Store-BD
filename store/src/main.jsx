@@ -144,6 +144,7 @@ function App() {
   const [me, setMe] = useState(readSession);          // signed-in customer { cid, name, avatar } (persists in localStorage)
   const [myCid, setMyCid] = useState(() => (readSession() || {}).cid || '');
   const [reviews, setReviews] = useState({ count: 0, average: 0, items: [] });
+  const [sales, setSales] = useState({ orders: 0, customers: 0, items: [] });   // Live Sales feed (#live)
   const [cidOpen, setCidOpen] = useState(false);
   const [loginThen, setLoginThen] = useState('');     // 'orders' → open My Orders after signing in
   const [order, setOrder] = useState(null);           // { p, plan }
@@ -156,7 +157,8 @@ function App() {
   useReveal();
   const loadCatalog = useCallback(() => run('getCatalog').then(setCatalog, e => setCatErr(errMsg(e))), []);
   const loadReviews = useCallback(() => run('getReviews').then(setReviews, () => {}), []);
-  useEffect(() => { loadCatalog(); loadReviews(); }, [loadCatalog, loadReviews]);
+  const loadSales = useCallback(() => fetch('/api/live-sales', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d && d.ok) setSales(d); }, () => {}), []);
+  useEffect(() => { loadCatalog(); loadReviews(); loadSales(); }, [loadCatalog, loadReviews, loadSales]);
 
   /* Views. Links to #sections go back to the store first. */
   const goHome = useCallback((hash) => {
@@ -225,7 +227,7 @@ function App() {
   /* Live refresh: a tiny fingerprint every second; data is fetched again only when it changed. Paused while hidden. */
   const accRef = useRef(acc); accRef.current = acc;
   useEffect(() => {
-    let last = { products: null, reviews: null, account: null }, busyNow = false;
+    let last = { products: null, reviews: null, sales: null, account: null }, busyNow = false;
     const tick = async () => {
       if (busyNow || document.hidden) return;
       busyNow = true;
@@ -240,9 +242,10 @@ function App() {
         }
         if (last.products !== null && v.products !== last.products) setCatalog(await run('getCatalog'));
         if (last.reviews !== null && v.reviews !== last.reviews) setReviews(await run('getReviews'));
+        if (last.sales !== null && v.sales !== last.sales) { const d = await fetch('/api/live-sales', { cache: 'no-store' }).then(r => r.json()); if (d && d.ok) setSales(d); }
         const same = accRef.current && accRef.current.customer.cid === cid;
         if (same && v.account && last.account !== null && v.account !== last.account) setAcc(await run('lookupCustomer', cid));
-        last = { products: v.products, reviews: v.reviews, account: same ? v.account : null };
+        last = { products: v.products, reviews: v.reviews, sales: v.sales, account: same ? v.account : null };
       } catch (e) { /* offline for a moment: next second */ }
       finally { busyNow = false; }
     };
@@ -256,11 +259,12 @@ function App() {
   const toProducts = useMemo(() => navLink('#products'), [navLink]);
 
   return (<>
-    <Nav onLink={navLink} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
+    <Nav onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
     {view === 'home' && <main key="home" className="viewfade">
       <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={setDetail} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
         onOrder={onOrder} onDetail={setDetail} cid={me ? me.cid : ''} />
+      <LiveSales data={sales} />
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
     </main>}
@@ -309,7 +313,7 @@ const SUN = HI.sun;
 const MOON = HI.moon;
 
 /* ------------------------------ nav (floating Liquid Glass) ------------------------------ */
-const Nav = memo(function Nav({ onLink, me, onMyOrders, onLogin, onLogout, onRegister }) {
+const Nav = memo(function Nav({ onLink, live, me, onMyOrders, onLogin, onLogout, onRegister }) {
   const [theme, toggleTheme] = useTheme();
   return (
     <header className="navwrap">
@@ -317,6 +321,7 @@ const Nav = memo(function Nav({ onLink, me, onMyOrders, onLogin, onLogout, onReg
         <a className="brand" href="#top" onClick={onLink('')} aria-label="Orbix home"><span className="brandlogo" role="img" aria-label="Orbix" /></a>
         <nav className="nav-links" aria-label="Main">
           <a href="#products" onClick={onLink('#products')}>Products</a>
+          {live && <a href="#live" className="nav-live" onClick={onLink('#live')}><span className="lv-dot sm" aria-hidden="true" />Live</a>}
           <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
           <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
         </nav>
@@ -549,6 +554,81 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
       </div>
     </Sheet>);
 }
+
+/* ------------------------------ live sales (#live) ------------------------------
+ * Orders an admin approved in Order Updates (Approve Live). The server sends only
+ * { id, customerFullName, product, plan, channel, publishedAt } from GET /api/live-sales; nothing else exists here.
+ * App refetches when /api/live's "sales" fingerprint changes (checked every second), so a new approval drops in at the top. */
+const LIVE_SHOW = 6;
+const CH_ICONS = {
+  Website: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></svg>,
+  WhatsApp: <span className="lv-svg" dangerouslySetInnerHTML={{ __html: WA_SVG }} />,
+  Facebook: <span className="lv-svg" dangerouslySetInnerHTML={{ __html: INV_ICONS.fb }} />,
+};
+function ago(iso, now) {
+  const t = Date.parse(iso); if (!t) return '';
+  const s = Math.max(0, (now - t) / 1000);
+  if (s < 60) return 'Just now';
+  const m = Math.floor(s / 60); if (m < 60) return m + (m === 1 ? ' min ago' : ' mins ago');
+  const h = Math.floor(m / 60); if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+  const d = Math.floor(h / 24); if (d < 30) return d + (d === 1 ? ' day ago' : ' days ago');
+  const mo = Math.floor(d / 30); return mo < 12 ? mo + (mo === 1 ? ' month ago' : ' months ago') : Math.floor(mo / 12) + (mo < 24 ? ' year ago' : ' years ago');
+}
+const planPill = x => { const pl = String(x.plan || '').replace(/\s*·\s*1 month$/i, '').trim();   // "Netflix · TV", longer terms stay ("· 3 months")
+  return pl && pl.toLowerCase() !== String(x.product || '').toLowerCase() ? x.product + ' · ' + pl : x.product; };
+
+const LiveSales = memo(function LiveSales({ data }) {
+  const [all, setAll] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const seen = useRef(null);                       // ids already on screen: anything new slides in at the top
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
+  useEffect(() => { setNow(Date.now()); }, [data]);
+  const items = data.items || [];
+  const fresh = useMemo(() => {
+    const prev = seen.current, out = new Set();
+    if (prev) items.forEach(x => { if (!prev.has(x.id)) out.add(x.id); });
+    seen.current = new Set(items.map(x => x.id));
+    return out;
+  }, [items]);
+  if (!items.length) return null;
+  const shown = all ? items : items.slice(0, LIVE_SHOW);
+  return (
+    <section className="sec lv-sec" id="live" aria-labelledby="live-h">
+      <div className="shell">
+        <div className="lv-box">
+          <div className="lv-head">
+            <div>
+              <span className="lv-badge"><span className="lv-dot" aria-hidden="true" />LIVE</span>
+              <h2 className="h lv-h" id="live-h">Delivered, live</h2>
+            </div>
+            <div className="lv-stats" aria-label="Live sales summary">
+              <span><b>{data.orders}</b> {data.orders === 1 ? 'Order' : 'Orders'} Delivered</span>
+              <span className="lv-sep" aria-hidden="true">·</span>
+              <span><b>{data.customers}</b> {data.customers === 1 ? 'Customer' : 'Customers'} Served</span>
+            </div>
+          </div>
+          <ul className="lv-list" aria-live="polite" aria-relevant="additions">
+            {shown.map(x => (
+              <li key={x.id} className={'lv-row' + (fresh.has(x.id) ? ' lv-new' : '')}>
+                {hasBrand({ name: x.product }) ? <Html as="div" className="iconwrap" html={brandIcon({ name: x.product })} />
+                  : <div className="bicon mono" aria-hidden="true">{initials(x.customerFullName)}</div>}
+                <div className="lv-main">
+                  <b className="lv-name">{x.customerFullName}</b>
+                  <div className="lv-tags">
+                    <span className="lv-pill">{planPill(x)}</span>
+                    <span className={'lv-ch lv-' + String(x.channel).toLowerCase()}>{CH_ICONS[x.channel] || CH_ICONS.Website}{x.channel}</span>
+                  </div>
+                </div>
+                <time className="lv-time" dateTime={x.publishedAt}>{ago(x.publishedAt, now)}</time>
+              </li>))}
+          </ul>
+          {items.length > LIVE_SHOW && <button type="button" className="lv-more" aria-expanded={all} onClick={() => setAll(v => !v)}>
+            {all ? 'Show less ↑' : `See all ${items.length} sales ↓`}</button>}
+        </div>
+      </div>
+    </section>);
+});
 
 /* ------------------------------ reviews ------------------------------ */
 const Reviews = memo(function Reviews({ data, onWrite }) {

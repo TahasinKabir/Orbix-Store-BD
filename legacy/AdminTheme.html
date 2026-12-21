@@ -1042,4 +1042,29 @@
 .tag-co-sm{font-size:10.5px;font-weight:600;letter-spacing:.02em;padding:1px 7px;border:1px solid var(--line,#e4e4e7);border-radius:999px;color:var(--muted,#71717a);white-space:nowrap}
 .pay-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;vertical-align:middle;position:relative;top:-1px}
 .pay-dot.ok{background:#30D158}.pay-dot.bad{background:#FF453A}
+/* Live Sales feed: Order Updates Live column, Pending Live filter, order source picker (3.60) */
+.live-cell{display:inline-flex;align-items:center;gap:8px}
+.live-btn,.live-pill{font:inherit;font-size:12px;font-weight:600;line-height:1;padding:7px 11px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,border-color .15s}
+.live-btn{background:transparent;color:var(--muted,#71717a);border:1px solid var(--line,#e4e4e7)}
+.live-btn:hover:not(:disabled){color:var(--text,#18181b);border-color:var(--line3,#a1a1aa)}
+.live-btn:disabled{opacity:.45;cursor:not-allowed}
+.live-pill{background:rgba(48,209,88,.14);color:#1f9d47;border:1px solid rgba(48,209,88,.45)}
+:root[data-theme=dark] .live-pill{color:#30D158}
+.live-pill:hover{background:rgba(48,209,88,.22)}
+.ch-ico{display:inline-flex;width:15px;height:15px;vertical-align:-3px;margin-right:6px}
+.ch-ico svg{width:100%;height:100%;fill:currentColor}
+.ch-ico.ch-website svg{fill:none}
+.ch-mini .ch-ico{margin:0;color:var(--muted,#71717a)}
+.ch-whatsapp{color:#25D366}.ch-facebook{color:#0866FF}
+.seg.ch-seg button{display:inline-flex;align-items:center;justify-content:center}
+.live-filter{display:inline-flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;border:1px solid var(--line,#e4e4e7);background:transparent;color:var(--muted,#71717a);cursor:pointer}
+.live-filter b{font-weight:700;color:var(--text,#18181b)}
+.live-filter[aria-pressed=true]{background:var(--ink,#000);color:var(--on-ink,#fff);border-color:var(--ink,#000)}
+.live-filter[aria-pressed=true] b{color:inherit}
+.live-dot{width:7px;height:7px;border-radius:50%;background:#30D158;position:relative;flex:none}
+.live-filter:not(.has) .live-dot{background:var(--line3,#a1a1aa)}
+.live-filter.has .live-dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:#30D158;animation:livePing 1.6s ease-out infinite}
+@keyframes livePing{0%{transform:scale(1);opacity:.7}100%{transform:scale(2.8);opacity:0}}
+@media (prefers-reduced-motion:reduce){.live-filter .live-dot::after{animation:none}}
+.live-box{margin-top:4px}
 </style>

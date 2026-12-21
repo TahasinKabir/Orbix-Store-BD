@@ -113,6 +113,8 @@ app.use('/api/passkey', require('./lib/passkeys').router);
 const LIVE_SQL = `SELECT
   (SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t.product_id), '')) FROM products t) AS products,
   (SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t.review_id), '')) FROM reviews t WHERE t.status = 'Approved') AS reviews,
+  (SELECT md5(coalesce(string_agg(t.request_id || t.live_published_at || t.channel || t.product || t.plan || t.name, '|' ORDER BY t.request_id), ''))
+     FROM requests t WHERE t.live_feed_approved = 'true') AS sales,
   CASE WHEN $1 = '' THEN NULL ELSE md5(concat_ws('#',
     (SELECT string_agg(t::text, '|' ORDER BY t.cid) FROM customers t WHERE t.cid = $1),
     (SELECT string_agg(t::text, '|' ORDER BY t.invoice_id) FROM invoices t WHERE t.cid = $1),
@@ -129,8 +131,39 @@ app.get('/api/live', async (req, res) => {
     await maybePurge();
     const { rows } = await getPool().query(LIVE_SQL, [cid, today]);
     let build = ''; try { build = storeBundle().v; } catch (e) {}   // open pages reload themselves when this changes
-    res.json({ ok: true, products: rows[0].products, reviews: rows[0].reviews, account: rows[0].account, build });
+    res.json({ ok: true, products: rows[0].products, reviews: rows[0].reviews, sales: rows[0].sales, account: rows[0].account, build });
   } catch (e) { console.error('[live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
+});
+
+/* ------------------------- public Live Sales feed (store #live) -------------------------
+ * GET /api/live-sales  →  {"ok":true,"orders":N,"customers":N,"items":[{id,customerFullName,product,plan,channel,publishedAt}]}
+ * Only orders an admin approved (live_feed_approved = 'true'). The SELECT names every column it sends, so CID, email, phone,
+ * address and prices can never leak; id is a one-way hash, not the request or order number. One lock-free read, like /api/live.
+ * The store fetches it on load and again only when /api/live's "sales" fingerprint changes.
+ */
+const SALES_SQL = `SELECT md5('orbix-live:' || r.request_id) AS id,
+    coalesce(nullif(c.name, ''), r.name) AS name, r.product, r.plan, r.channel, r.live_published_at, r.note
+  FROM requests r LEFT JOIN customers c ON c.cid = r.cid AND r.cid <> ''
+  WHERE r.live_feed_approved = 'true' AND r.account_type <> 'Vendor'
+  ORDER BY r.live_published_at DESC, r.request_id DESC LIMIT 200`;
+const CHANNELS = ['Website', 'WhatsApp', 'Facebook'];
+app.get('/api/live-sales', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await ensureSchema();
+    const { rows } = await getPool().query(SALES_SQL);
+    const all = await getPool().query(`SELECT count(*)::int AS orders, count(DISTINCT coalesce(nullif(cid, ''), name))::int AS customers
+      FROM requests WHERE live_feed_approved = 'true' AND account_type <> 'Vendor'`);
+    const items = rows.map(r => ({
+      id: String(r.id).slice(0, 16),
+      customerFullName: String(r.name || '').trim(),
+      product: String(r.product || ''),
+      plan: String(r.plan || ''),
+      channel: CHANNELS.includes(r.channel) ? r.channel : /Created by /.test(r.note || '') ? 'WhatsApp' : 'Website',
+      publishedAt: String(r.live_published_at || ''),
+    }));
+    res.json({ ok: true, orders: all.rows[0].orders, customers: all.rows[0].customers, items });
+  } catch (e) { console.error('[live-sales] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 
 /* ------------------------- admin notifications -------------------------
@@ -138,7 +171,7 @@ app.get('/api/live', async (req, res) => {
  * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
-const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
+const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL', 'LIVE_APPROVE', 'LIVE_HIDE', 'ORDER_SOURCE'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
 async function adminSession(req, res) {
   const token = String(req.get('x-admin-token') || '').trim().slice(0, 200);
   res.set('Cache-Control', 'no-store');

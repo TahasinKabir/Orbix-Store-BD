@@ -164,7 +164,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.59';
+const SERVER_VERSION = '3.60';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -215,11 +215,13 @@ const SHEETS = {
     headers: ['Request ID', 'Date', 'CID', 'Customer Name', 'WhatsApp', 'Product ID', 'Product', 'Plan', 'Months',
               'Price', 'Cost', 'Payment Method', 'Customer Note', 'Status', 'Invoice ID', 'Handled By',
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
-              'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)'],
+              'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)',
+              'Order Source', 'Live Feed Approved', 'Live Published At'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
-              'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson'],
+              'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson',
+              'channel', 'liveFeedApproved', 'livePublishedAt'],
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -289,7 +291,7 @@ function doPost(e) {
     adminSaveAdmin: adminSaveAdmin, adminRemoveAdmin: adminRemoveAdmin, adminSaveContact: adminSaveContact,
     adminAddExpense: adminAddExpense, adminDeleteExpense: adminDeleteExpense,
     adminSaveProduct: adminSaveProduct, adminDeleteProduct: adminDeleteProduct,
-    adminUpdateRequest: adminUpdateRequest, adminDeleteRequest: adminDeleteRequest, adminSavePolicy: adminSavePolicy,
+    adminUpdateRequest: adminUpdateRequest, adminDeleteRequest: adminDeleteRequest, adminSetLiveFeed: adminSetLiveFeed, adminSetOrderChannel: adminSetOrderChannel, adminSavePolicy: adminSavePolicy,
     adminSendEmail: adminSendEmail, adminCreateRequest: adminCreateRequest, adminRenewalDraft: adminRenewalDraft, adminMarkReminderSent: adminMarkReminderSent, adminSetReminderDeclined: adminSetReminderDeclined, adminSetReminderReply: adminSetReminderReply, adminGetQr: adminGetQr, adminSaveSettings: adminSaveSettings,
     adminMonthlyReport: adminMonthlyReport, adminEmailMonthlyReport: adminEmailMonthlyReport,
     adminSaveReadyMail: adminSaveReadyMail, adminAssignReadyMail: adminAssignReadyMail,
@@ -924,6 +926,19 @@ function adminCreateInvoice(token, b) {
     if (customer.status === 'Inactive') updateRow_(SHEETS.CUSTOMERS, cid, { status: 'Active' });
     if (b.requestId && findBy_(SHEETS.REQUESTS, 'requestId', b.requestId)) {
       updateRow_(SHEETS.REQUESTS, b.requestId, { status: 'Done', invoiceId: invoiceId, handledBy: admin });
+    } else {
+      // A manual order (New Order) also gets an Order Updates row, Done and linked to its invoice, so it carries
+      // its Order Source (Website / WhatsApp / Facebook) and can be approved for the public Live Sales feed.
+      ensureHeaders_(SHEETS.REQUESTS);
+      const first = items[0];
+      appendRow_(SHEETS.REQUESTS, { requestId: nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5), orderId: orderId, date: new Date(),
+        cid: cid, name: customer.name, whatsapp: customer.whatsapp || '', productId: '',
+        product: items.map(function (x) { return x.service; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' + '),
+        plan: items.length > 1 ? items.map(function (x) { return x.plan; }).join(' + ') : first.plan, months: first.months || '',
+        price: calc.subtotal - calc.discount, cost: sum_(items, 'cost'), method: calc.method, note: 'Manual order (New Order)', status: 'Done',
+        invoiceId: invoiceId, handledBy: admin, fee: calc.fee, feeCost: calc.feeCost, total: calc.total,
+        profit: round2_(calc.subtotal - calc.discount - sum_(items, 'cost') + calc.fee - calc.feeCost),
+        channel: orderChannel_(b.channel), liveFeedApproved: '' });
     }
     [].concat(b.renewOf || []).forEach(function (subId) {
       if (subId && findBy_(SHEETS.SUBS, 'subId', subId)) updateRow_(SHEETS.SUBS, subId, { status: 'Renewed' });
@@ -1400,7 +1415,7 @@ function adminCreateRequest(token, r) {
   }
   if (plan.cost < 0) throw new Error('Costing price cannot be negative.');
   if (r.method && !methodByName_(r.method)) throw new Error('Choose Bank or bKash.');
-  const res = createRequest_(c, p, plan, normalizePaymentMethod_(clean_(r.method)), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin });
+  const res = createRequest_(c, p, plan, normalizePaymentMethod_(clean_(r.method)), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin, channel: r.channel });
   return res;
 }
 
@@ -2111,7 +2126,7 @@ function submitVendorRequest(f) {
     appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: '', name: VENDOR_TAG_, whatsapp: '',
       productId: '', product: VENDOR_TAG_, plan: 'Account request', months: '', price: 0, cost: 0,
       method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: 0, feeCost: 0, total: 0, profit: 0,
-      accountType: 'Vendor', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false' });
+      accountType: 'Vendor', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false', channel: 'Website' });
     return { requestId: id, orderId: orderId };
   });
   log_('vendor', 'VENDOR_REQUEST', res.orderId + ' · ' + VENDOR_TAG_ + ' · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice');
@@ -2246,7 +2261,7 @@ function submitCompanyRequest(f) {
       productId: prod.productId || '', product: prod.name, plan: planText, months: plan.months || 1, price: q.price, cost: q.cost,
       method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false',
-      accountsJson: needAddr ? JSON.stringify(accts) : '' });
+      accountsJson: needAddr ? JSON.stringify(accts) : '', channel: 'Website' });
     // Claude / ChatGPT emails join the company's account cards with the next Sub-CID; every email joins its email list
     const list = String(c.emails || '').split(/[\s,;]+/).filter(String);
     const upd = {};
@@ -2386,7 +2401,8 @@ function createRequest_(c, p, plan, methodName, note, src) {
     appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
       productId: p.productId, product: p.name, plan: plan.name, months: plan.months, price: plan.price, cost: plan.cost,
       method: methodName || '', note: clean_(note), status: 'Processing', invoiceId: '', handledBy: '',
-      fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit });
+      fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
+      channel: src.by ? orderChannel_(src.channel) : 'Website', liveFeedApproved: '' });
     return { requestId: id, orderId: orderId, product: p.name, plan: plan.name, price: plan.price, months: plan.months, total: q.total, profit: q.profit };
   });
   // The website's admin panel turns Log lines into notifications (bell + pop-up): NEW_ORDER = new customer, REQUEST = existing customer.
@@ -2477,7 +2493,45 @@ function adminDeleteProduct(token, id) {
 function adminUpdateRequest(token, id, status) {
   const admin = requireAdmin_(token);
   if (['Processing', 'Done'].indexOf(status) < 0) throw new Error('Status must be Processing or Done.');
-  updateRow_(SHEETS.REQUESTS, id, { status: status, handledBy: admin });
+  const patch = { status: status, handledBy: admin };
+  if (status !== 'Done') { patch.liveFeedApproved = ''; patch.livePublishedAt = ''; }   // only delivered orders stay on the Live Sales feed
+  updateRow_(SHEETS.REQUESTS, id, patch);
+  return true;
+}
+
+/* ======================= LIVE SALES FEED (store #live) =======================
+ * Every order carries an Order Source: Website (store checkout, company portal), WhatsApp or Facebook (picked in the
+ * admin's New Order / New request; WhatsApp by default). Nothing is public until an admin approves it in Order Updates.
+ * The store reads approved rows through GET /api/live-sales (app.js), which returns only
+ * { id, customerFullName, product, plan, channel, publishedAt }: never CID, email, phone, address or any price.
+ */
+const ORDER_CHANNELS_ = ['Website', 'WhatsApp', 'Facebook'];
+function orderChannel_(v) {
+  const c = String(v || '').trim().toLowerCase();
+  return ORDER_CHANNELS_.filter(function (x) { return x.toLowerCase() === c; })[0] || 'WhatsApp';
+}
+/** Approve (on = true) or hide (on = false) an order on the public Live Sales feed. Only Done orders can go live. */
+function adminSetLiveFeed(token, id, on) {
+  const admin = requireAdmin_(token);
+  id = String(id || '');
+  return withLock_(function () {
+    const r = findBy_(SHEETS.REQUESTS, 'requestId', id) || fail_('Order ' + id + ' not found.');
+    if (String(r.accountType) === 'Vendor') throw new Error('Vendor requests cannot go on the Live Sales feed.');
+    if (on && reqStatus_(r.status) !== 'Done') throw new Error('Mark the order Done before approving it for the Live Sales feed.');
+    const patch = on ? { liveFeedApproved: 'true', livePublishedAt: new Date().toISOString() } : { liveFeedApproved: '', livePublishedAt: '' };
+    if (!r.channel) patch.channel = r.handledBy && /Created by /.test(r.note || '') ? 'WhatsApp' : 'Website';
+    updateRow_(SHEETS.REQUESTS, id, patch);
+    log_(admin, on ? 'LIVE_APPROVE' : 'LIVE_HIDE', (r.orderId || id) + ' · ' + r.name + ' · ' + r.product);
+    return Object.assign({}, r, patch, { status: reqStatus_(r.status) });
+  });
+}
+/** Change where an order came from (Order Updates → View) */
+function adminSetOrderChannel(token, id, channel) {
+  const admin = requireAdmin_(token);
+  if (ORDER_CHANNELS_.indexOf(String(channel)) < 0) throw new Error('Order source must be Website, WhatsApp or Facebook.');
+  findBy_(SHEETS.REQUESTS, 'requestId', String(id || '')) || fail_('Order not found.');
+  updateRow_(SHEETS.REQUESTS, String(id), { channel: String(channel) });
+  log_(admin, 'ORDER_SOURCE', id + ' → ' + channel);
   return true;
 }
 
