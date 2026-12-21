@@ -610,6 +610,9 @@
   const allServices = extra => [...new Set([...(D ? D.products.map(p => p.name) : []), ...CFG.services, ...(extra ? [extra] : [])])];
 
   const custOf = cid => D.customers.find(c => c.cid === cid) || { cid, name: '?' };
+  /* Demo data (Settings → Demo data): rows flagged isDemo, or anything that belongs to a demo customer. Admin only, never on the store. */
+  const isDemoRow = x => !!x && (x.isDemo === 'true' || (!!x.cid && /^CID-(DEMO|COMP)\d{2}$/.test(x.cid) && D.customers.some(c => c.cid === x.cid && c.isDemo === 'true')));
+  const demoTag = x => isDemoRow(x) ? '<span class="demo-tag" title="Demo data. Settings → Demo data → Clear demo data removes it.">DEMO</span>' : '';
   /** Customer avatar (saved one, or the default for their gender); initials when there's no gender */
   function custAvImg(c, size){
     const src = custAvatar(c.avatar || custAvatarFor(c.gender, c.cid));
@@ -1296,7 +1299,7 @@
     const isCo = c.type === 'Company', em = String(c.email || '');
     return `<tr class="cd-tr" data-state="${custState(c)}">
       <td><div class="cd-who">${custAvImg(c, 36)}<div class="cd-id">
-        <div class="cd-name" title="${esc(c.name)}">${esc(nameCase(c.name))}</div>
+        <div class="cd-name${isDemoRow(c) ? ' has-demo' : ''}" title="${esc(c.name)}"><span class="cd-nm">${esc(nameCase(c.name))}</span>${demoTag(c)}</div>
         <div class="cd-cid"><span class="cp">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</span>${isCo ? `<span class="cd-rep"> · Company${c.repName ? ' · ' + esc(c.repName) : ''}</span>` : ''}</div>
         ${custStatusLine(c)}</div></div></td>
       <td>${em ? `<div class="cd-em"><span class="cp"><span class="cd-em-t" data-tip="${esc(em)}">${esc(em)}</span>${copyBtn(em, 'email')}</span></div>${isCo && c.emails ? `<div class="cd-sub">${String(c.emails).split(',').length} emails</div>` : ''}` : '<span class="cd-dash">—</span>'}</td>
@@ -1390,14 +1393,14 @@
     const f = (k, v) => `<div><label>${k}</label><div>${v || '—'}</div></div>`;
     const sum = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
-    const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0" id="cvTitle">${esc(nameCase(c.name))} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${c.deleteInHours !== undefined ? '' : isActiveCust(c) ? '<span class="cv-act on"><i></i>Active</span>' : '<span class="cv-act off"><i></i>Inactive</span>'}</h3>
+    const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0" id="cvTitle">${esc(nameCase(c.name))}${demoTag(c)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${c.deleteInHours !== undefined ? '' : isActiveCust(c) ? '<span class="cv-act on"><i></i>Active</span>' : '<span class="cv-act off"><i></i>Inactive</span>'}</h3>
         <div class="muted"><span class="cp mono">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</span> · customer since ${esc(fmtWhen(c.registeredAt))}</div>${c.deleteInHours !== undefined ? delTag(c) : ''}</div></div>
         <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit customer</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn sm" id="cvInv">Create invoice</button><button class="btn ghost sm icon-only cv-x" data-close aria-label="Close" data-tip="Close (Esc)">${ICON_XS}</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
           ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
           ${f('Type', esc(c.type || 'Individual'))}
-          ${f('WhatsApp', c.whatsapp ? `<span class="cp">+${esc(c.whatsapp)}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>` : '')}
+          ${f('WhatsApp', c.whatsapp ? `<span class="cp">+${esc(String(c.whatsapp).replace(/^\+/, ''))}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>` : '')}
           ${f('Messenger', msgrUrl(c.messenger) ? `<span class="cp"><a href="${esc(msgrUrl(c.messenger))}" target="_blank" rel="noopener">${esc(msgrHandle(c.messenger))}</a>${copyIcon(msgrUrl(c.messenger), 'Messenger link')}</span>` : '')}
           ${f('Email', c.email ? `<span class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</span>` : '')}
           ${f('Plan wanted', esc(c.product))}
@@ -2432,7 +2435,7 @@
         </div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="hide-sm">Items</th><th class="hide-sm">Method</th><th>Total</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>
         ${list.map(b => `<tr><td class="mono nowrap">${esc(b.invoiceId)}${b.orderId ? `<div>${oidTag(b.orderId, 'sm')}</div>` : ''}<div class="muted">${esc(String(b.date).slice(0,10))}</div></td>
-          <td><b>${esc(b.name)}</b><div class="muted mono">${esc(b.cid)}</div></td>
+          <td><b>${esc(b.name)}</b>${demoTag(b)}<div class="muted mono">${esc(b.cid)}</div></td>
           <td class="hide-sm" style="max-width:260px">${esc(b.itemsText)}</td><td class="hide-sm">${methodBadge(b.method)}</td>
           <td>${money(b.total)}<div class="muted" style="font-size:11px">profit ${money(b.profit)}</div></td><td>${money(b.due)}</td><td>${badge(b.status)}</td>
           <td class="right"><button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" title="View" aria-label="View">${ICON_EYE}</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No invoices.</td></tr>'}
@@ -2528,7 +2531,7 @@
         </div>
         <div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Plan</th><th>Expiry</th><th>Status</th><th class="hide-sm">Last reminder</th><th></th></tr></thead><tbody>
         ${list.map(s => { const c = custOf(s.cid); return `<tr>
-          <td><b>${esc(s.name)}</b><div class="muted mono">${esc(s.cid)}</div></td>
+          <td><b>${esc(s.name)}</b>${demoTag(s)}<div class="muted mono">${esc(s.cid)}</div></td>
           <td>${esc(s.service)}${s.plan ? `<div class="muted">${esc(s.plan)}</div>` : ''}<div class="muted">${money(s.price)}</div></td>
           <td>${esc(s.expiryDate)}<div class="muted">${s.daysLeft == null ? '' : s.daysLeft >= 0 ? s.daysLeft + ' day(s) left' : 'expired ' + (-s.daysLeft) + ' day(s) ago'}</div></td>
           <td>${subBadge(s)}</td>
@@ -3010,7 +3013,7 @@
     // Clean rows: order, customer, product / plan, price, status, View + one main action. Emails, CID, payment, Email live in View.
     $('#reqRows').innerHTML = list.map(r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
-          <td><div class="row req-who">${isCompanyReq(r) ? `<b>${esc(r.name)}</b><span class="tag-co-sm">Company</span>` : isVendor(r) ? `<b>${esc(r.accountEmail)}</b><span class="tag-co-sm">Vendor</span>` : `<b>${esc(r.name)}</b>`}</div></td>
+          <td><div class="row req-who">${isCompanyReq(r) ? `<b>${esc(r.name)}</b><span class="tag-co-sm">Company</span>` : isVendor(r) ? `<b>${esc(r.accountEmail)}</b><span class="tag-co-sm">Vendor</span>` : `<b>${esc(r.name)}</b>`}${demoTag(r)}</div></td>
           <td>${isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : `<b>${esc(r.product)}</b>${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}`}</td>
           <td class="right nowrap">${isVendor(r) ? payDot(r) : ''}${reqMoney(r)}</td>
           <td>${badge(r.status)}</td>
@@ -3410,6 +3413,46 @@
     catch (e) { TEAM = null; }
   }
 
+  /* ---------- Demo data: seed 50 demo users + ~70 linked orders, or remove every demo row (Main admin only) ---------- */
+  function demoCounts(){
+    const n = a => (a || []).filter(isDemoRow).length;
+    const users = n(D.customers), cos = (D.customers || []).filter(c => isDemoRow(c) && c.type === 'Company').length;
+    const reqs = n(D.requests), inv = n(D.invoices), hist = (D.invoices || []).filter(b => isDemoRow(b) && !D.requests.some(r => r.invoiceId === b.invoiceId)).length;
+    return { users, cos, orders: reqs + hist, invoices: inv, subs: n(D.subscriptions), live: (D.requests || []).filter(r => isDemoRow(r) && r.liveFeedApproved === 'true').length };
+  }
+  function demoCardBody(isMain){
+    const k = demoCounts(), on = k.users > 0;
+    return `<div class="demo-head"><div><h3 style="margin:0">Demo data</h3>
+        <div class="demo-sub">50 test accounts (40 people CID-DEMO01–40, 10 companies CID-COMP01–10) with ~70 linked orders across every product, plan, payment and order state. Every demo row is tagged <span class="demo-tag">DEMO</span> in the admin.</div></div>
+        <span class="demo-state ${on ? 'on' : ''}"><i aria-hidden="true"></i>${on ? 'Loaded' : 'Not loaded'}</span></div>
+      ${on ? `<div class="demo-stats">${[['Users', k.users], ['Companies', k.cos], ['Orders', k.orders], ['Invoices', k.invoices], ['Subscriptions', k.subs], ['On #live', k.live]]
+        .map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''}
+      ${on && k.live ? `<div class="demo-warn">${k.live} demo sale${k.live === 1 ? ' is' : 's are'} showing on the public store's Live Sales feed right now. Clear demo data before launch.</div>` : ''}
+      <div class="demo-acts">
+        <button type="button" class="demo-btn" id="demoSeed" ${!isMain || on ? 'disabled' : ''}>Seed 50 Demo Users</button>
+        <button type="button" class="demo-btn bad" id="demoClear" ${!isMain || !on ? 'disabled' : ''}>Clear Demo Data</button>
+        <span class="demo-note">${!isMain ? 'Only the Main admin can seed or clear demo data.' : on ? 'Already seeded: seeding again is blocked so nothing is duplicated.' : 'Adds only demo rows. Nothing real is changed, and no emails are sent.'}</span></div>`;
+  }
+  const closeBox = m => m.remove();
+  function bindDemoCard(isMain){
+    const card = $('#setDemo'); if (!card || !isMain) return;
+    const redraw = () => { card.innerHTML = demoCardBody(isMain); bindDemoCard(isMain); };
+    const seed = $('#demoSeed', card), clear = $('#demoClear', card);
+    if (seed) seed.onclick = () => busy(seed, async () => {
+      try { const r = await api('adminSeedDemo'); await load(); redraw();
+        toast(r.already ? 'Demo data is already loaded' : `Added ${r.users} demo users, ${r.orders} orders, ${r.invoices} invoices`); }
+      catch (e) { toast(errMsg(e)); } });
+    if (clear) clear.onclick = () => {
+      const k = demoCounts();
+      const m = modal(`<h3 style="margin:0 0 8px">Clear demo data?</h3>
+        <p class="muted" style="margin:0 0 12px">This permanently deletes only records tagged demo: ${k.users} demo users, ${k.orders} orders, ${k.invoices} invoices and ${k.subs} subscriptions, plus anything made for a demo customer while testing. Real customers and orders are not touched.</p>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn bad" id="demoGo">Delete demo data</button></div>`);
+      $('#demoGo', m).onclick = e => busy(e.currentTarget, async () => {
+        try { const r = await api('adminClearDemo'); closeBox(m); await load(); redraw();
+          toast(`Removed ${r.removed.users} demo users and ${r.removed.orders} orders`); }
+        catch (err) { toast(errMsg(err)); } });
+    };
+  }
   async function renderSettings(){
     const el = $('#tab-settings');
     if (!TEAM) { el.innerHTML = '<div class="muted">Loading settings…</div>'; await loadTeam(); }
@@ -3420,7 +3463,7 @@
     el.innerHTML = `
       <div class="settings-nav chips" style="margin-bottom:14px">
         <a class="chip-btn" href="#setProfile">Profile</a><a class="chip-btn" href="#setMsg">Messages</a><a class="chip-btn" href="#setBiz">Business &amp; payments</a>
-        <a class="chip-btn" href="#teamCard">Admin team</a><a class="chip-btn" href="#setPolicy">Policy</a></div>
+        <a class="chip-btn" href="#teamCard">Admin team</a><a class="chip-btn" href="#setPolicy">Policy</a><a class="chip-btn" href="#setDemo">Demo data</a></div>
       <div class="grid g2">
         <div class="card" id="setProfile"><h3>My profile <span class="badge ${isMain ? 'b-New' : 'b-Renewed'}">${isMain ? 'Main admin' : 'Admin'}</span></h3>
           <form id="meForm">
@@ -3504,6 +3547,8 @@
           <form id="polForm"><textarea id="polText" style="min-height:200px" placeholder="Write your Policy & Rules — one rule per line">${esc(CFG.policy || '')}</textarea>
           <div class="row" style="margin-top:10px"><button class="btn" type="submit">Save Policy &amp; Rules</button><span class="muted" style="font-size:12px">Shows on the customer registration form right away.</span></div>
           <div id="polMsg"></div></form></div>
+
+        <div class="card demo-card" style="grid-column:1/-1" id="setDemo">${demoCardBody(isMain)}</div>
       </div>`;
     const msg = (id, ok, t) => $(id).innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${esc(t)}</div>`;
     let newAv = me.avatar || '';
@@ -3540,6 +3585,7 @@
     $('#polForm').onsubmit = async e => { e.preventDefault(); const t = $('#polText').value;
       try { await busy(e.submitter, () => api('adminSavePolicy', t)); CFG.policy = t.trim(); msg('#polMsg', 1, 'Saved. Customers will see the new Policy & Rules.'); }
       catch (err) { msg('#polMsg', 0, errMsg(err)); } };
+    bindDemoCard(isMain);
     pkCard();
     $('#pkAdd').onclick = async e => { $('#pkMsg').innerHTML = '';
       try { const r = await busy(e.currentTarget, pkAddDevice); if (r) { toast('Added ' + r.name); pkCard(); } }

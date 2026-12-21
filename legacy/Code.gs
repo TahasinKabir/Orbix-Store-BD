@@ -164,7 +164,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.60';
+const SERVER_VERSION = '3.61';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -173,35 +173,35 @@ const SHEETS = {
     headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
               'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
               'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar',
-              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)'],
+              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo'],
     keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
               'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
               'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar',
-              'coSellPrice', 'coCostPrice', 'coPricesJson'],
+              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo'],
     textCols: [1, 3, 8],
   },
   BILLS: {
     name: 'Invoices',
     headers: ['Invoice ID', 'Date', 'CID', 'Customer Name', 'Items', 'Subtotal', 'Discount', 'Payment Method',
-              'Charge %', 'Charge', 'Total', 'Paid', 'Due', 'Status', 'Notes', 'Created By', 'Items JSON', 'Cost', 'Profit', 'Charge ৳ (flat)', 'Charge Cost', 'Order ID'],
+              'Charge %', 'Charge', 'Total', 'Paid', 'Due', 'Status', 'Notes', 'Created By', 'Items JSON', 'Cost', 'Profit', 'Charge ৳ (flat)', 'Charge Cost', 'Order ID', 'Demo'],
     keys:    ['invoiceId', 'date', 'cid', 'name', 'itemsText', 'subtotal', 'discount', 'method',
-              'feePct', 'fee', 'total', 'paid', 'due', 'status', 'notes', 'createdBy', 'itemsJson', 'cost', 'profit', 'feeFlat', 'feeCost', 'orderId'],
+              'feePct', 'fee', 'total', 'paid', 'due', 'status', 'notes', 'createdBy', 'itemsJson', 'cost', 'profit', 'feeFlat', 'feeCost', 'orderId', 'isDemo'],
     textCols: [1, 3],
   },
   PAYMENTS: {
     name: 'Payments',
-    headers: ['Payment ID', 'Date', 'Invoice ID', 'CID', 'Amount', 'Method', 'TrxID / Ref', 'Received By'],
-    keys:    ['paymentId', 'date', 'invoiceId', 'cid', 'amount', 'method', 'trxId', 'receivedBy'],
+    headers: ['Payment ID', 'Date', 'Invoice ID', 'CID', 'Amount', 'Method', 'TrxID / Ref', 'Received By', 'Demo'],
+    keys:    ['paymentId', 'date', 'invoiceId', 'cid', 'amount', 'method', 'trxId', 'receivedBy', 'isDemo'],
     textCols: [1, 3, 4, 7],
   },
   SUBS: {
     name: 'Subscriptions',
     headers: ['Sub ID', 'CID', 'Customer Name', 'Service', 'Plan', 'Start Date', 'Expiry Date', 'Price',
               'Invoice ID', 'Status', 'Last Reminder', 'Reminders Sent', 'Cost', 'Manual Reminder At', 'Manual Reminder Via', 'Declined At',
-              'Reply Status', 'Reply Note', 'Reply Check Back', 'Reply At'],
+              'Reply Status', 'Reply Note', 'Reply Check Back', 'Reply At', 'Demo'],
     keys:    ['subId', 'cid', 'name', 'service', 'plan', 'startDate', 'expiryDate', 'price',
               'invoiceId', 'status', 'lastReminder', 'remindersSent', 'cost', 'nudgeAt', 'nudgeVia', 'declinedAt',
-              'replyStatus', 'replyNote', 'replyDate', 'replyAt'],
+              'replyStatus', 'replyNote', 'replyDate', 'replyAt', 'isDemo'],
     textCols: [1, 2, 9],
   },
   PRODUCTS: {
@@ -216,12 +216,12 @@ const SHEETS = {
               'Price', 'Cost', 'Payment Method', 'Customer Note', 'Status', 'Invoice ID', 'Handled By',
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
               'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)',
-              'Order Source', 'Live Feed Approved', 'Live Published At'],
+              'Order Source', 'Live Feed Approved', 'Live Published At', 'Demo'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
               'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson',
-              'channel', 'liveFeedApproved', 'livePublishedAt'],
+              'channel', 'liveFeedApproved', 'livePublishedAt', 'isDemo'],
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -291,7 +291,7 @@ function doPost(e) {
     adminSaveAdmin: adminSaveAdmin, adminRemoveAdmin: adminRemoveAdmin, adminSaveContact: adminSaveContact,
     adminAddExpense: adminAddExpense, adminDeleteExpense: adminDeleteExpense,
     adminSaveProduct: adminSaveProduct, adminDeleteProduct: adminDeleteProduct,
-    adminUpdateRequest: adminUpdateRequest, adminDeleteRequest: adminDeleteRequest, adminSetLiveFeed: adminSetLiveFeed, adminSetOrderChannel: adminSetOrderChannel, adminSavePolicy: adminSavePolicy,
+    adminUpdateRequest: adminUpdateRequest, adminDeleteRequest: adminDeleteRequest, adminSetLiveFeed: adminSetLiveFeed, adminSetOrderChannel: adminSetOrderChannel, adminSeedDemo: adminSeedDemo, adminClearDemo: adminClearDemo, adminDemoStatus: adminDemoStatus, adminSavePolicy: adminSavePolicy,
     adminSendEmail: adminSendEmail, adminCreateRequest: adminCreateRequest, adminRenewalDraft: adminRenewalDraft, adminMarkReminderSent: adminMarkReminderSent, adminSetReminderDeclined: adminSetReminderDeclined, adminSetReminderReply: adminSetReminderReply, adminGetQr: adminGetQr, adminSaveSettings: adminSaveSettings,
     adminMonthlyReport: adminMonthlyReport, adminEmailMonthlyReport: adminEmailMonthlyReport,
     adminSaveReadyMail: adminSaveReadyMail, adminAssignReadyMail: adminAssignReadyMail,
@@ -662,7 +662,9 @@ function adminDashboard(token) {
   const today = todayStr_();
   const customers = readRows_(SHEETS.CUSTOMERS);
   const pendingDelete = unconvertedCustomers_(customers);
-  const invoices = readRows_(SHEETS.BILLS).map(adminInvoice_).sort(byDesc_('invoiceId'));
+  // Newest first by date (then id), so real orders never sit under demo rows (INV-DEMO-… sorts above INV-0… as text)
+  const newest = function (k) { return function (a, b) { return String(b.date).localeCompare(String(a.date)) || String(b[k]).localeCompare(String(a[k])); }; };
+  const invoices = readRows_(SHEETS.BILLS).map(adminInvoice_).sort(newest('invoiceId'));
   const payments = readRows_(SHEETS.PAYMENTS).map(function (p) { p.amount = num_(p.amount); return p; });
   const subs = readRows_(SHEETS.SUBS).map(function (s) { return subView_(s, today); });
 
@@ -713,7 +715,7 @@ function adminDashboard(token) {
     reminders: buildReminders_(today),
     products: productStats_(readRows_(SHEETS.PRODUCTS).map(productView_).sort(function (a, b) { return a.sort - b.sort; }), invoices),
     requests: requestRows.map(function (r) {
-      ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(byDesc_('requestId')),
+      ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(newest('requestId')),
     expenses: expenses.sort(byDesc_('date')),
     readyMails: readyMailsView_(today),
     companyPlans: CONFIG.COMPANY_PLANS,   // default company Claude prices (admin only; never on the public store)
@@ -1506,11 +1508,12 @@ function buildReminders_(today) {
 function sendPendingReminders_() {
   const today = todayStr_();
   const list = buildReminders_(today).due;
+  const demo = demoCids_();
   let sent = 0, skipped = 0;
   const errors = [];
   list.forEach(function (r) {
     if (r.sentToday) return;
-    if (!r.email) { skipped++; return; }
+    if (!r.email || String(r.isDemo) === 'true' || demo[r.cid] === 1) { skipped++; return; }   // demo data never emails anyone
     if (MailApp.getRemainingDailyQuota() < 2) { errors.push(r.subId + ': email quota reached'); return; }
     try { sendReminderEmail_(r); sent++; } catch (e) { errors.push(r.subId + ': ' + e.message); }
   });
@@ -3235,7 +3238,10 @@ function normCid_(c) {
 }
 function maxNum_(rows, key) {
   let max = 0;
-  rows.forEach(function (r) { const n = parseInt(String(r[key]).replace(/\D/g, ''), 10); if (n > max) max = n; });
+  rows.forEach(function (r) {
+    if (/DEMO/i.test(String(r[key]))) return;   // demo IDs (INV-DEMO-001 …) never move the real number sequences
+    const n = parseInt(String(r[key]).replace(/\D/g, ''), 10); if (n > max) max = n;
+  });
   return max;
 }
 function nextId_(rows, key, prefix, pad) { return prefix + String(maxNum_(rows, key) + 1).padStart(pad, '0'); }
@@ -3299,4 +3305,359 @@ function requireAdmin_(token) {
 }
 function log_(actor, action, details) {
   try { appendRow_(SHEETS.LOG, { time: new Date(), actor: actor, action: action, details: clean_(details) }); } catch (e) {}
+}
+
+/* ============================= DEMO DATA (Settings → Demo data) =============================
+ * Seed: 40 individual customers (CID-DEMO01–40), 10 companies (CID-COMP01–10) and ~70 linked orders that touch every
+ * feature: all products / plans, Active, Expiring (0–3 days), Expired, 1/3/6/12-month plans, Bank / bKash / MFS,
+ * Paid / Partial / Unpaid, Website / WhatsApp / Facebook, 15 orders live on #live + 10 waiting in Pending Live,
+ * company requests with no invoice (3 invoiced). Every row carries isDemo = 'true' and a DEMO id
+ * (INV-DEMO-001, OID-DEMO-001, REQ-DEMO-001, SUB-DEMO-001, PAY-DEMO-001), so real number sequences never move.
+ * Written straight to the tables: no emails, no notifications to customers. Reminder emails skip demo customers.
+ * Clear: deletes ONLY rows with isDemo = 'true', plus rows that belong to a flagged demo customer
+ * (CID-DEMOnn / CID-COMPnn, e.g. an invoice an admin made for one while testing). Nothing else is touched.
+ */
+const DEMO_CID_RX_ = /^CID-(DEMO|COMP)\d{2}$/;
+const DEMO_TABLES_ = ['CUSTOMERS', 'BILLS', 'PAYMENTS', 'SUBS', 'REQUESTS'];
+function isDemoRow_(r) { return !!r && String(r.isDemo) === 'true'; }
+function demoCids_() {
+  const out = {};
+  readRows_(SHEETS.CUSTOMERS).forEach(function (c) { if (isDemoRow_(c) && DEMO_CID_RX_.test(String(c.cid))) out[c.cid] = 1; });
+  return out;
+}
+/** What is loaded now: demo rows per table */
+function demoCounts_() {
+  const cids = demoCids_(), out = {};
+  DEMO_TABLES_.concat(['REVIEWS']).forEach(function (K) {
+    out[K] = readRows_(SHEETS[K]).filter(function (r) { return isDemoRow_(r) || (K !== 'CUSTOMERS' && cids[r.cid] === 1); }).length;
+  });
+  return { users: out.CUSTOMERS, invoices: out.BILLS, payments: out.PAYMENTS, subscriptions: out.SUBS, orders: out.REQUESTS, reviews: out.REVIEWS,
+           seeded: out.CUSTOMERS + out.BILLS + out.REQUESTS > 0 };
+}
+function adminDemoStatus(token) { requireAdmin_(token); return demoCounts_(); }
+
+const DEMO_PEOPLE_ = [
+  ['Tanvir Ahmed', 'Male'], ['Nusrat Jahan', 'Female'], ['Rakibul Hasan', 'Male'], ['Farzana Akter', 'Female'], ['Mahmudul Islam', 'Male'],
+  ['Sadia Rahman', 'Female'], ['Arif Hossain', 'Male'], ['Tasnim Chowdhury', 'Female'], ['Shakil Mahmud', 'Male'], ['Mehjabin Sultana', 'Female'],
+  ['Imran Kabir', 'Male'], ['Lamia Haque', 'Female'], ['Sabbir Rahman', 'Male'], ['Jannatul Ferdous', 'Female'], ['Fahim Shahriar', 'Male'],
+  ['Anika Tabassum', 'Female'], ['Rafsan Jani', 'Male'], ['Sumaiya Islam', 'Female'], ['Nafis Iqbal', 'Male'], ['Tahmina Begum', 'Female'],
+  ['Asif Mahmud', 'Male'], ['Raisa Karim', 'Female'], ['Zubair Hasan', 'Male'], ['Ishrat Jahan', 'Female'], ['Mehedi Hasan', 'Male'],
+  ['Afsana Mimi', 'Female'], ['Shahriar Nafees', 'Male'], ['Rumana Akter', 'Female'], ['Tawsif Rahman', 'Male'], ['Nabila Noor', 'Female'],
+  ['Saiful Islam', 'Male'], ['Sharmin Sultana', 'Female'], ['Ridwan Chowdhury', 'Male'], ['Maliha Rahman', 'Female'], ['Ashraful Alam', 'Male'],
+  ['Fariha Hossain', 'Female'], ['Kamrul Hasan', 'Male'], ['Sanjida Akter', 'Female'], ['Mushfiqur Rahim', 'Male'], ['Tania Sultana', 'Female'],
+];
+const DEMO_CITIES_ = [['House 12, Road 7, Dhanmondi', 'Dhaka', '1205'], ['Flat 4B, Road 11, Banani', 'Dhaka', '1213'],
+  ['House 45, Sector 7, Uttara', 'Dhaka', '1230'], ['32 CDA Avenue, GEC Circle', 'Chattogram', '4000'], ['Zindabazar, Lamabazar Road', 'Sylhet', '3100'],
+  ['Shaheb Bazar, Boalia', 'Rajshahi', '6100'], ['KDA Avenue, Sonadanga', 'Khulna', '9100'], ['House 8, Mirpur DOHS', 'Dhaka', '1216']];
+/** [name, representative, Pro sell/cost, Max sell/cost, Team sell/cost per seat] */
+const DEMO_COMPANIES_ = [
+  ['Apex Tech BD', 'Rashed Khan', 2650, 2500, 14100, 13400, 3300, 3050], ['Dhaka Digital Labs', 'Sohel Rana', 2600, 2480, 14000, 13350, 3250, 3000],
+  ['Nova Creative Studio', 'Priya Saha', 2700, 2500, 14300, 13500, 3335, 3080], ['Bengal Bytes Ltd', 'Mizanur Rahman', 2620, 2490, 14050, 13380, 3280, 3020],
+  ['Padma Soft Solutions', 'Nazmul Huda', 2680, 2500, 14200, 13450, 3310, 3060], ['Meghna Media House', 'Shirin Akhter', 2710, 2500, 14350, 13500, 3335, 3100],
+  ['Karnaphuli Logistics', 'Jahid Hasan', 2640, 2495, 14150, 13420, 3290, 3040], ['Sundarban Analytics', 'Tamanna Rahman', 2590, 2470, 13950, 13300, 3240, 2990],
+  ['Shapla Designworks', 'Kazi Faisal', 2690, 2500, 14250, 13480, 3320, 3070], ['Jamuna Cloud Systems', 'Anisur Rahman', 2660, 2500, 14180, 13440, 3300, 3050],
+];
+/** Catalog fallback when a product isn't in the Products table: [key, catalog matcher, product name] */
+const DEMO_PRODUCTS_ = { claude: /^claude$/i, team: /^claude team$/i, gpt: /^chatgpt$/i, netflix: /^netflix$/i, prime: /^amazon prime/i,
+  spotify: /^spotify/i, eleven: /^elevenlabs$/i, gemini: /^(gemini|google ai plus)/i, youtube: /^youtube premium$/i };
+/**
+ * Individual orders: [customer no., product, plan, months, days ago it started, method, pay, source, kind, extra]
+ * kind: L = Done + live on #live, P = Done, waiting in Pending Live, H = earlier order (invoice only, before order tracking),
+ *       Q = website checkout still Processing (no invoice yet). pay: paid | partial | unpaid.
+ * Expiry = start + 30 × months, so "days ago" sets the state: 27–30 → Expiring (3–0 days left), 31+ on a 1-month plan → Expired.
+ */
+const DEMO_ORDERS_ = [
+  [1, 'claude', 'Pro', 1, 3, 'bKash', 'paid', 'Website', 'L'],
+  [2, 'gpt', 'GPT Plus', 1, 5, 'Bank', 'paid', 'WhatsApp', 'L'],
+  [3, 'netflix', 'Single Screen', 1, 28, 'bKash', 'paid', 'Facebook', 'L'],
+  [4, 'spotify', 'Student', 1, 2, 'Bank', 'paid', 'Website', 'L'],
+  [5, 'eleven', 'Creator', 1, 6, 'bKash', 'paid', 'WhatsApp', 'L'],
+  [6, 'gemini', 'Google AI Pro (Shared)', 1, 10, 'Bank', 'paid', 'Facebook', 'L'],
+  [7, 'prime', 'Prime Video', 3, 20, 'Bank', 'paid', 'WhatsApp', 'L'],
+  [8, 'claude', 'Max (5x)', 1, 8, 'Bank', 'paid', 'Website', 'L', { discount: 175 }],
+  [9, 'team', 'Team (per seat)', 1, 4, 'Bank', 'paid', 'WhatsApp', 'L', { qty: 3 }],
+  [10, 'spotify', 'Family', 1, 12, 'bKash', 'paid', 'Facebook', 'L'],
+  [11, 'netflix', 'TV', 1, 29, 'Bank', 'paid', 'WhatsApp', 'L'],
+  [12, 'gpt', 'GPT Go', 1, 1, 'bKash', 'paid', 'Website', 'L'],
+  [13, 'youtube', 'Individual', 1, 15, 'Bank', 'paid', 'Facebook', 'L'],
+  [14, 'gemini', 'Google AI Plus', 1, 30, 'bKash', 'paid', 'WhatsApp', 'L'],
+  [15, 'eleven', 'Starter', 1, 7, 'Bank', 'unpaid', 'WhatsApp', 'P'],
+  [16, 'claude', 'Ultra (20x)', 1, 9, 'bKash', 'partial', 'Website', 'P'],
+  [17, 'netflix', 'Full Account', 1, 27, 'Bank', 'unpaid', 'Facebook', 'P', { price: 1200, cost: 950 }],
+  [18, 'spotify', 'Duo', 1, 11, 'Bank', 'paid', 'WhatsApp', 'P'],
+  [19, 'prime', 'Prime Video', 6, 40, 'bKash', 'paid', 'Website', 'P'],
+  [20, 'gemini', 'Google AI Ultra 5x', 1, 14, 'Bank', 'paid', 'WhatsApp', 'P', { discount: 400 }],
+  [21, 'eleven', 'Pro', 1, 3, 'Bank', 'partial', 'Facebook', 'P'],
+  [22, 'gpt', 'GPT Plus', 1, 2, 'bKash', 'unpaid', 'Website', 'P'],
+  [23, 'netflix', 'Single Screen', 12, 60, 'Bank', 'paid', '', 'H'],
+  [24, 'spotify', 'Individual', 1, 35, 'bKash', 'paid', '', 'H'],
+  [25, 'prime', 'Prime Video', 1, 32, 'Bank', 'paid', '', 'H'],
+  [26, 'claude', 'Pro', 1, 31, 'Bank', 'paid', '', 'H'],
+  [27, 'youtube', 'Student', 1, 45, 'bKash', 'paid', '', 'H'],
+  [28, 'gemini', 'Google AI Ultra 20x', 1, 33, 'Bank', 'paid', '', 'H', { price: 21000, cost: 19500 }],
+  [29, 'netflix', 'TV', 3, 50, 'bKash', 'paid', '', 'H'],
+  [30, 'gpt', 'GPT Go', 1, 38, 'Bank', 'unpaid', '', 'H'],
+  [31, 'eleven', 'Starter', 1, 55, 'Bank', 'paid', '', 'H'],
+  [32, 'spotify', 'Student', 12, 90, 'Bank', 'paid', '', 'H'],
+  [33, 'youtube', 'Family', 6, 70, 'bKash', 'paid', '', 'H'],
+  [34, 'prime', 'Prime Video', 1, 29, 'Bank', 'paid', '', 'H'],
+  [35, 'claude', 'Pro', 1, 26, 'bKash', 'paid', '', 'H'],
+  [36, 'netflix', 'Single Screen', 1, 31, 'bKash', 'unpaid', '', 'H'],
+  [37, 'gemini', 'Google AI Pro (Personal)', 1, 20, 'Bank', 'paid', '', 'H'],
+  [38, 'spotify', 'Duo', 3, 100, 'Bank', 'paid', '', 'H'],
+  [39, 'youtube', 'Two-person', 1, 18, 'Bank', 'partial', '', 'H'],
+  [40, 'eleven', 'Creator', 1, 42, 'bKash', 'paid', '', 'H'],
+  [3, 'netflix', 'Single Screen', 1, 58, 'Bank', 'paid', '', 'H', { renewed: true }],
+  [1, 'claude', 'Pro', 1, 33, 'bKash', 'paid', '', 'H', { renewed: true }],
+  [8, 'claude', 'Pro', 1, 65, 'Bank', 'paid', '', 'H'],
+  [2, 'spotify', 'Student', 1, 0, 'bKash', '', 'Website', 'Q'],
+  [9, 'gpt', 'GPT Plus', 1, 0, 'Bank', '', 'Website', 'Q'],
+  [20, 'netflix', 'TV', 1, 1, 'bKash', '', 'Website', 'Q'],
+  [33, 'eleven', 'Starter', 1, 1, 'Bank', '', 'Website', 'Q'],
+];
+/** Company requests per company: [product, plan, method Bank|MFS, Paid|Unpaid, days ago, emails, Done?, live?] */
+const DEMO_CO_ORDERS_ = [
+  [['claude', 'pro', 'Bank', 'Paid', 40, 1], ['gpt', 'GPT Plus', 'MFS', 'Paid', 12, 1, 'done', true]],
+  [['claude', 'pro', 'MFS', 'Paid', 35, 2], ['netflix', 'Single Screen', 'Bank', 'Unpaid', 20, 1], ['claude', 'team', 'Bank', 'Paid', 6, 2, 'done']],
+  [['gpt', 'GPT Plus', 'Bank', 'Paid', 25, 1], ['claude', 'pro', 'Bank', 'Unpaid', 4, 1, 'done']],
+  [['claude', 'pro', 'MFS', 'Unpaid', 18, 1], ['netflix', 'TV', 'MFS', 'Paid', 9, 1], ['gpt', 'GPT Plus', 'Bank', 'Paid', 2, 1]],
+  [['claude', 'max', 'Bank', 'Paid', 28, 1], ['netflix', 'Single Screen', 'Bank', 'Paid', 3, 2]],
+  [['claude', 'pro', 'Bank', 'Paid', 50, 1], ['gpt', 'GPT Plus', 'MFS', 'Unpaid', 22, 1], ['claude', 'pro', 'MFS', 'Paid', 1, 1]],
+  [['netflix', 'TV', 'Bank', 'Unpaid', 15, 1], ['claude', 'pro', 'Bank', 'Paid', 5, 1]],
+  [['claude', 'pro', 'Bank', 'Paid', 33, 1], ['gpt', 'GPT Plus', 'Bank', 'Paid', 16, 2], ['netflix', 'Single Screen', 'MFS', 'Unpaid', 8, 1]],
+  [['gpt', 'GPT Plus', 'MFS', 'Paid', 26, 1], ['claude', 'pro', 'Bank', 'Unpaid', 10, 1]],
+  [['claude', 'pro', 'Bank', 'Paid', 44, 1], ['claude', 'max', 'MFS', 'Paid', 13, 1], ['netflix', 'TV', 'Bank', 'Paid', 2, 1]],
+];
+
+/** Main admin: load the demo users and orders (refused if demo data is already there, so it never duplicates). */
+function adminSeedDemo(token) {
+  const admin = requireMain_(token);
+  try { applyProductCatalog_(); } catch (e) {}
+  return withLock_(function () {
+    const was = demoCounts_();
+    if (was.seeded) return Object.assign({ already: true }, was);
+    const taken = {};
+    readRows_(SHEETS.CUSTOMERS).forEach(function (c) { taken[c.cid] = 1; });
+    for (let i = 1; i <= 40; i++) if (taken['CID-DEMO' + ('0' + i).slice(-2)]) fail_('CID-DEMO' + ('0' + i).slice(-2) + ' already exists as a real customer. Nothing was added.');
+    for (let i = 1; i <= 10; i++) if (taken['CID-COMP' + ('0' + i).slice(-2)]) fail_('CID-COMP' + ('0' + i).slice(-2) + ' already exists as a real customer. Nothing was added.');
+    seedDemo_(admin);
+    const now = demoCounts_();
+    log_(admin, 'DEMO_SEED', now.users + ' demo users, ' + now.orders + ' orders, ' + now.invoices + ' invoices');
+    return now;
+  });
+}
+
+/** Main admin: delete every demo row (isDemo = 'true') and anything that belongs to a demo customer. Real data stays. */
+function adminClearDemo(token) {
+  const admin = requireMain_(token);
+  return withLock_(function () {
+    const cids = demoCids_(), before = demoCounts_();
+    const ownedBy = function (def) {
+      const iDemo = def.keys.indexOf('isDemo'), iCid = def.keys.indexOf('cid');
+      return function (r) { return (iDemo >= 0 && r[iDemo] === 'true') || (iCid >= 0 && cids[r[iCid]] === 1); };
+    };
+    ['BILLS', 'PAYMENTS', 'SUBS', 'REQUESTS', 'REVIEWS'].forEach(function (K) { deleteWhere_(SHEETS[K], ownedBy(SHEETS[K])); });
+    const iDemo = SHEETS.CUSTOMERS.keys.indexOf('isDemo');
+    deleteWhere_(SHEETS.CUSTOMERS, function (r) { return r[iDemo] === 'true'; });
+    const list = Object.keys(cids);
+    if (list.length) purgeLogFor_(list);
+    const cache = CacheService.getScriptCache();
+    list.forEach(function (cid) { cache.remove('REQ_' + cid); cache.remove('REV_' + cid); cache.remove('CORQ_' + cid); });
+    log_(admin, 'DEMO_CLEAR', before.users + ' demo users, ' + before.orders + ' orders, ' + before.invoices + ' invoices removed');
+    return Object.assign({ removed: before }, demoCounts_());
+  });
+}
+
+function seedDemo_(admin) {
+  const today = todayStr_();
+  const off = nowWallMs_() - Date.now();                       // wall clock (store time zone) − UTC
+  const pad3 = function (n) { return ('00' + n).slice(-3); };
+  const two = function (n) { return ('0' + n).slice(-2); };
+  const at = function (ago, i) {                              // 'yyyy-MM-dd HH:mm', a believable hour, never in the future
+    const d = addDaysStr_(today, -ago);
+    let h = 10 + (i * 7) % 12, m = (i * 13) % 60;
+    if (ago <= 0) {
+      const nowW = new Date(nowWallMs_()); const nh = nowW.getUTCHours();
+      h = Math.max(0, Math.min(h, nh - 1)); if (nh === 0) { h = 0; m = 0; }
+    }
+    return d + ' ' + two(h) + ':' + two(m);
+  };
+  const iso = function (wall) { return new Date(wallMs_(wall) - off).toISOString(); };
+  const products = readRows_(SHEETS.PRODUCTS).map(productView_);
+  const product = function (key) {
+    const rx = DEMO_PRODUCTS_[key];
+    const row = products.filter(function (p) { return rx.test(p.name); })[0];
+    const cat = CONFIG.PRODUCT_CATALOG.filter(function (c) { return c.match.toString() === rx.toString() || rx.test(c.name); })[0] || {};
+    return row || { productId: '', name: cat.name || key, plans: (cat.plans || []).map(function (p) {
+      return Object.assign({ name: p[0], months: p[1], price: p[2] }, p[3] || {}); }) };
+  };
+  const planOf = function (p, name, months) {
+    const all = (p.plans || []).filter(function (x) { return (x.type || String(x.name).split(' · ')[0]) === name || x.name === name; });
+    return all.filter(function (x) { return planMonths_(x) === months; })[0] || all[0] || {};
+  };
+  const price1 = function (p, name, months) {               // selling + costing price for `months` from the catalog plan
+    const pl = planOf(p, name, months), m = planMonths_(pl) || 1;
+    const k = months / m;
+    const price = round2_(num_(pl.price) * k), cost = num_(pl.cost) > 0 ? round2_(num_(pl.cost) * k) : round2_(Math.round(price * 0.82));
+    return { price: price, cost: cost };
+  };
+
+  /* ---------- 40 individual customers ---------- */
+  const PFX = ['017', '018', '019', '016', '015', '013'];
+  const OCC = ['Student', 'Job Holder', 'Self-Employed'];
+  const custs = DEMO_PEOPLE_.map(function (p, i) {
+    const n = i + 1, cid = 'CID-DEMO' + two(n);
+    const local = PFX[i % PFX.length] + String(10000000 + ((n * 7919 + 123457) % 89999999)).slice(-8);
+    // Most numbers stored normalised (8801…); a few as +880… and a few as 01… to test phone normalisation on login
+    const whatsapp = n % 13 === 3 ? '+88' + local : n % 13 === 7 ? local : '88' + local;
+    const parts = p[0].toLowerCase().split(' ');
+    const ord = DEMO_ORDERS_.filter(function (o) { return o[0] === n; });
+    const needAddr = ord.some(function (o) { return ['claude', 'team', 'gpt'].indexOf(o[1]) >= 0; });
+    const a = DEMO_CITIES_[i % DEMO_CITIES_.length];
+    const firstAgo = Math.max.apply(null, ord.map(function (o) { return o[4]; }).concat([0]));
+    return { cid: cid, name: p[0], whatsapp: whatsapp, email: parts.join('.') + (n % 4 === 0 ? n : '') + '@example.com',
+      product: ord.length ? product(ord[0][1]).name : '', address: needAddr ? a[0] : cfg_().ADDRESS_NOT_NEEDED,
+      city: needAddr ? a[1] : cfg_().ADDRESS_NOT_NEEDED, postalCode: needAddr ? a[2] : cfg_().ADDRESS_NOT_NEEDED,
+      paymentMethod: ord.length ? ord[0][5] : 'Bank', registeredAt: at(firstAgo + 2 + (i % 5), i), status: 'Active',
+      notes: 'Demo account', gender: p[1], type: 'Individual', occupation: OCC[i % 3],
+      messenger: n % 3 === 0 ? 'https://m.me/' + parts.join('.') + '.demo' : '', avatar: avatarFor_(p[1], cid), isDemo: 'true' };
+  });
+
+  /* ---------- 10 companies ---------- */
+  const comps = DEMO_COMPANIES_.map(function (co, i) {
+    const n = i + 1, cid = 'CID-COMP' + two(n);
+    const slug = co[0].toLowerCase().replace(/[^a-z]+/g, '');
+    const local = PFX[(i + 2) % PFX.length] + String(20000000 + ((n * 104729 + 7) % 79999999)).slice(-8);
+    const firstAgo = Math.max.apply(null, DEMO_CO_ORDERS_[i].map(function (o) { return o[4]; }));
+    return { cid: cid, name: co[0], repName: co[1], whatsapp: n === 4 ? '+88' + local : '88' + local, email: 'accounts@' + slug + '.example.com',
+      product: 'Claude', address: cfg_().ADDRESS_NOT_NEEDED, city: cfg_().ADDRESS_NOT_NEEDED, postalCode: cfg_().ADDRESS_NOT_NEEDED,
+      paymentMethod: 'Bank', registeredAt: at(firstAgo + 5, i + 40), status: 'Active', notes: 'Demo company', gender: '', type: 'Company',
+      occupation: '', avatar: '', messenger: n % 2 ? 'https://m.me/' + slug + '.demo' : '', isDemo: 'true', slug: slug,
+      coPricesJson: JSON.stringify({ pro: { sell: co[2], cost: co[3] }, max: { sell: co[4], cost: co[5] }, team: { sell: co[6], cost: co[7] } }),
+      coSellPrice: '', coCostPrice: '', accounts: [], emailList: ['accounts@' + slug + '.example.com'] };
+  });
+
+  let nInv = 0, nReq = 0, nSub = 0, nPay = 0, nOid = 0;
+  const bills = [], reqs = [], subs = [], pays = [];
+  const custOf = {}; custs.concat(comps).forEach(function (c) { custOf[c.cid] = c; });
+  const invoice = function (c, items, method, pay, discount, wall, notes) {
+    const calc = calcTotals_(sum_(items, 'price'), discount || 0, method);
+    const cost = sum_(items, 'cost');
+    const paid = pay === 'paid' ? calc.total : pay === 'partial' ? round2_(Math.round(calc.total / 2)) : 0;
+    const invoiceId = 'INV-DEMO-' + pad3(++nInv), orderId = 'OID-DEMO-' + pad3(++nOid);
+    bills.push({ invoiceId: invoiceId, orderId: orderId, date: wall, cid: c.cid, name: c.name, itemsText: itemsText_(items),
+      subtotal: calc.subtotal, discount: calc.discount, method: calc.method, feePct: calc.feePct, feeFlat: calc.feeFlat, fee: calc.fee,
+      total: calc.total, paid: paid, due: round2_(calc.total - paid), status: statusOf_(calc.total, paid), notes: notes || '',
+      createdBy: admin, itemsJson: JSON.stringify(items), cost: cost, feeCost: calc.feeCost,
+      profit: round2_(calc.subtotal - calc.discount - cost + calc.fee - calc.feeCost), isDemo: 'true' });
+    if (paid > 0) pays.push({ paymentId: 'PAY-DEMO-' + pad3(++nPay), date: wall, invoiceId: invoiceId, cid: c.cid, amount: paid,
+      method: calc.method, trxId: calc.method === 'bKash' ? 'DEMO' + String(830000 + nPay * 4211).slice(-6) + 'TRX' : 'DEMO-BANK-' + pad3(nPay),
+      receivedBy: admin, isDemo: 'true' });
+    const subIds = [];
+    items.forEach(function (it) {
+      if (!it.expiryDate) return;
+      const subId = 'SUB-DEMO-' + pad3(++nSub); subIds.push(subId);
+      subs.push({ subId: subId, cid: c.cid, name: c.name, service: it.service, plan: it.plan, startDate: it.startDate, expiryDate: it.expiryDate,
+        price: it.price, invoiceId: invoiceId, status: 'Active', lastReminder: '', remindersSent: 0, cost: it.cost, isDemo: 'true' });
+    });
+    return { invoiceId: invoiceId, orderId: orderId, calc: calc, cost: cost, subIds: subIds };
+  };
+  const item = function (p, planName, months, ago, price, cost, extra) {
+    const start = addDaysStr_(today, -ago);
+    return Object.assign({ service: p.name, plan: planName + ' · ' + durationLabel_(months), qty: 1, months: months, days: 0, details: '',
+      accountEmail: '', billingAddress: '', billStreet: '', billCity: '', billPostal: '', price: price, cost: cost, costUsd: 0,
+      startDate: start, expiryDate: addDaysStr_(start, months * MONTH_DAYS) }, extra || {});
+  };
+
+  /* ---------- individual orders ---------- */
+  const renewedSubs = [];
+  DEMO_ORDERS_.forEach(function (o, i) {
+    const c = custs[o[0] - 1], p = product(o[1]), x = o[9] || {}, kind = o[8], months = o[3], ago = o[4];
+    const base = price1(p, o[2], months);
+    const qty = x.qty || 1;
+    const price = round2_((x.price || base.price) * qty), cost = round2_((x.cost || base.cost) * qty);
+    const wall = at(ago, i);
+    const addr = ['claude', 'team', 'gpt'].indexOf(o[1]) >= 0;
+    const planName = o[2];
+    const extra = addr ? { billStreet: c.address, billCity: c.city, billPostal: c.postalCode, billingAddress: [c.address, c.city, c.postalCode].join(', '),
+      accountEmail: c.email } : {};
+    if (kind === 'Q') {
+      const q = requestQuote_(price, cost, o[5]);
+      reqs.push({ requestId: 'REQ-DEMO-' + pad3(++nReq), orderId: 'OID-DEMO-' + pad3(++nOid), date: wall, cid: c.cid, name: c.name, whatsapp: c.whatsapp,
+        productId: p.productId || '', product: p.name, plan: o[2] + ' · ' + durationLabel_(months), months: months, price: q.price, cost: q.cost,
+        method: o[5], note: 'Demo store checkout', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost,
+        total: q.total, profit: q.profit, channel: 'Website', liveFeedApproved: '', livePublishedAt: '', isDemo: 'true' });
+      return;
+    }
+    const it = item(p, planName, months, ago, price, cost, extra);
+    if (qty > 1) { it.qty = qty; it.plan = o[2] + ' · ' + durationLabel_(months) + ' · ' + qty + ' seats'; }
+    const inv = invoice(c, [it], o[5], o[6], x.discount, wall, kind === 'H' ? 'Demo · earlier order' : '');
+    if (x.renewed) renewedSubs.push(inv.subIds[0]);
+    if (kind === 'H') return;
+    const live = kind === 'L';
+    const pubWall = at(Math.max(0, ago - 1), i + 3);
+    reqs.push({ requestId: 'REQ-DEMO-' + pad3(++nReq), orderId: inv.orderId, date: wall, cid: c.cid, name: c.name, whatsapp: c.whatsapp,
+      productId: p.productId || '', product: p.name, plan: it.plan, months: months, price: round2_(inv.calc.subtotal - inv.calc.discount), cost: inv.cost,
+      method: inv.calc.method, note: o[7] === 'Website' ? 'Demo store order' : 'Manual order (New Order)', status: 'Done', invoiceId: inv.invoiceId,
+      handledBy: admin, fee: inv.calc.fee, feeCost: inv.calc.feeCost, total: inv.calc.total, profit: bills[bills.length - 1].profit,
+      channel: o[7], liveFeedApproved: live ? 'true' : '', livePublishedAt: live ? iso(pubWall < wall ? wall : pubWall) : '', isDemo: 'true' });
+  });
+  subs.forEach(function (s) { if (renewedSubs.indexOf(s.subId) >= 0) s.status = 'Renewed'; });
+
+  /* ---------- company requests (no invoice by default; 3 invoiced from the admin) ---------- */
+  const coPlans = { pro: 'Claude Pro', max: 'Claude Max', team: 'Claude Team' };
+  DEMO_CO_ORDERS_.forEach(function (list, ci) {
+    const c = comps[ci], co = DEMO_COMPANIES_[ci], own = JSON.parse(c.coPricesJson);
+    list.forEach(function (o, k) {
+      const key = o[0], method = o[2], payStatus = o[3], ago = o[4], n = o[5], done = o[6] === 'done', live = !!o[7];
+      const wall = at(ago, ci * 5 + k);
+      const emails = [];
+      for (let e = 0; e < n; e++) emails.push(c.repName.split(' ')[0].toLowerCase() + '.' + key + (c.emailList.length + e) + '@' + c.slug + '.example.com');
+      let prodName, planText, unit, unitCost, productId = '', addr = key === 'claude' || key === 'gpt';
+      if (key === 'claude') {
+        const pl = own[o[1]] || {}; const def = CONFIG.COMPANY_PLANS.filter(function (x) { return x.key === o[1]; })[0] || {};
+        prodName = 'Claude'; unit = num_(pl.sell) || def.price; unitCost = num_(pl.cost) || num_(def.cost);
+        const cp = product('claude'); productId = cp.productId || '';
+        planText = coPlans[o[1]] + (def.perSeat ? ' · ' + n + ' seats' : n > 1 ? ' × ' + n : '');
+      } else {
+        const p = product(key), pr = price1(p, o[1], 1);
+        prodName = p.name; productId = p.productId || ''; unit = pr.price; unitCost = pr.cost;
+        planText = o[1] + (n > 1 ? ' × ' + n : '');
+      }
+      const accts = emails.map(function (e, j) { const a = DEMO_CITIES_[(ci + j) % DEMO_CITIES_.length]; return { email: e, address: a[0], city: a[1], postalCode: a[2] }; });
+      const q = requestQuote_(unit * n, unitCost * n, method === 'MFS' ? 'bKash' : 'Bank');
+      const req = { requestId: 'REQ-DEMO-' + pad3(++nReq), orderId: '', date: wall, cid: c.cid, name: c.name, whatsapp: c.whatsapp,
+        productId: productId, product: prodName, plan: planText, months: 1, price: q.price, cost: q.cost, method: method, note: '',
+        status: done ? 'Done' : 'Processing', invoiceId: '', handledBy: done ? admin : '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
+        accountType: 'Company', accountEmail: emails.join(', '), billAddress: addr ? accts[0].address : '', billCity: addr ? accts[0].city : '',
+        billPostal: addr ? accts[0].postalCode : '', paymentStatus: payStatus, invoiceRequired: 'false', accountsJson: addr ? JSON.stringify(accts) : '',
+        channel: 'Website', liveFeedApproved: done && live ? 'true' : '', livePublishedAt: done && live ? iso(at(Math.max(0, ago - 1), ci + k)) : '', isDemo: 'true' };
+      if (done) {
+        // Generated from the admin (Order Updates → Invoice): one line per email, price split
+        const items = accts.map(function (a) {
+          return item({ name: prodName }, planText.replace(/ · \d+ seats$| × \d+$/, ''), 1, ago, round2_(q.price / n), round2_(q.cost / n),
+            addr ? { accountEmail: a.email, billStreet: a.address, billCity: a.city, billPostal: a.postalCode, billingAddress: [a.address, a.city, a.postalCode].join(', ') }
+                 : { accountEmail: a.email });
+        });
+        const inv = invoice(c, items, method === 'MFS' ? 'bKash' : 'Bank', payStatus === 'Paid' ? 'paid' : 'unpaid', 0, wall, 'Demo company order');
+        req.invoiceId = inv.invoiceId; req.orderId = inv.orderId;
+      } else req.orderId = 'OID-DEMO-' + pad3(++nOid);
+      reqs.push(req);
+      if (addr) accts.forEach(function (a) { c.accounts.push(a); });
+      emails.forEach(function (e) { if (c.emailList.indexOf(e) < 0) c.emailList.push(e); });
+    });
+    c.accountsJson = JSON.stringify(withSubCids_(c.accounts, c.cid, c.name));
+    c.emails = c.emailList.join(', ');
+  });
+
+  /* ---------- write (oldest first, so newest-first tables show the latest on top) ---------- */
+  const byDate = function (a, b) { return String(a.date || a.registeredAt).localeCompare(String(b.date || b.registeredAt)); };
+  custs.concat(comps).sort(function (a, b) { return String(a.registeredAt).localeCompare(String(b.registeredAt)); }).forEach(function (c) {
+    const row = {}; SHEETS.CUSTOMERS.keys.forEach(function (k) { if (c[k] !== undefined) row[k] = c[k]; });
+    appendRow_(SHEETS.CUSTOMERS, row);
+  });
+  bills.sort(byDate).forEach(function (b) { appendRow_(SHEETS.BILLS, b); });
+  pays.sort(byDate).forEach(function (p) { appendRow_(SHEETS.PAYMENTS, p); });
+  subs.forEach(function (s) { appendRow_(SHEETS.SUBS, s); });
+  reqs.sort(byDate).forEach(function (r) { appendRow_(SHEETS.REQUESTS, r); });
 }

@@ -23,6 +23,12 @@ CREATE TABLE IF NOT EXISTS customers (
   cost_bill numeric,
   sell_bill numeric,
   bill_profit numeric,
+  occupation text NOT NULL DEFAULT '',
+  avatar text NOT NULL DEFAULT '',
+  co_sell_price text NOT NULL DEFAULT '',
+  co_cost_price text NOT NULL DEFAULT '',
+  co_prices_json text NOT NULL DEFAULT '',
+  is_demo text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS cid text NOT NULL DEFAULT '';
@@ -48,6 +54,12 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS custom_price numeric;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS cost_bill numeric;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS sell_bill numeric;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS bill_profit numeric;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS occupation text NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS avatar text NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS co_sell_price text NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS co_cost_price text NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS co_prices_json text NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS invoices (
   invoice_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -70,6 +82,8 @@ CREATE TABLE IF NOT EXISTS invoices (
   profit numeric,
   fee_flat numeric,
   fee_cost numeric,
+  order_id text NOT NULL DEFAULT '',
+  is_demo text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS invoice_id text NOT NULL DEFAULT '';
@@ -93,6 +107,8 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cost numeric;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS profit numeric;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fee_flat numeric;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fee_cost numeric;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS order_id text NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS payments (
   payment_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -102,6 +118,7 @@ CREATE TABLE IF NOT EXISTS payments (
   method text NOT NULL DEFAULT '',
   trx_id text NOT NULL DEFAULT '',
   received_by text NOT NULL DEFAULT '',
+  is_demo text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_id text NOT NULL DEFAULT '';
@@ -112,6 +129,7 @@ ALTER TABLE payments ADD COLUMN IF NOT EXISTS amount numeric;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS method text NOT NULL DEFAULT '';
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS trx_id text NOT NULL DEFAULT '';
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS received_by text NOT NULL DEFAULT '';
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS subscriptions (
   sub_id text NOT NULL DEFAULT '' PRIMARY KEY,
   cid text NOT NULL DEFAULT '',
@@ -126,6 +144,14 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   last_reminder date,
   reminders_sent numeric,
   cost numeric,
+  nudge_at text NOT NULL DEFAULT '',
+  nudge_via text NOT NULL DEFAULT '',
+  declined_at text NOT NULL DEFAULT '',
+  reply_status text NOT NULL DEFAULT '',
+  reply_note text NOT NULL DEFAULT '',
+  reply_date text NOT NULL DEFAULT '',
+  reply_at text NOT NULL DEFAULT '',
+  is_demo text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS sub_id text NOT NULL DEFAULT '';
@@ -141,6 +167,14 @@ ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS last_reminder date;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS reminders_sent numeric;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS cost numeric;
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS nudge_at text NOT NULL DEFAULT '';
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS nudge_via text NOT NULL DEFAULT '';
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS declined_at text NOT NULL DEFAULT '';
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS reply_status text NOT NULL DEFAULT '';
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS reply_note text NOT NULL DEFAULT '';
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS reply_date text NOT NULL DEFAULT '';
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS reply_at text NOT NULL DEFAULT '';
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS products (
   product_id text NOT NULL DEFAULT '' PRIMARY KEY,
   name text NOT NULL DEFAULT '',
@@ -183,6 +217,19 @@ CREATE TABLE IF NOT EXISTS requests (
   fee_cost numeric,
   total numeric,
   profit numeric,
+  order_id text NOT NULL DEFAULT '',
+  account_type text NOT NULL DEFAULT '',
+  account_email text NOT NULL DEFAULT '',
+  bill_address text NOT NULL DEFAULT '',
+  bill_city text NOT NULL DEFAULT '',
+  bill_postal text NOT NULL DEFAULT '',
+  payment_status text NOT NULL DEFAULT '',
+  invoice_required text NOT NULL DEFAULT '',
+  accounts_json text NOT NULL DEFAULT '',
+  channel text NOT NULL DEFAULT '',
+  live_feed_approved text NOT NULL DEFAULT '',
+  live_published_at text NOT NULL DEFAULT '',
+  is_demo text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS request_id text NOT NULL DEFAULT '';
@@ -205,6 +252,19 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS fee numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS fee_cost numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS total numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS profit numeric;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS order_id text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS account_type text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS account_email text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS bill_address text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS bill_city text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS bill_postal text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS payment_status text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS invoice_required text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS accounts_json text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS channel text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS live_feed_approved text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS live_published_at text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS expenses (
   expense_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -270,6 +330,27 @@ ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS expiry_date date;
 ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS assigned_by text NOT NULL DEFAULT '';
 ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS created_at timestamp(0);
 ALTER TABLE ready_mails ADD COLUMN IF NOT EXISTS history_json text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS reviews (
+  review_id text NOT NULL DEFAULT '' PRIMARY KEY,
+  date timestamp(0),
+  cid text NOT NULL DEFAULT '',
+  name text NOT NULL DEFAULT '',
+  product text NOT NULL DEFAULT '',
+  rating numeric,
+  comment text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT '',
+  handled_by text NOT NULL DEFAULT '',
+  pos bigint NOT NULL DEFAULT 0
+);
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS review_id text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS date timestamp(0);
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS cid text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS product text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS rating numeric;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS comment text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS handled_by text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS activity_log (
   id bigserial PRIMARY KEY,
   time timestamp(0),
