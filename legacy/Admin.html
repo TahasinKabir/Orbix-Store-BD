@@ -470,7 +470,7 @@
   /* ---------- Spatial zoom between tabs: outgoing page grows to 1.035 and fades, incoming rises from 0.93 / 7px.
      View Transition API where supported (both pages on screen together, no blank frame); WAAPI fallback. ---------- */
   const MOTION_OFF = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const ZOOM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const ZOOM_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';   /* 1.5s page transitions (user, Dec 21) */
   let ZOOM_VT = null;
   function spatialZoom(from, to, swap){
     if (!from || !to || from === to || MOTION_OFF()) return swap();
@@ -494,7 +494,7 @@
     swap();
     to.getAnimations().forEach(a => a.cancel());
     to.style.transformOrigin = `50% ${Math.round(mid - to.getBoundingClientRect().top)}px`;
-    to.animate([{ opacity: 0, transform: 'translateY(7px) scale(0.93)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: ZOOM_EASE });
+    to.animate([{ opacity: 0, transform: 'translateY(7px) scale(0.93)' }, { opacity: 1, transform: 'none' }], { duration: 1500, easing: ZOOM_EASE });
   }
 
   /* ---------- Shared-element container morph: the clicked row / card grows into the detail window and
@@ -520,7 +520,7 @@
     const b = [...document.querySelectorAll(src.sel)].find(x => !x.closest('.modal, .modal-out') && x.offsetParent);
     const box = b && morphBoxOf(b); return visibleBox(box) ? box : null;
   }
-  const morphRadius = el => parseFloat(getComputedStyle(el).borderTopLeftRadius) || (el.tagName === 'TR' ? 10 : 12);
+  const morphRadius = el => Math.min(24, parseFloat(getComputedStyle(el).borderTopLeftRadius) || (el.tagName === 'TR' ? 10 : 12));   // pill buttons (999px) would morph as an oval
   const baseModal = modal;
   modal = function(html){
     const src = !MOTION_OFF() && document.startViewTransition ? morphSource() : null;
