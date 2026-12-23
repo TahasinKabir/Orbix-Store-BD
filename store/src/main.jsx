@@ -897,22 +897,26 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
     </Modal>);
 }
 
+const REVIEW_ORDER = ['cid', 'phone', 'email'];
 function ReviewModal({ open, onOpenChange, cid, catalog }) {
   const ref = useRef(null);
+  const [by, setBy] = useState('cid');
+  const m = LOOKUP_BY[by];
   const [rating, setRating] = useState(5);
   const [hover, setHover] = useState(0);
   const [product, setProduct] = useState('');
   const [comment, setComment] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
-  useEffect(() => { if (open) { setErr(''); setDone(null); } }, [open]);
+  useEffect(() => { if (open) { setErr(''); setDone(null); setBy('cid'); } }, [open]);
+  const pickBy = v => { setBy(v); setErr(''); setTimeout(() => ref.current && ref.current.focus(), 30); };
   const products = [{ value: '', label: 'General / not product-specific' }].concat(
     Array.from(new Set(catalog.map(p => p.name))).map(n => ({ value: n, label: n })));
   const submit = async e => {
     e.preventDefault();
-    const c = cidVal(ref.current);
-    if (!c) { setErr('Type your CID after CID- (for example 2601J).'); return; }
+    const who = by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
+    if (!who) { setErr(m.empty); ref.current && ref.current.focus(); return; }
     setErr(''); setBusy(true);
-    try { setDone(await run('submitReview', { cid: c, rating, product, comment })); setComment(''); }
+    try { setDone(await run('submitReview', { who, by, rating, product, comment })); setComment(''); }
     catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   const words = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
@@ -923,7 +927,7 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
         <p>{done.updated ? 'Your review is updated.' : 'Your review is received.'} It will show on the store after a quick check by our team.</p>
         <div className="mrow"><Button variant="filled" size="lg" onClick={() => onOpenChange(false)}>Done</Button></div>
       </div>
-      : <form className="mform" onSubmit={submit}>
+      : <form className="mform" onSubmit={submit} noValidate>
         <label className="flabel">Your rating</label>
         <div className="rate" role="radiogroup" aria-label="Rating" onMouseLeave={() => setHover(0)}>
           {[1, 2, 3, 4, 5].map(i => (
@@ -931,18 +935,26 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
               onClick={() => setRating(i)} onMouseEnter={() => setHover(i)}><Star on={i <= (hover || rating)} size={30} /></button>))}
           <span className="rate-word">{words[hover || rating]}</span>
         </div>
-        <label className="flabel" htmlFor="revCid">Your CID</label>
-        <Input id="revCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} autoComplete="off" clearable={false} />
+        <label className="flabel" htmlFor="revWho">Verify your purchase with</label>
+        <SegmentedControl className="lookup-by" aria-label="Verify with" value={by} onValueChange={pickBy} size="md"
+          items={REVIEW_ORDER.map(value => ({ value, label: LOOKUP_BY[value].label }))} />
+        {by === 'cid'
+          ? <Input key="cid" id="revWho" ref={ref} data-cid="" aria-label={m.field} placeholder="e.g. CID-1042" defaultValue={cid} autoComplete="off" clearable={false}
+              aria-invalid={!!err} aria-describedby="revErr" />
+          : <Input key={by} id="revWho" ref={ref} aria-label={m.field} placeholder={by === 'email' ? 'e.g. you@example.com' : 'e.g. 017XXXXXXXX'} clearable={false}
+              type={by === 'email' ? 'email' : 'tel'} inputMode={by === 'email' ? 'email' : 'tel'} autoComplete={by === 'email' ? 'email' : 'tel'}
+              aria-invalid={!!err} aria-describedby="revErr" />}
+        <div className="muted small rev-hint">{by === 'phone' ? '017…, 88017… and +88017… all work.' : by === 'cid' ? 'For example CID-1042. Any case works.' : 'The email on your Orbix account.'}</div>
         <label className="flabel">Product (optional)</label>
         <div className="gsel"><Select items={products} value={product} onValueChange={setProduct} aria-label="Product" style={{ width: '100%' }} /><Chev /></div>
         <label className="flabel" htmlFor="revTxt">Your experience</label>
         <textarea id="revTxt" className="rtext" rows={4} maxLength={400} required value={comment} onChange={e => setComment(e.target.value)}
           placeholder="How was ordering, activation and support?" />
         <div className="muted small right">{comment.length}/400</div>
-        <Msg err={err} />
+        <div id="revErr" aria-live="polite"><Msg err={err} /></div>
         <div className="mrow"><Button type="button" size="lg" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button type="submit" variant="filled" size="lg" loading={busyNow}>Post review</Button></div>
-        <p className="muted small center">Only Orbix customers can post. Your first name and last initial are shown, never your CID.</p>
+        <p className="muted small center">Only verified Orbix customers can post. Only your first name and last initial are shown — never your CID, phone, or email.</p>
       </form>}
     </Modal>);
 }

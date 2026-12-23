@@ -165,7 +165,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.67';
+const SERVER_VERSION = '3.68';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -550,7 +550,9 @@ function needsAddress_(productName) {
  * Money amounts are NOT sent unless CONFIG.SHOW_AMOUNTS_TO_CUSTOMER is true.
  */
 /** My Orders: find the customer by CID, phone number or email. `by` is 'cid' | 'phone' | 'email' (blank = detect). */
-function findCustomerForLookup_(input, by) {
+function findCustomerForLookup_(input, by) { return findCustomersForLookup_(input, by)[0]; }
+/** Same, but every match: a family or shop can share one phone number or email. Throws when there is none. */
+function findCustomersForLookup_(input, by) {
   const raw = clean_(input);
   if (!raw || /^CID-?$/i.test(raw)) throw new Error('Please enter your CID, phone number or email.');
   if (!by) by = raw.indexOf('@') >= 0 ? 'email' : (!/^cid/i.test(raw) && raw.replace(/\D/g, '').length >= 10 ? 'phone' : 'cid');
@@ -559,23 +561,23 @@ function findCustomerForLookup_(input, by) {
   if (by === 'email') {
     const e = raw.toLowerCase();
     if (!EMAIL_RX_.test(e)) throw new Error('Enter a valid email address.');
-    const hit = rows.filter(function (r) { return String(r.email || '').toLowerCase() === e ||
-      String(r.emails || '').toLowerCase().split(/[\s,;]+/).indexOf(e) >= 0; })[0];
-    if (!hit) throw new Error('No customer found with the email ' + e + '.' + help);
-    return hit;
+    const hits = rows.filter(function (r) { return String(r.email || '').toLowerCase() === e ||
+      String(r.emails || '').toLowerCase().split(/[\s,;]+/).indexOf(e) >= 0; });
+    if (!hits.length) throw new Error('No customer found with the email ' + e + '.' + help);
+    return hits;
   }
   if (by === 'phone') {
     const d = normalizePhone_(raw);
     if (!/^8801[3-9]\d{8}$/.test(d)) throw new Error('Enter a valid Bangladesh mobile number (01XXXXXXXXX).');
-    const hit = rows.filter(function (r) { return normalizePhone_(r.whatsapp) === d; })[0];
-    if (!hit) throw new Error('No customer found with the phone number 0' + d.slice(3) + '.' + help);
-    return hit;
+    const hits = rows.filter(function (r) { return normalizePhone_(r.whatsapp) === d; });
+    if (!hits.length) throw new Error('No customer found with the phone number 0' + d.slice(3) + '.' + help);
+    return hits;
   }
   const cid = normCid_(raw);
   if (!cid) throw new Error('Please enter your CID.');
   const c = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
   if (!c) throw new Error('No customer found with ' + cid + '.' + help);
-  return c;
+  return [c];
 }
 
 /**
@@ -2550,7 +2552,7 @@ function adminUpdateRequestPrice(token, id, price, cost) {
 }
 
 /* ============================== REVIEWS ==============================
- * Customers with a valid CID can leave one review (star rating + short comment).
+ * Verified buyers (CID, phone or email + at least one completed purchase) can leave one review (star rating + short comment).
  * It starts Pending and shows on the store only after an admin approves it. Posting again replaces your review
  * and sends it back for approval.
  */
@@ -2577,19 +2579,28 @@ function getReviews() {
   };
 }
 
-/** Store page: leave or replace your review. r = { cid, rating 1-5, comment, product? } */
+/** The customer behind a review. No record and no completed purchase give the SAME error, so the form never tells who is a customer. */
+function reviewBuyer_(input, by) {
+  const buyers = purchaseHistory_(readRows_(SHEETS.BILLS), readRows_(SHEETS.REQUESTS), false);   // same rule as the History button
+  let hits = [];
+  try { hits = findCustomersForLookup_(input, by); }
+  catch (e) { if (!/^No customer found/.test(e.message)) throw e; }   // blank or badly typed input keeps its own message
+  const c = hits.filter(function (x) { return buyers[x.cid]; })[0];
+  if (!c) throw new Error("We couldn't find a completed purchase matching that CID, phone, or email. Only verified buyers can post a review.");
+  return c;
+}
+
+/** Store page: leave or replace your review. r = { who, by: 'cid' | 'phone' | 'email', rating 1-5, comment, product? } (older pages send cid) */
 function submitReview(r) {
   r = r || {};
-  const cid = normCid_(r.cid);
-  const c = cid && findBy_(SHEETS.CUSTOMERS, 'cid', cid);
-  if (!c) throw new Error('Enter a valid CID. Only Orbix customers can leave a review.');
   const rating = Math.round(Number(r.rating));
   if (!(rating >= 1 && rating <= 5)) throw new Error('Pick a rating from 1 to 5 stars.');
   const comment = clean_(String(r.comment || '').replace(/\s+/g, ' ')).slice(0, 400);
   if (comment.length < 5) throw new Error('Write a few words about your experience.');
   const product = clean_(r.product).slice(0, 80);
+  const c = r.who === undefined ? reviewBuyer_(r.cid, 'cid') : reviewBuyer_(r.who, ['cid', 'phone', 'email'].indexOf(r.by) >= 0 ? r.by : '');
   const cache = CacheService.getScriptCache();
-  const rl = 'REV_' + cid, n = Number(cache.get(rl) || 0);
+  const rl = 'REV_' + c.cid, n = Number(cache.get(rl) || 0);
   if (n >= 3) throw new Error('Too many tries. Please wait a few minutes.');
   cache.put(rl, String(n + 1), 600);
   return withLock_(function () {
