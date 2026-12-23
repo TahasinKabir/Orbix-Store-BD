@@ -32,6 +32,7 @@ const BRANDS = [
   { match: /chat\s*gpt|openai|\bgpt\b/i, tagline: 'Think smarter. Create more.', category: 'AI · Creativity · Productivity',
     accent: '#74D8B6', glow: '#16795E', mid: '#123C30', end: '#141414', planBg: '#19352C', planLine: '#459B7E', button: '#74D8B6', buttonText: '#101010', logo: { opacity: .7 } },
   { match: /claude\s*team/i, ...CLAUDE, tagline: 'Claude, built for teams.', category: 'AI · Teams · Collaboration' },
+  { match: /^claude$/i, title: 'Claude Individual', ...CLAUDE, tagline: 'Intelligence, thoughtfully designed.', category: 'AI · Research · Productivity', logo: { size: 37, right: -8 } },
   { match: /claude|anthropic/i, ...CLAUDE, tagline: 'Intelligence, thoughtfully designed.', category: 'AI · Research · Productivity', logo: { size: 39, right: -5 } },
   { match: /gemini|google\s*(ai|one)/i, tagline: 'Bring your imagination to life.', category: 'AI · Creativity · Productivity',
     accent: '#8AB4F8', glow: '#4658AE', mid: '#252B49', end: '#141414', planBg: '#202B40', planLine: '#617FB8', button: '#8AB4F8', buttonText: '#101010', logo: { size: 44, right: 0, opacity: .85 } },
