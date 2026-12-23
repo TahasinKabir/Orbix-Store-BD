@@ -148,17 +148,35 @@ app.get('/api/live', async (req, res) => {
 });
 
 /* ------------------------- public Live Sales feed (store #live) -------------------------
- * GET /api/live-sales  →  {"ok":true,"orders":N,"customers":N,"items":[{id,customerFullName,product,plan,channel,publishedAt}]}
+ * GET /api/live-sales  →  {"ok":true,"orders":N,"customers":N,"items":[{id,customerName,product,plan,channel,publishedAt}]}
+ * customerName is First name + last initial ("Shakil M."), made here so full names never reach the public page.
  * Only orders an admin approved (live_feed_approved = 'true'). The SELECT names every column it sends, so CID, email, phone,
  * address and prices can never leak; id is a one-way hash, not the request or order number. One lock-free read, like /api/live.
  * The store fetches it on load and again only when /api/live's "sales" fingerprint changes.
  */
 const SALES_SQL = `SELECT md5('orbix-live:' || r.request_id) AS id,
-    coalesce(nullif(c.name, ''), r.name) AS name, r.product, r.plan, r.channel, r.live_published_at, r.note
+    coalesce(nullif(c.name, ''), r.name) AS name, (c.type = 'Company' OR r.account_type = 'Company') AS company,
+    r.product, r.plan, r.channel, r.live_published_at, r.note
   FROM requests r LEFT JOIN customers c ON c.cid = r.cid AND r.cid <> ''
   WHERE r.live_feed_approved = 'true' AND r.account_type <> 'Vendor'
   ORDER BY r.live_published_at DESC, r.request_id DESC LIMIT 200`;
 const CHANNELS = ['Website', 'WhatsApp', 'Facebook'];
+/* Privacy: the public feed never gets a full name. "Shakil Mahmud" → "Shakil M.", "Md. Shakil Mahmud" → "Shakil M." (leading
+   Md / Mohammad / Mst… titles are skipped), one word stays as it is ("Rafi"). A company keeps its business name. */
+const NAME_TITLES = /^(md\.?|mohd\.?|mohammad|mohammed|muhammad|mohammod|mst\.?|mosammat|mrs?\.?|ms\.?|dr\.?|engr\.?|sk\.?|sheikh)$/i;
+const capWord = w => w ? w.charAt(0).toLocaleUpperCase() + (w === w.toUpperCase() && w.length > 2 ? w.slice(1).toLowerCase() : w.slice(1)) : '';
+function publicName(name, company) {
+  const full = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!full) return 'Orbix customer';
+  if (company) return full.slice(0, 60);
+  let w = full.split(' ').filter(x => /[\p{L}]/u.test(x));
+  while (w.length > 1 && NAME_TITLES.test(w[0])) w = w.slice(1);
+  if (!w.length) return 'Orbix customer';
+  const first = capWord(w[0]).slice(0, 30);
+  if (w.length === 1) return first;
+  const last = w[w.length - 1].replace(/^[^\p{L}]+/u, '');
+  return last ? first + ' ' + last.charAt(0).toLocaleUpperCase() + '.' : first;
+}
 app.get('/api/live-sales', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
@@ -168,7 +186,7 @@ app.get('/api/live-sales', async (req, res) => {
       FROM requests WHERE live_feed_approved = 'true' AND account_type <> 'Vendor'`);
     const items = rows.map(r => ({
       id: String(r.id).slice(0, 16),
-      customerFullName: String(r.name || '').trim(),
+      customerName: publicName(r.name, r.company),   // never the full name
       product: String(r.product || ''),
       plan: String(r.plan || ''),
       channel: CHANNELS.includes(r.channel) ? r.channel : /Created by /.test(r.note || '') ? 'WhatsApp' : 'Website',

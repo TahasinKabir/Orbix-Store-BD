@@ -560,6 +560,7 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
  * { id, customerFullName, product, plan, channel, publishedAt } from GET /api/live-sales; nothing else exists here.
  * App refetches when /api/live's "sales" fingerprint changes (checked every second), so a new approval drops in at the top. */
 const LIVE_SHOW = 6;
+const LIVE_AVG_DELIVERY = '<10 mins';   // shown as "Avg. Delivery" in the header (owner's stated figure, not computed)
 const CH_ICONS = {
   Website: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></svg>,
@@ -600,27 +601,33 @@ const LiveSales = memo(function LiveSales({ data }) {
           <div className="lv-head">
             <div>
               <span className="lv-badge"><span className="lv-dot" aria-hidden="true" />LIVE</span>
-              <h2 className="h lv-h" id="live-h">Delivered, live</h2>
+              <h2 className="h lv-h" id="live-h">Live Deliveries</h2>
+              <p className="lv-sub">Real-time verified activations across Bangladesh.</p>
             </div>
             <div className="lv-stats" aria-label="Live sales summary">
               <span><b>{data.orders}</b> {data.orders === 1 ? 'Order' : 'Orders'} Delivered</span>
               <span className="lv-sep" aria-hidden="true">·</span>
               <span><b>{data.customers}</b> {data.customers === 1 ? 'Customer' : 'Customers'} Served</span>
+              <span className="lv-sep" aria-hidden="true">·</span>
+              <span>Avg. Delivery: <b>{LIVE_AVG_DELIVERY}</b></span>
             </div>
           </div>
-          <ul className="lv-list" aria-live="polite" aria-relevant="additions">
+          <ul className={'lv-list' + (!all && items.length > LIVE_SHOW ? ' lv-cut' : '')} aria-live="polite" aria-relevant="additions">
             {shown.map(x => (
               <li key={x.id} className={'lv-row' + (fresh.has(x.id) ? ' lv-new' : '')}>
                 {hasBrand({ name: x.product }) ? <Html as="div" className="iconwrap" html={brandIcon({ name: x.product })} />
-                  : <div className="bicon mono" aria-hidden="true">{initials(x.customerFullName)}</div>}
+                  : <div className="bicon mono" aria-hidden="true">{initials(x.customerName)}</div>}
                 <div className="lv-main">
-                  <b className="lv-name">{x.customerFullName}</b>
+                  <b className="lv-name">{x.customerName}</b>
                   <div className="lv-tags">
                     <span className="lv-pill">{planPill(x)}</span>
                     <span className={'lv-ch lv-' + String(x.channel).toLowerCase()}>{CH_ICONS[x.channel] || CH_ICONS.Website}{x.channel}</span>
                   </div>
                 </div>
-                <time className="lv-time" dateTime={x.publishedAt}>{ago(x.publishedAt, now)}</time>
+                <div className="lv-end">
+                  <span className="lv-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>Delivered</span>
+                  <time className="lv-time" dateTime={x.publishedAt}>{ago(x.publishedAt, now)}</time>
+                </div>
               </li>))}
           </ul>
           {items.length > LIVE_SHOW && <button type="button" className="lv-more" aria-expanded={all} onClick={() => setAll(v => !v)}>
