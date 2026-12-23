@@ -1930,6 +1930,9 @@
     Available: 'green', Assigned: 'blue', Expired: 'red', Pending: 'amber', Approved: 'green', Hidden: 'grey',
     active: 'green', expiring: 'amber', notrenewed: 'red', actexp: 'blue', inactive: 'grey' };
   const FD_ICO = {
+    group: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"/></svg>',
+    /* Lucide "Building2" (ISC), same as the store's Company Account page */
+    building: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12h4M10 8h4M14 21v-3a2 2 0 0 0-4 0v3M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"/></svg>',
     funnel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c2.755 0 5.455.232 8.083.678.533.09.917.556.917 1.096v1.044a2.25 2.25 0 0 1-.659 1.591l-5.432 5.432a2.25 2.25 0 0 0-.659 1.591v2.927a2.25 2.25 0 0 1-1.244 2.013L9.75 21v-6.568a2.25 2.25 0 0 0-.659-1.591L3.659 7.409A2.25 2.25 0 0 1 3 5.818V4.774c0-.54.384-1.006.917-1.096A48.32 48.32 0 0 1 12 3Z"/></svg>',
     cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/></svg>',
@@ -1937,7 +1940,8 @@
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.75 6 6 9-13.5"/></svg>'
   };
   /* Custom dropdown over a hidden native <select>. The select stays the source of truth: forms, FormData, .value,
-     selectedIndex, innerHTML refills and 'change' handlers all keep working. opts.field = form-field look (no icon). */
+     selectedIndex, innerHTML refills and 'change' handlers all keep working. opts.field = form-field look (no icon).
+     opts.icons = { value: icon } gives each option its own icon, on the button and in the menu. */
   let FD_OPEN = null;
   function fdrop(sel, opts){
     if (!sel || sel._fd || sel.multiple || sel.size > 1 || sel.hasAttribute('data-native')) return; opts = opts || {};
@@ -1959,7 +1963,7 @@
       const o = sel.options[sel.selectedIndex]; const [l, n] = split(o ? o.text : '');
       const ph = !o || (field && o.value === '' && /^\s*[—-]/.test(o.text));
       const d = o ? dotOf(o) : '';
-      btn.innerHTML = `${field ? (d ? `<span class="fd-dot fd-${d}"></span>` : '') : `<span class="fd-ico">${FD_ICO[opts.icon || 'funnel']}</span>`}<span class="fd-lbl${ph ? ' fd-ph' : ''}">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-chev">${FD_ICO.chev}</span>`;
+      btn.innerHTML = `${field ? (d ? `<span class="fd-dot fd-${d}"></span>` : '') : `<span class="fd-ico">${FD_ICO[(o && opts.icons && opts.icons[o.value]) || opts.icon || 'funnel']}</span>`}<span class="fd-lbl${ph ? ' fd-ph' : ''}">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-chev">${FD_ICO.chev}</span>`;
       btn.disabled = sel.disabled;
       wrap.classList.toggle('fd-set', !field && !!o && o.index !== 0);
     };
@@ -1995,7 +1999,7 @@
       let html = '';
       [...sel.children].forEach(ch => {
         const opt = o => { const [l, n] = split(o.text), d = dotOf(o), on = o.index === sel.selectedIndex, dis = o.disabled || o.hidden;
-          return dis && o.hidden ? '' : `<button type="button" class="fd-opt${on ? ' on' : ''}" role="option" aria-selected="${on}"${dis ? ' aria-disabled="true"' : ''} data-i="${o.index}" tabindex="-1">${d ? `<span class="fd-dot fd-${d}"></span>` : ''}<span class="fd-t">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-ck">${on ? FD_ICO.check : ''}</span></button>`; };
+          return dis && o.hidden ? '' : `<button type="button" class="fd-opt${on ? ' on' : ''}" role="option" aria-selected="${on}"${dis ? ' aria-disabled="true"' : ''} data-i="${o.index}" tabindex="-1">${d ? `<span class="fd-dot fd-${d}"></span>` : ''}${opts.icons && opts.icons[o.value] ? `<span class="fd-ico">${FD_ICO[opts.icons[o.value]]}</span>` : ''}<span class="fd-t">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-ck">${on ? FD_ICO.check : ''}</span></button>`; };
         if (ch.tagName === 'OPTGROUP') html += `<div class="fd-grp">${esc(ch.label)}</div>` + [...ch.children].map(opt).join('');
         else if (ch.tagName === 'OPTION') html += opt(ch);
       });
@@ -3158,7 +3162,7 @@
     $('#reqS').onchange = e => { REQ_F = e.target.value; renderReqRows(); };
     $('#reqP').onchange = e => { REQ_P = e.target.value; renderReqRows(); };
     fdrop($('#reqS')); fdrop($('#reqP'), { icon: 'cube', dots: false });
-    $('#reqT').onchange = e => { REQ_T = e.target.value; renderReqRows(); }; fdrop($('#reqT'), { icon: 'users', dots: false });
+    $('#reqT').onchange = e => { REQ_T = e.target.value; renderReqRows(); }; fdrop($('#reqT'), { icons: { '': 'group', Personal: 'users', Company: 'building' }, dots: false });
     bindDate(REQ_DP);
     const setStatus = v => { REQ_F = v; $('#reqS').value = v; };
     // Every filter must match. Only Done orders can be pending, so switching this on moves Status off Processing.
