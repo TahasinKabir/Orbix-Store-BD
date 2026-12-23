@@ -1133,7 +1133,14 @@ html{scrollbar-gutter:stable;scrollbar-color:var(--line2) transparent}
 /* Refer ID line in the customer profile */
 .cv-ref{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:13px}
 /* Coupons tab */
-@media (min-width:900px) and (max-width:1400px){.tab{padding-inline:11px}}   /* 12 tabs fit without scrolling */
+/* Admin menu on computers: tabs are as wide as their words and share the free space, so nothing is cut at the right edge.
+   Small side padding leaves room for wider Windows text, a 3-digit count and one more tab. */
+@media (min-width:901px){
+  .tabs{gap:0}
+  .tab{flex:1 1 auto;padding-inline:6px;min-width:max-content}
+  .tab .badge{padding-inline:6px;margin-left:2px}
+}
+@media (min-width:901px) and (max-width:1160px){.tab{font-size:12px;padding-inline:3px}}
 #cpnForm .g2{row-gap:0}
 .cpn-tbl{min-width:980px} .cpn-tbl td{vertical-align:middle}
 .cpv.cpn-code{margin:0;padding:6px 10px;border-radius:999px;background:var(--panel2);color:var(--text);font-size:13px;font-weight:600;letter-spacing:.03em}
