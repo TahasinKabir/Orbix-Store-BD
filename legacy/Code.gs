@@ -168,7 +168,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.81';
+const SERVER_VERSION = '3.82';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -2494,7 +2494,7 @@ function referralOwner_(buyer, input) {
   const mine = emails(buyer), phone = normalizePhone_(buyer.whatsapp);
   if (owner.cid === buyer.cid || (phone && normalizePhone_(owner.whatsapp) === phone) ||
     emails(owner).some(function (e) { return mine.indexOf(e) >= 0; })) throw new Error("You can't use your own Refer ID.");
-  if (!referralUnused_(buyer.cid)) throw new Error('A Refer ID works on your first online order only.');
+  if (!referralUnused_(buyer.cid)) throw new Error('A Refer ID works on your first website order only.');
   return { promoType: 'code', promoCode: code, promoCid: owner.cid, promoPct: CONFIG.REFERRAL_PCT };
 }
 /** The one discount on a store order, or null. r = { promoCode, useReward } from the checkout: promoCode is a coupon or a friend's Refer ID. */

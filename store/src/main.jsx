@@ -894,7 +894,7 @@ function ReferPill({ id, big, what = 'Refer ID' }) {
 /** r = null while the account loads: same card, placeholders for the code and the numbers */
 const ReferCard = memo(function ReferCard({ r }) {
   const share = async () => {
-    const text = `Use my Refer ID ${r.code} at checkout on ${BRAND} and get ${REF_PCT}% off your first online order.`;
+    const text = `Use my Orbix Store BD Refer ID (${r.code}) on the website to get ${REF_PCT}% off your first order!`;
     const url = CFG.siteUrl || location.origin;
     if (navigator.share) { try { await navigator.share({ title: BRAND, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     if (await copyText(text + ' ' + url)) toast('Invite message copied');
@@ -902,12 +902,13 @@ const ReferCard = memo(function ReferCard({ r }) {
   return (
     <section className="card refcard" aria-labelledby="refT">
       <div className="refcard-l"><h3 id="refT"><Ico d={REF_I.gift} size={20} />Refer &amp; Earn</h3>
-        <p className="muted">Friends get {REF_PCT}% off their first online order with your Refer ID. You get {REF_PCT}% off your next one after their order is paid.</p>
-        <div className="refcard-a">{r ? <ReferPill id={r.code} big /> : <Sk w={136} h={52} r={12} />}<Btn disabled={!r} onClick={share}><Ico d={REF_I.share} size={16} sw={2} />Share</Btn></div></div>
+        <p className="muted">Share your Refer ID with friends, family, or anyone. They get {REF_PCT}% off their first website order, and you get {REF_PCT}% off your next one after their order is paid.</p>
+        <div className="refcard-a">{r ? <ReferPill id={r.code} big /> : <Sk w={136} h={52} r={12} />}<Btn disabled={!r} onClick={share}><Ico d={REF_I.share} size={16} sw={2} />Share</Btn></div>
+        <p className="refnote muted">Note: Referral discounts apply only to orders placed on the website.</p></div>
       <dl className="refstats">
         <div><dt>Successful referrals</dt><dd>{r ? r.successful : <Sk w={28} h={22} />}</dd>{r && r.pending > 0 && <span className="muted small">{r.pending} waiting for payment</span>}</div>
         <div><dt>{REF_PCT}% off next order</dt><dd className={r && r.rewards ? 'pos' : ''}>{!r ? <Sk w={96} h={22} /> : r.rewards ? r.rewards + ' ready' : 'None yet'}</dd>
-          <span className="muted small">{r && r.rewards ? 'Use one per order at checkout' : 'Earn one for each friend who orders'}</span></div>
+          <span className="muted small">{r && r.rewards ? 'Use one per order on the website' : 'Earn one for each person who orders on the website'}</span></div>
       </dl>
     </section>);
 });
@@ -947,7 +948,7 @@ const Why = memo(function Why() {
         <h2 className="h">Built on trust, not tricks.</h2></div>
         <div className="why">{cards.map(([d, t, x]) => <div key={t} data-reveal="" data-stagger=""><Ico d={d} size={28} /><h3>{t}</h3><p>{x}</p></div>)}
           <div className="why-ref" data-reveal=""><Ico d={REF_I.gift} size={28} /><div><h3>Refer &amp; Save {REF_PCT}%</h3>
-            <p>Share your unique referral code from your profile with friends and family. They get an instant {REF_PCT}% off on final billing, and you earn {REF_PCT}% off your next online purchase after their order is completed.</p></div></div></div>
+            <p>Share the Refer ID from your profile with friends, family, or anyone. They get {REF_PCT}% off their first website order, and you get {REF_PCT}% off your next one after their order is paid. Referral discounts apply only to orders placed on the website.</p></div></div></div>
       </div>
     </section>);
 });
@@ -1088,7 +1089,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
   const [note, setNote] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
   const [done, setDone] = useState(null);
-  /* One discount per order: a coupon, a friend's Refer ID (first online order) or this customer's own referral reward.
+  /* One discount per order: a coupon, someone's Refer ID (first website order) or this customer's own referral reward.
      promo = what the server said the code gives: { type: 'coupon' | 'code', code, pct, amount, minOrder }. */
   const refInfo = (acc && acc.referral) || null;
   const [useReward, setUseReward] = useState(!!(refInfo && refInfo.rewards > 0));
