@@ -1436,7 +1436,7 @@
     const sum = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
     const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0" id="cvTitle">${esc(nameCase(c.name))}${demoTag(c)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${c.deleteInHours !== undefined ? '' : isActiveCust(c) ? '<span class="cv-act on"><i></i>Active</span>' : '<span class="cv-act off"><i></i>Inactive</span>'}</h3>
-        <div class="muted"><span class="cp mono">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</span> · customer since ${esc(fmtWhen(c.registeredAt))}</div>${c.deleteInHours !== undefined ? delTag(c) : ''}</div></div>
+        <div class="muted"><span class="cp mono">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</span> · customer since ${esc(fmtWhen(c.registeredAt))}</div>${c.referId ? `<div class="cv-ref"><span class="muted">Refer ID:</span> ${copyVal(c.referId, 'Refer ID', 'mono')}</div>` : ''}${c.deleteInHours !== undefined ? delTag(c) : ''}</div></div>
         <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}<button class="btn ghost sm" id="cvEdit">Edit customer</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn sm" id="cvInv">Create invoice</button><button class="btn ghost sm icon-only cv-x" data-close aria-label="Close" data-tip="Close (Esc)">${ICON_XS}</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
@@ -1478,7 +1478,7 @@
             <td class="right">${money(it.price)}</td><td class="right muted">${money(it.cost || 0)}</td></tr>`).join('')}
         </tbody></table></div>
         <div class="order-sum">
-          ${sum('Subtotal', money(o.subtotal))}${Number(o.discount) ? sum('Discount', '− ' + money(o.discount)) : ''}
+          ${sum('Subtotal', money(o.subtotal))}${discRows(o).map(([k, v]) => sum(esc(k), '− ' + money(v))).join('')}
           ${Number(o.fee) ? sum(`${esc(pmLabel(o.method))} charge`, '+ ' + money(o.fee)) : ''}
           ${sum('<b>Total</b>', `<b>${money(o.total)}</b>`)}${sum('Paid', money(o.paid))}
           ${sum('Due', `<span style="color:${o.due > 0 ? 'var(--neg)' : 'inherit'}">${money(o.due)}</span>`)}
@@ -2387,7 +2387,10 @@
     const sub = INV.items.reduce((s, it) => s + (Number(it.price) || 0), 0);
     const pct = Math.min(100, Math.max(0, Number(INV.discountPct) || 0));
     INV.discount = r2c(sub * pct / 100);                     // % of the subtotal → amount the server stores
-    const c = calc(sub, INV.discount, INV.method);
+    // Referral discount or reward on the store order being billed. Shown here; the server works it out again (adminCreateInvoice).
+    const promo = INV.promo && INV.promo.cid === INV.cid ? INV.promo : null;
+    const promoAmt = promo ? promoOff(promo, Math.min(sub, promo.price)) : 0;
+    const c = calc(sub, r2c(INV.discount + promoAmt), INV.method);
     if (INV.payStatus === 'due') INV.paid = 0;
     if (INV.payStatus === 'full') INV.paid = c.total;
     const paid = Number(INV.paid) || 0;
@@ -2396,6 +2399,7 @@
     const profit = r2c(c.base - costSum + margin);           // (selling − discount − costing) + bKash 1%
     $('#iSum').innerHTML = `
       <div class="sumrow"><span>Subtotal · selling (${INV.items.length} item${INV.items.length > 1 ? 's' : ''})</span><span>${money(sub)}</span></div>
+      ${promoAmt ? `<div class="sumrow"><span>${esc(promoLabel(promo))}</span><span>− ${money(promoAmt)}</span></div>` : ''}
       ${Number(INV.discount) ? `<div class="sumrow"><span>Discount (${esc(pct)}%)</span><span>− ${money(INV.discount)}</span></div>` : ''}
       <div class="sumrow"><span>${pmLogo(INV.method)}${esc(pmLabel(INV.method))} charge${(c.feePct || c.feeFlat) ? ' (' + chargeText(c.feePct, c.feeFlat) + ')' : ''}</span><span>${money(c.fee)}</span></div>
       <div class="sumrow total"><span>Customer pays</span><span>${money(c.total)}</span></div>
@@ -2459,7 +2463,7 @@
     (inv.items || []).forEach((it, i) => lines.push(`${i + 1}. ${it.service}${it.plan ? ' – ' + it.plan : ''}${it.accountEmail ? ' (' + it.accountEmail + ')' : ''}`,
       `   ${it.startDate}${it.expiryDate ? ' → ' + it.expiryDate : ''} · ${bdt(it.price)}`));
     lines.push('', `*Subtotal:* ${bdt(inv.subtotal)}`);
-    if (inv.discount) lines.push(`*Discount:* − ${bdt(inv.discount)}`);
+    discRows(inv).forEach(([k, v]) => lines.push(`*${k}:* − ${bdt(v)}`));
     if (inv.fee) lines.push(`*${pmLabel(inv.method)} charge (${chargeText(inv.feePct, inv.feeFlat)}):* ${bdt(inv.fee)}`);
     lines.push(`*Total:* ${bdt(inv.total)}`, `*Paid:* ${bdt(inv.paid)}`, `*Due:* ${bdt(inv.due)}`, '');
     if (inv.due > 0) {
@@ -2549,7 +2553,7 @@
         <div class="item"><b>Adjust invoice</b> <span class="muted">(charge & total recalculate)</span>
           <div class="grid g3" style="margin-top:8px">
             <div class="field"><label>Payment method</label><select id="eMethod">${methodOptions(inv.method)}</select></div>
-            <div class="field"><label>Discount</label><input id="eDisc" type="number" step="0.01" min="0" value="${inv.discount}"></div>
+            <div class="field"><label>Discount${promoCut(inv) ? ` <span class="muted" style="font-weight:400">· includes ${money(promoCut(inv))} referral</span>` : ''}</label><input id="eDisc" type="number" step="0.01" min="0" value="${inv.discount}"></div>
             <div class="field"><label>Notes</label><input id="eNotes" value="${esc(inv.notes)}"></div>
           </div><button class="btn ghost sm" id="eSave">Update invoice</button></div>
         <div id="mMsg"></div>
@@ -3340,7 +3344,7 @@
     const rInv = r.invoiceId && D.invoices.find(b => b.invoiceId === r.invoiceId);
     const rLine = rInv && (rInv.items || []).find(x => x.service === r.product && x.billingAddress);
     const billAddr = rLine ? rLine.billingAddress : fieldsFor({ service: r.product }).requiresBillingAddress ? custBillingAddr(r.cid) : '';
-    const sell = Number(r.price) || 0, cost = Number(r.cost) || 0;
+    const sell = Number(r.price) || 0, cost = Number(r.cost) || 0, off = r.promoType ? Number(r.promoDiscount) || 0 : 0;
     const fee = r.fee !== '' && r.fee != null ? Number(r.fee) || 0 : Math.round(sell * (Number(mm.fee) || 0)) / 100;
     const feeCost = r.feeCost !== '' && r.feeCost != null ? Number(r.feeCost) || 0 : Math.round(sell * (Number(mm.costPct) || 0)) / 100;
     const total = Number(r.total) || sell + fee, net = r.profit !== '' && r.profit != null ? Number(r.profit) : sell - cost + fee - feeCost;
@@ -3358,10 +3362,11 @@
           ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}${r.orderId ? row('Order ID', oidTag(r.orderId)) : ''}${billAddr ? row('Billing address', `<span class="cp">${esc(billAddr)}${copyBtn(billAddr, 'billing address')}</span>`) : ''}</div>
       </div>
       <div class="item"><b>Price breakdown</b>
-        ${row('Selling price', money(sell))}
+        ${row(off ? 'Subtotal' : 'Selling price', money(sell))}
+        ${off ? row(`${esc(promoLabel(r))}${r.promoType === 'code' ? ` <span class="muted">· from ${esc(custOf(r.promoCid).name === '?' ? r.promoCid : custOf(r.promoCid).name)}</span>` : ''}`, `<span style="color:var(--pos)">− ${money(off)}</span>`) : ''}
         ${row('Costing price' + (feeCost ? ` <span class="muted">· ${money(cost)} + ${money(feeCost)} ${esc(pmLabel(r.method))} ${esc(mm.costPct ?? '')}%</span>` : ''), money(cost + feeCost))}
         ${fee ? row(`${pmLogo(r.method)}${esc(pmLabel(r.method))} fee (${esc(mm.fee ?? '')}%) <span class="muted">· paid by customer</span>`, '+ ' + money(fee)) : row(`${pmLogo(r.method)}${esc(pmLabel(r.method))} charge <span class="muted">· no extra fee</span>`, money(0))}
-        ${row('Net profit' + (fee ? ` <span class="muted">· ${money(sell - cost)} base + ${money(fee - feeCost)} fee share</span>` : ''), `<b style="color:${net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(net)}</b>`)}
+        ${row('Net profit' + (fee ? ` <span class="muted">· ${money(sell - off - cost)} base + ${money(fee - feeCost)} fee share</span>` : ''), `<b style="color:${net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(net)}</b>`)}
         ${row('<b>Final customer price</b>', `<b>${money(total)}</b>`, 'total')}</div>
       <div class="field" style="margin-top:12px"><label>Status</label>
         <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>
@@ -3397,6 +3402,7 @@
       const months = Number(r.months) || 1, dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
       renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
         notes: r.note ? 'Request note: ' + r.note : '',
+        promo: r.promoType ? { promoType: r.promoType, promoCode: r.promoCode, promoPct: r.promoPct, promoDiscount: r.promoDiscount, cid: r.cid, price: Number(r.price) || 0 } : null,
         items: [{ service: r.product, plan: String(r.plan || '').replace(/ · \d+ seats?$/, ''), qty: (String(r.plan || '').match(/ · (\d+) seats?$/) || [])[1] ? +String(r.plan).match(/ · (\d+) seats?$/)[1] : undefined, dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
                   price: r.price, cost: r.cost || '', details: r.note || '', accountEmail: '' }] });
       go('newinv');

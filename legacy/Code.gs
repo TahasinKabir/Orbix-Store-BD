@@ -127,6 +127,9 @@ const CONFIG = {
     { key: 'max',  name: 'Claude Max',  price: 14350 },
     { key: 'team', name: 'Claude Team', price: 3335, perSeat: true, minSeats: 2 },
   ],
+  // Referral program (store orders only): a friend's code gives this % off their first online order, and once that order
+  // is paid the code's owner gets the same % off one online order. See REFERRAL PROGRAM below.
+  REFERRAL_PCT: 5,
   CATALOG_REV: '2026-12-20c',
   PRODUCT_CATALOG: [
     { match: /^netflix$/i, name: 'Netflix', category: 'OTT', url: 'https://www.netflix.com', plans: [
@@ -165,7 +168,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.78';
+const SERVER_VERSION = '3.79';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -174,19 +177,21 @@ const SHEETS = {
     headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
               'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
               'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar',
-              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo'],
+              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo', 'Refer ID'],
     keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
               'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
               'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar',
-              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo'],
+              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo', 'referId'],
     textCols: [1, 3, 8],
   },
   BILLS: {
     name: 'Invoices',
     headers: ['Invoice ID', 'Date', 'CID', 'Customer Name', 'Items', 'Subtotal', 'Discount', 'Payment Method',
-              'Charge %', 'Charge', 'Total', 'Paid', 'Due', 'Status', 'Notes', 'Created By', 'Items JSON', 'Cost', 'Profit', 'Charge ৳ (flat)', 'Charge Cost', 'Order ID', 'Demo'],
+              'Charge %', 'Charge', 'Total', 'Paid', 'Due', 'Status', 'Notes', 'Created By', 'Items JSON', 'Cost', 'Profit', 'Charge ৳ (flat)', 'Charge Cost', 'Order ID', 'Demo',
+              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount'],
     keys:    ['invoiceId', 'date', 'cid', 'name', 'itemsText', 'subtotal', 'discount', 'method',
-              'feePct', 'fee', 'total', 'paid', 'due', 'status', 'notes', 'createdBy', 'itemsJson', 'cost', 'profit', 'feeFlat', 'feeCost', 'orderId', 'isDemo'],
+              'feePct', 'fee', 'total', 'paid', 'due', 'status', 'notes', 'createdBy', 'itemsJson', 'cost', 'profit', 'feeFlat', 'feeCost', 'orderId', 'isDemo',
+              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount'],   // promoDiscount is a part of discount, not on top of it
     textCols: [1, 3],
   },
   PAYMENTS: {
@@ -217,12 +222,14 @@ const SHEETS = {
               'Price', 'Cost', 'Payment Method', 'Customer Note', 'Status', 'Invoice ID', 'Handled By',
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
               'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)',
-              'Order Source', 'Live Feed Approved', 'Live Published At', 'Demo'],
+              'Order Source', 'Live Feed Approved', 'Live Published At', 'Demo',
+              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
               'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson',
-              'channel', 'liveFeedApproved', 'livePublishedAt', 'isDemo'],
+              'channel', 'liveFeedApproved', 'livePublishedAt', 'isDemo',
+              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount'],   // the order's one discount: a referral code or reward. price stays the full price; total and profit are after promoDiscount
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -322,13 +329,14 @@ function doPost(e) {
  * Price split for a request. bKash: the customer pays 1.85% on top of the selling price;
  * 0.85% is your real cash-out cost (added to cost) and 1% is extra profit. Bank: no charge.
  */
-function requestQuote_(price, cost, methodName) {
-  price = round2_(num_(price)); cost = round2_(num_(cost));
+function requestQuote_(price, cost, methodName, discount) {
+  price = round2_(num_(price)); cost = round2_(num_(cost)); discount = Math.min(price, num_(discount));
   const m = methodByName_(methodName) || {};
-  const fee = round2_(price * num_(m.fee) / 100 + num_(m.flat));
-  const feeCost = round2_(price * num_(m.costPct) / 100 + num_(m.costFlat));
-  return { price: price, cost: cost, fee: fee, feeCost: feeCost, total: round2_(price + fee),
-           profit: round2_(price - cost + fee - feeCost) };
+  const net = round2_(price - discount);          // referral discount first, then the bKash charge on what is left
+  const fee = round2_(net * num_(m.fee) / 100 + num_(m.flat));
+  const feeCost = round2_(net * num_(m.costPct) / 100 + num_(m.costFlat));
+  return { price: price, cost: cost, discount: discount, fee: fee, feeCost: feeCost, total: round2_(net + fee),
+           profit: round2_(net - cost + fee - feeCost) };
 }
 
 function getConfig() { return publicConfig_(); }
@@ -347,6 +355,7 @@ function getStoreConfig() {
     }),
     addressProducts: CONFIG.ADDRESS_PRODUCTS, addressWarning: CONFIG.ADDRESS_WARNING, policy: getPolicy_(),
     ownerFacebook: c.OWNER_FACEBOOK, contacts: CONFIG.CONTACT_LINKS, founder: CONFIG.FOUNDER, serverVersion: SERVER_VERSION,
+    referralPct: CONFIG.REFERRAL_PCT, siteUrl: CONFIG.SITE_URL,
   };
 }
 
@@ -363,7 +372,7 @@ function publicConfig_() {
     showAmounts: CONFIG.SHOW_AMOUNTS_TO_CUSTOMER, addressProducts: CONFIG.ADDRESS_PRODUCTS,
     addressWarning: CONFIG.ADDRESS_WARNING, policy: getPolicy_(), ownerFacebook: cfg_().OWNER_FACEBOOK, contacts: CONFIG.CONTACT_LINKS,
     expenseCategories: CONFIG.EXPENSE_CATEGORIES, remindDays: CONFIG.REMIND_DAYS_BEFORE, dailyHour: CONFIG.DAILY_HOUR,
-    expiredDays: CONFIG.EXPIRED_WATCH_DAYS, url: url, serverVersion: SERVER_VERSION,
+    expiredDays: CONFIG.EXPIRED_WATCH_DAYS, url: url, serverVersion: SERVER_VERSION, referralPct: CONFIG.REFERRAL_PCT,
   };
 }
 
@@ -420,7 +429,7 @@ function registerCustomer(form) {
     if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
     const cid = nextCid_(rows);
     if (!data.avatar) data.avatar = avatarFor_(data.gender, cid);
-    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, product: p.name + ' — ' + plan.name, registeredAt: new Date(),
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, referId: newReferId_(data, rows), product: p.name + ' — ' + plan.name, registeredAt: new Date(),
       status: 'Active', notes: 'Accepted Policy & Rules on ' + todayStr_() }, data));
     log_('customer', 'REGISTER', cid + ' ' + data.name);
     return { existing: false, cid: cid, name: data.name };
@@ -442,7 +451,7 @@ function registerAccount_(form) {
     if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
     const cid = nextCid_(rows);
     if (!data.avatar) data.avatar = avatarFor_(data.gender, cid);
-    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, product: '', registeredAt: new Date(),
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, referId: newReferId_(data, rows), product: '', registeredAt: new Date(),
       status: 'Active', notes: '' }, data));
     log_('customer', 'REGISTER', cid + ' ' + data.name);
     return { existing: false, cid: cid, name: data.name, avatar: data.avatar, gender: data.gender };
@@ -625,7 +634,7 @@ function lookupCustomer(cidInput, by) {
   invoices.forEach(function (inv) {
     inv.items.forEach(function (it) {
       const p = { invoiceId: inv.invoiceId, orderId: inv.orderId || '', date: String(inv.date).slice(0, 10), service: it.service, plan: it.plan,
-        months: num_(it.months), startDate: it.startDate, expiryDate: it.expiryDate, paymentStatus: inv.status };
+        months: num_(it.months), startDate: it.startDate, expiryDate: it.expiryDate, paymentStatus: inv.status, promoType: promoCut_(inv) ? inv.promoType : '' };
       if (show) p.price = num_(it.price);
       purchases.push(p);
     });
@@ -643,8 +652,9 @@ function lookupCustomer(cidInput, by) {
     history: purchaseHistory_(invoices, readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }), show)[cid] || [],
     subscriptions: subs,
     requests: readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }).map(function (r) {
-      return { requestId: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status) }; })
+      return { requestId: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status), promoType: r.promoType || '' }; })
       .sort(byDesc_('requestId')),
+    referral: referralView_(c),
     summary: {
       purchases: purchases.length,
       active: subs.filter(function (x) { return x.state === 'Active' || x.state === 'Expiring'; }).length,
@@ -704,6 +714,7 @@ function adminDashboard(token) {
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
   try { assignMissingOrderIds_(); } catch (e) { log_('system', 'ORDER_ID_FAIL', e.message); }
+  try { assignMissingReferIds_(); } catch (e) { log_('system', 'REFER_ID_FAIL', e.message); }
   try { applyProductCatalog_(); } catch (e) { log_('system', 'CATALOG_FAIL', e.message); }
   try { withLock_(syncLiveFeed_); } catch (e) { log_('system', 'LIVE_SYNC_FAIL', e.message); }
   const today = todayStr_();
@@ -894,7 +905,7 @@ function adminSaveCustomer(token, form) {
     }
     const newCid = nextCid_(rows);
     if (co) extra.accountsJson = JSON.stringify(withSubCids_(co.accounts, newCid, data.name));
-    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: newCid, registeredAt: new Date() }, data, extra));
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: newCid, referId: newReferId_(data, rows), registeredAt: new Date() }, data, extra));
     log_(admin, 'ADD_CUSTOMER', newCid);
     return { cid: newCid };
   });
@@ -954,7 +965,13 @@ function adminCreateInvoice(token, b) {
   });
   if (!items.length) throw new Error('Add at least one item.');
 
-  const calc = calcTotals_(sum_(items, 'price'), num_(b.discount), b.method);   // Bank or bKash only
+  // Referral discount of the store order this bill is for, worked out here and never taken from the browser. It covers that order
+  // only: lines the admin adds to the bill get none, and a lower price lowers it. b.discount is the admin's own discount on top.
+  const subtotal = sum_(items, 'price');
+  const promo = vreq && vreq.promoType && vreq.cid === cid
+    ? { promoType: vreq.promoType, promoCode: vreq.promoCode, promoCid: vreq.promoCid, promoPct: vreq.promoPct, promoDiscount: promoOff_(vreq, Math.min(subtotal, num_(vreq.price))) } : {};
+  if (num_(b.discount) < 0) throw new Error('Discount must be between 0 and the subtotal.');
+  const calc = calcTotals_(subtotal, round2_(num_(b.discount) + num_(promo.promoDiscount)), b.method);   // Bank or bKash only
   const paid = num_(b.paid);
   if (paid < 0 || paid > calc.total) throw new Error('Paid amount must be between 0 and the total (' + calc.total + ').');
 
@@ -962,14 +979,14 @@ function adminCreateInvoice(token, b) {
     const invoiceId = nextId_(readRows_(SHEETS.BILLS), 'invoiceId', CONFIG.INV_PREFIX, 5);
     const fromReq = b.requestId ? findBy_(SHEETS.REQUESTS, 'requestId', b.requestId) : null;
     const orderId = (fromReq && String(fromReq.orderId || '').trim()) || nextOrderId_();
-    appendRow_(SHEETS.BILLS, {
+    appendRow_(SHEETS.BILLS, Object.assign({}, promo, {
       invoiceId: invoiceId, orderId: orderId, date: new Date(), cid: cid, name: customer.name, itemsText: itemsText_(items),
       subtotal: calc.subtotal, discount: calc.discount, method: calc.method, feePct: calc.feePct, feeFlat: calc.feeFlat, fee: calc.fee,
       total: calc.total, paid: paid, due: round2_(calc.total - paid), status: statusOf_(calc.total, paid),
       notes: clean_(b.notes), createdBy: admin, itemsJson: JSON.stringify(items),
       cost: sum_(items, 'cost'), feeCost: calc.feeCost,
       profit: round2_(calc.subtotal - calc.discount - sum_(items, 'cost') + calc.fee - calc.feeCost),
-    });
+    }));
     if (paid > 0) addPayment_(invoiceId, cid, paid, calc.method, b.trxId, admin);
 
     const subRows = readRows_(SHEETS.SUBS);
@@ -1371,7 +1388,8 @@ function customerActivityKeys_() {
     try { rows = readRows_(def); } catch (e) { return; }
     rows.forEach(function (r) { add(r.cid); if (also) also(r); });
   };
-  scan(SHEETS.REQUESTS); scan(SHEETS.BILLS); scan(SHEETS.SUBS); scan(SHEETS.PAYMENTS); scan(SHEETS.REVIEWS);
+  const friend = function (r) { add(r.promoCid); };   // someone ordered with this customer's referral code: keep the customer
+  scan(SHEETS.REQUESTS, friend); scan(SHEETS.BILLS, friend); scan(SHEETS.SUBS); scan(SHEETS.PAYMENTS); scan(SHEETS.REVIEWS);
   scan(SHEETS.READY_MAILS, function (r) { readyMailHistory_(r).forEach(function (h) { add(h && h.cid); }); });
   return keys;
 }
@@ -1495,6 +1513,7 @@ function dailyJob() {
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
   try { assignMissingOrderIds_(); } catch (e) { log_('system', 'ORDER_ID_FAIL', e.message); }
+  try { assignMissingReferIds_(); } catch (e) { log_('system', 'REFER_ID_FAIL', e.message); }
   try { autoReleaseReadyMails_(todayStr_()); } catch (e) { log_('system', 'READY_MAIL_RELEASE_FAIL', e.message); }
   try { markInactiveCustomers_(); } catch (e) { log_('system', 'INACTIVE_FAIL', e.message); }
   const result = sendPendingReminders_();
@@ -2071,7 +2090,9 @@ function emailInvoice_(invoiceId) {
   }));
   const inline = {};
   const totals = [['Subtotal', money_(inv.subtotal)]];
-  if (inv.discount) totals.push(['Discount', '− ' + money_(inv.discount)]);
+  const promoCut = promoCut_(inv);
+  if (promoCut) totals.push([promoLabel_(inv), '− ' + money_(promoCut)]);
+  if (round2_(inv.discount - promoCut) > 0) totals.push(['Discount', '− ' + money_(round2_(inv.discount - promoCut))]);
   totals.push(['Payment method', { html: pmEmailBadge_(bk ? 'bKash' : 'Bank', inline) }]);
   if (inv.fee) totals.push(['Charge (' + chargeText_(inv.feePct, inv.feeFlat) + ')', money_(inv.fee)]);
   totals.push(['Total', money_(inv.total)], ['Paid', money_(inv.paid)], ['Due', money_(inv.due)]);
@@ -2331,14 +2352,155 @@ function requestProduct(r) {
     updateRow_(SHEETS.CUSTOMERS, cid, { address: a, city: city, postalCode: pc });
     c = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
   }
+  const promo = orderPromo_(c, r);               // throws when the code or reward can't be used, so nobody is charged full price by surprise
   const method = methodByName_(r.method);
   const cache = CacheService.getScriptCache();
   const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
   if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on Messenger.');
   cache.put(rl, String(n + 1), 600);
-  const res = createRequest_(c, p, plan, method ? method.name : '', r.note);
+  const res = createRequest_(c, p, plan, method ? method.name : '', r.note, { promo: promo });
   // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
-  return { requestId: res.requestId, orderId: res.orderId, product: res.product, plan: res.plan, price: res.price, months: res.months, cid: cid };
+  return { requestId: res.requestId, orderId: res.orderId, product: res.product, plan: res.plan, price: res.price, months: res.months, cid: cid,
+    promoType: res.promoType, promoCode: res.promoCode, promoPct: res.promoPct, discount: res.discount, fee: res.fee, total: res.total };
+}
+
+/* ============================ REFERRAL PROGRAM ============================
+ * Every customer has one permanent Refer ID (REFN89, see newReferId_). It is the only referral code. These are short and easy to guess,
+ * so tries are limited per visitor (app.js, triesCode) and a friend can use a code only once.
+ *   Friend: types the code at the store checkout and gets REFERRAL_PCT % off. Once per customer, on their first online order.
+ *   Owner:  when that order is paid (livePaid_, the same rule as Purchase history) gets one reward: REFERRAL_PCT % off one online order.
+ * Only requestProduct (the store checkout) gives these. Orders typed in by an admin, company portal orders and renewals never do.
+ *
+ * Nothing is counted or stored as "used". Orders carry promoType, promoCode, promoCid, promoPct and promoDiscount and everything is worked out from them, so removing,
+ * cancelling or un-paying an order gives back or takes back the code and the reward by itself:
+ *   promoType 'code'   → promoCid = the code's owner
+ *   promoType 'reward' → promoCid = the friend whose order earned the reward being spent (one reward per friend, ever)
+ * promoCid is for the admin only and must never be sent to the store page.
+ */
+/** New Refer ID: REF + first letter of the name + last 2 digits of the phone ("Nabila Noor", 01712345689 → REFN89).
+ *  Taken already → the next number goes on the end: REFN892, REFN893 … (the lock in withStore makes this safe for two sign-ups at once).
+ *  Name with no Latin letter (e.g. Bangla) → X. No phone → two random digits, never digits of the CID. Saved once and never changed. */
+function newReferId_(c, customers) {
+  const letter = (String(c.name || '').match(/[A-Za-z]/) || ['X'])[0].toUpperCase();
+  const digits = String(c.whatsapp || '').replace(/\D/g, '');
+  const base = 'REF' + letter + (digits.length >= 2 ? digits.slice(-2) : ('0' + Math.floor(Math.random() * 100)).slice(-2));
+  const taken = {};
+  customers.forEach(function (x) { if (x.referId) taken[x.referId] = 1; });
+  let id = base;
+  for (let n = 2; taken[id]; n++) id = base + n;
+  return id;
+}
+/** Customers from before the program get their Refer ID, oldest first (runs on dashboard load + daily job; My Orders does it for one customer) */
+function assignMissingReferIds_() {
+  if (readRows_(SHEETS.CUSTOMERS).every(function (c) { return !!c.referId; })) return 0;
+  return withLock_(function () {
+    const rows = readRows_(SHEETS.CUSTOMERS);
+    let n = 0;
+    rows.slice().reverse().forEach(function (c) {      // the table is newest first
+      if (c.referId) return;
+      c.referId = newReferId_(c, rows);
+      updateRow_(SHEETS.CUSTOMERS, c.cid, { referId: c.referId }); n++;
+    });
+    return n;
+  });
+}
+/** "refn89", "REF N89", "REF-N89" → "REFN89" */
+function normReferId_(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20); }
+
+/** Discount on a price, rounded half up to the paisa. Counted in whole paisa so 99.10 → 4.96 (the store page and admin do the same sum). */
+function pctCut_(price, pct) { return Math.round(Math.round(num_(price) * 100) * num_(pct) / 100) / 100; }
+/** The order's promo discount for a price: its % of the price, or its fixed amount (never more than the price). 0 without a promo. */
+function promoOff_(o, price) { return !o || !o.promoType ? 0 : num_(o.promoPct) ? pctCut_(price, o.promoPct) : Math.min(num_(price), num_(o.promoDiscount)); }
+/** Promo part of an invoice's discount (smaller when an admin lowered the discount afterwards) */
+function promoCut_(inv) { return inv.promoType ? Math.min(num_(inv.promoDiscount), num_(inv.discount)) : 0; }
+function promoLabel_(o) { return (o.promoType === 'reward' ? 'Referral reward' : 'Referral discount') + (num_(o.promoPct) ? ' (' + num_(o.promoPct) + '%)' : '') + (o.promoCode ? ' · ' + o.promoCode : ''); }
+/** What an invoice line sold for after its share of the promo discount (per-product sales and profit) */
+function promoNet_(inv, it) {
+  const cut = promoCut_(inv), price = num_(it.price);
+  return cut && num_(inv.subtotal) ? price - cut * price / num_(inv.subtotal) : price;
+}
+
+/** Every order that used a code or a reward and still stands: [{ cid, promoType, promoCid, paid }].
+ *  Left out: removed orders, cancelled ones, and Done orders whose invoice was deleted. If only the order row was removed, its invoice counts. */
+function referralOrders_() {
+  const bills = {}, seen = {}, out = [];
+  const billRows = readRows_(SHEETS.BILLS);
+  billRows.forEach(function (b) { bills[b.invoiceId] = b; });
+  readRows_(SHEETS.REQUESTS).forEach(function (r) {
+    if (!r.promoType) return;
+    seen[r.orderId] = 1;
+    if (!orderStands_(r, bills)) return;
+    out.push({ cid: r.cid, promoType: r.promoType, promoCid: r.promoCid, paid: livePaid_(r, bills) });
+  });
+  billRows.forEach(function (b) {
+    if (b.promoType && !seen[b.orderId]) out.push({ cid: b.cid, promoType: b.promoType, promoCid: b.promoCid, paid: b.status === 'Paid' });
+  });
+  return out;
+}
+function orderStands_(r, billsById) {
+  return r.status !== 'Cancelled' && !(reqStatus_(r.status) === 'Done' && r.invoiceId && !billsById[r.invoiceId]);
+}
+/** { successful, pending, rewards: [friend CIDs whose reward is still unspent] } for the owner of a code */
+function referralState_(cid) {
+  const earned = {}, waiting = {}, spent = {};
+  referralOrders_().forEach(function (o) {
+    if (o.promoType === 'code' && o.promoCid === cid) (o.paid ? earned : waiting)[o.cid] = 1;
+    if (o.promoType === 'reward' && o.cid === cid) spent[o.promoCid] = 1;
+  });
+  return { successful: Object.keys(earned).length, pending: Object.keys(waiting).filter(function (f) { return !earned[f]; }).length,
+    rewards: Object.keys(earned).filter(function (f) { return !spent[f]; }) };
+}
+/** May this customer still use a friend's code? Only before their first online order (cancelled and removed orders don't count). */
+function referralUnused_(cid) {
+  const bills = {};
+  readRows_(SHEETS.BILLS).forEach(function (b) { bills[b.invoiceId] = b; });
+  return !referralOrders_().some(function (o) { return o.cid === cid && o.promoType === 'code'; }) &&
+    !readRows_(SHEETS.REQUESTS).some(function (r) {
+      if (r.cid !== cid || r.accountType || !orderStands_(r, bills)) return false;
+      return r.channel ? r.channel === 'Website' : !/Created by |Manual order/.test(r.note || '');   // rows from before Order source was saved
+    });
+}
+/** The "Refer & Earn" card on My Orders. Counts only: never who the friends are. */
+function referralView_(c) {
+  let code = c.referId;
+  if (!code) {
+    code = newReferId_(c, readRows_(SHEETS.CUSTOMERS));
+    updateRow_(SHEETS.CUSTOMERS, c.cid, { referId: code });
+  }
+  const st = referralState_(c.cid);
+  return { code: code, successful: st.successful, pending: st.pending, rewards: st.rewards.length, canUseCode: referralUnused_(c.cid) };
+}
+
+/** Checks a code for this buyer and returns its owner. Errors never name the owner. */
+function referralOwner_(buyer, input) {
+  const code = normReferId_(input);
+  const rows = readRows_(SHEETS.CUSTOMERS);
+  const owner = code && rows.filter(function (c) { return c.referId === code; })[0];
+  if (!owner || isDemoRow_(owner) !== isDemoRow_(buyer)) throw new Error("This Refer ID isn't valid. Check it and try again.");
+  const emails = function (c) { return (String(c.email || '') + ',' + String(c.emails || '')).toLowerCase().split(/[\s,;]+/).filter(String); };
+  const mine = emails(buyer), phone = normalizePhone_(buyer.whatsapp);
+  if (owner.cid === buyer.cid || (phone && normalizePhone_(owner.whatsapp) === phone) ||
+    emails(owner).some(function (e) { return mine.indexOf(e) >= 0; })) throw new Error("You can't use your own Refer ID.");
+  if (!referralUnused_(buyer.cid)) throw new Error('A Refer ID works on your first online order only.');
+  return { promoType: 'code', promoCode: code, promoCid: owner.cid, promoPct: CONFIG.REFERRAL_PCT };
+}
+/** The one referral discount on a store order, or null. r = { referralCode, useReward } from the checkout. */
+function orderPromo_(c, r) {
+  const code = clean_(r.referralCode);
+  if (code && r.useReward) throw new Error('Only one ' + CONFIG.REFERRAL_PCT + '% referral discount can be used per order.');
+  if (code) return referralOwner_(c, code);
+  if (!r.useReward) return null;
+  const friend = referralState_(c.cid).rewards[0];
+  if (!friend) throw new Error('Your ' + CONFIG.REFERRAL_PCT + '% referral reward is no longer available.');
+  return { promoType: 'reward', promoCode: c.referId || '', promoCid: friend, promoPct: CONFIG.REFERRAL_PCT };
+}
+/** Store checkout, Apply button. q = { cid | phone, code }. Only says yes or why not; tries are limited per visitor in app.js. */
+function checkReferral(q) {
+  q = q || {};
+  const who = clean_(q.phone || q.cid);
+  if (!who) throw new Error('Enter your CID or phone number first.');
+  const ref = referralOwner_(findCustomerForLookup_(who, q.phone ? 'phone' : 'cid'), q.code);
+  return { code: ref.promoCode, pct: ref.promoPct };
 }
 
 /* ======================= COMPANY / VENDOR (WHOLESALE) =======================
@@ -2560,8 +2722,8 @@ function adminUpdateRequestPrice(token, id, price, cost) {
   const r = findBy_(SHEETS.REQUESTS, 'requestId', String(id)) || fail_('Request not found.');
   if (r.invoiceId) throw new Error('This order already has invoice ' + r.invoiceId + '. Change the price on the invoice.');
   if (num_(price) < 0 || num_(cost) < 0) throw new Error('Prices cannot be negative.');
-  const q = requestQuote_(price, cost, String(r.method) === 'MFS' ? 'bKash' : r.method);
-  updateRow_(SHEETS.REQUESTS, r.requestId, { price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit, handledBy: admin });
+  const q = requestQuote_(price, cost, String(r.method) === 'MFS' ? 'bKash' : r.method, promoOff_(r, price));
+  updateRow_(SHEETS.REQUESTS, r.requestId, { promoDiscount: r.promoType ? q.discount : '', price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit, handledBy: admin });
   log_(admin, 'UPDATE_REQUEST', (r.orderId || r.requestId) + ' price ' + money_(q.price) + ' / cost ' + money_(q.cost));
   return { price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit };
 }
@@ -2687,7 +2849,8 @@ function adminDeleteReview(token, id) {
  */
 function createRequest_(c, p, plan, methodName, note, src) {
   src = src || {};
-  const q = requestQuote_(plan.price, plan.cost, methodName);
+  const promo = src.promo || {};                   // the order's one discount, from orderPromo_ (store checkout only)
+  const q = requestQuote_(plan.price, plan.cost, methodName, promoOff_(promo, plan.price));
   const res = withLock_(function () {
     ensureHeaders_(SHEETS.REQUESTS);               // adds the new charge / profit column titles on older sheets
     const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
@@ -2696,12 +2859,15 @@ function createRequest_(c, p, plan, methodName, note, src) {
       productId: p.productId, product: p.name, plan: plan.name, months: plan.months, price: plan.price, cost: plan.cost,
       method: methodName || '', note: clean_(note), status: 'Processing', invoiceId: '', handledBy: '',
       fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
-      channel: src.by ? orderChannel_(src.channel) : 'Website', liveFeedApproved: '' });
-    return { requestId: id, orderId: orderId, product: p.name, plan: plan.name, price: plan.price, months: plan.months, total: q.total, profit: q.profit };
+      channel: src.by ? orderChannel_(src.channel) : 'Website', liveFeedApproved: '',
+      promoType: promo.promoType || '', promoCode: promo.promoCode || '', promoCid: promo.promoCid || '', promoPct: promo.promoPct || '',
+      promoDiscount: promo.promoType ? q.discount : '' });
+    return { requestId: id, orderId: orderId, product: p.name, plan: plan.name, price: plan.price, months: plan.months, discount: q.discount, fee: q.fee, total: q.total, profit: q.profit,
+      promoType: promo.promoType || '', promoCode: promo.promoCode || '', promoPct: promo.promoPct || '' };
   });
   // The website's admin panel turns Log lines into notifications (bell + pop-up): NEW_ORDER = new customer, REQUEST = existing customer.
   log_(src.by || c.cid, src.isNew ? 'NEW_ORDER' : 'REQUEST', res.orderId + ' · ' + c.name + ' (' + c.cid + ') · ' + p.name + ' / ' + plan.name +
-    ' · ' + money_(q.total || plan.price));
+    ' · ' + money_(q.total || plan.price) + (promo.promoType ? ' · ' + promoLabel_(promo) + ' −' + money_(q.discount) : ''));
   if (!src.by) orderEmail_(c, p, plan, methodName, note, res, !!src.isNew);
   return res;
 }
@@ -2717,7 +2883,8 @@ function orderEmail_(c, p, plan, methodName, note, res, isNew) {
       ['WhatsApp', c.whatsapp ? { html: '<a href="https://wa.me/' + c.whatsapp + '">+' + c.whatsapp + '</a>' } : '—']];
     if (c.email) rows.push(['Email', c.email]);
     rows.push(['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)]);
-    if (num_(res.total) && num_(res.total) !== num_(plan.price)) rows.push(['Total (with fee)', money_(res.total)]);
+    if (res.discount) rows.push([promoLabel_(res), '− ' + money_(res.discount)]);
+    if (num_(res.total) && num_(res.total) !== num_(plan.price)) rows.push([res.discount ? 'Total' : 'Total (with fee)', money_(res.total)]);
     const pm = methodByName_(methodName);
     rows.push(['Payment method', pm ? (pm.label || pm.name) : (methodName || '—')], ['Note', note || '—'], ['Time', Utilities.formatDate(new Date(), tz_(), 'd MMM yyyy, h:mm a')]);
     MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
@@ -3000,16 +3167,16 @@ function seedCatalog_() {
 function productStats_(products, invoices) {
   const cur = todayStr_().slice(0, 7), prev = prevMonth_(cur);
   const agg = {};
-  const add = function (key, it) {
+  const add = function (key, it, b) {
     const a = agg[key] = agg[key] || { sold: 0, sales: 0, cost: 0 };
-    a.sold++; a.sales += num_(it.price); a.cost += num_(it.cost);
+    a.sold++; a.sales += promoNet_(b, it); a.cost += num_(it.cost);
   };
   invoices.forEach(function (b) {
     const mo = String(b.date).slice(0, 7);
     b.items.forEach(function (it) {
       const k = String(it.service || '').toLowerCase();
-      add(k, it);
-      if (mo === cur) add(k + '|cur', it); else if (mo === prev) add(k + '|prev', it);
+      add(k, it, b);
+      if (mo === cur) add(k + '|cur', it, b); else if (mo === prev) add(k + '|prev', it, b);
     });
   });
   const view = function (a, month) { a = a || { sold: 0, sales: 0, cost: 0 }; return { month: month, sold: a.sold, sales: round2_(a.sales), profit: round2_(a.sales - a.cost) }; };
@@ -3219,7 +3386,7 @@ function buildMonthReport_(month) {
     b.items.forEach(function (it) {
       const k = it.service;
       svc[k] = svc[k] || { service: k, qty: 0, sales: 0, cost: 0 };
-      svc[k].qty++; svc[k].sales += num_(it.price); svc[k].cost += num_(it.cost);
+      svc[k].qty++; svc[k].sales += promoNet_(b, it); svc[k].cost += num_(it.cost);
     });
   });
   const byService = Object.keys(svc).map(function (k) {
@@ -3329,14 +3496,14 @@ function calcTotals_(subtotal, discount, methodName) {
 
 function adminInvoice_(r) {
   const o = Object.assign({}, r);
-  ['subtotal', 'discount', 'feePct', 'feeFlat', 'fee', 'feeCost', 'total', 'paid', 'due', 'cost', 'profit'].forEach(function (k) { o[k] = num_(o[k]); });
+  ['subtotal', 'discount', 'feePct', 'feeFlat', 'fee', 'feeCost', 'total', 'paid', 'due', 'cost', 'profit', 'promoDiscount'].forEach(function (k) { o[k] = num_(o[k]); });
   try { o.items = JSON.parse(r.itemsJson || '[]'); } catch (e) { o.items = []; }
   delete o.itemsJson;
   return o;
 }
 function publicInvoice_(r) {
   const o = adminInvoice_(r);
-  delete o.createdBy; delete o.notes; delete o.cost; delete o.profit;
+  delete o.createdBy; delete o.notes; delete o.cost; delete o.profit; delete o.promoCid;
   o.items = o.items.map(function (it) { return { service: it.service, plan: it.plan, months: it.months,
     startDate: it.startDate, expiryDate: it.expiryDate, price: it.price }; });
   return o;

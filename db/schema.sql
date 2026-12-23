@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS customers (
   co_cost_price text NOT NULL DEFAULT '',
   co_prices_json text NOT NULL DEFAULT '',
   is_demo text NOT NULL DEFAULT '',
+  refer_id text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS cid text NOT NULL DEFAULT '';
@@ -60,6 +61,7 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS co_sell_price text NOT NULL DEFAU
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS co_cost_price text NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS co_prices_json text NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS refer_id text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS invoices (
   invoice_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -84,6 +86,11 @@ CREATE TABLE IF NOT EXISTS invoices (
   fee_cost numeric,
   order_id text NOT NULL DEFAULT '',
   is_demo text NOT NULL DEFAULT '',
+  promo_type text NOT NULL DEFAULT '',
+  promo_code text NOT NULL DEFAULT '',
+  promo_cid text NOT NULL DEFAULT '',
+  promo_pct numeric,
+  promo_discount numeric,
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS invoice_id text NOT NULL DEFAULT '';
@@ -109,6 +116,11 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fee_flat numeric;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fee_cost numeric;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS order_id text NOT NULL DEFAULT '';
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_type text NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_code text NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_cid text NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_pct numeric;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_discount numeric;
 CREATE TABLE IF NOT EXISTS payments (
   payment_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -230,6 +242,11 @@ CREATE TABLE IF NOT EXISTS requests (
   live_feed_approved text NOT NULL DEFAULT '',
   live_published_at text NOT NULL DEFAULT '',
   is_demo text NOT NULL DEFAULT '',
+  promo_type text NOT NULL DEFAULT '',
+  promo_code text NOT NULL DEFAULT '',
+  promo_cid text NOT NULL DEFAULT '',
+  promo_pct numeric,
+  promo_discount numeric,
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS request_id text NOT NULL DEFAULT '';
@@ -265,6 +282,11 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS channel text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS live_feed_approved text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS live_published_at text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_type text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_code text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_cid text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_pct numeric;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_discount numeric;
 CREATE TABLE IF NOT EXISTS expenses (
   expense_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),

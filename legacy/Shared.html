@@ -322,6 +322,14 @@
       <div class="pb-track"><i style="width:${pct.toFixed(1)}%"></i></div></div>`;
   }
 
+  /** Promo part (referral code or reward) of an invoice's discount, and its label (same rules as Code.gs promoCut_ / promoLabel_) */
+  const promoCut = o => o.promoType ? Math.min(Number(o.promoDiscount) || 0, Number(o.discount) || 0) : 0;
+  /** What a promo takes off a price: whole paisa, half up. Same sum as Code.gs promoOff_. */
+  const promoOff = (o, price) => Number(o.promoPct) ? Math.round(Math.round(price * 100) * Number(o.promoPct) / 100) / 100 : Math.min(price, Number(o.promoDiscount) || 0);
+  const promoLabel = o => `${o.promoType === 'reward' ? 'Referral reward' : 'Referral discount'}${Number(o.promoPct) ? ` (${Number(o.promoPct)}%)` : ''}${o.promoCode ? ' · ' + o.promoCode : ''}`;
+  /** [label, amount] rows for an invoice's discount: promo first, then what the admin gave on top */
+  const discRows = o => { const r = promoCut(o), rest = Math.round(((Number(o.discount) || 0) - r) * 100) / 100;
+    return [...(r ? [[promoLabel(o), r]] : []), ...(rest > 0 ? [['Discount', rest]] : [])]; };
   function invoiceHTML(inv, cust){
     const items = (inv.items || []).map(it => `<tr><td>${productCell(it.service, it.plan)}</td>
       <td class="pb-cell">${periodBar(it.startDate, it.expiryDate)}</td><td class="right">${money(it.price)}</td></tr>`).join('');
@@ -352,7 +360,7 @@
       <table class="tbl"><thead><tr><th>Item</th><th>Period</th><th class="right">Price</th></tr></thead><tbody>${items}</tbody></table>
       <div style="max-width:320px;margin:14px 0 0 auto">
         <div class="sumrow"><span>Subtotal</span><span>${money(inv.subtotal)}</span></div>
-        ${inv.discount ? `<div class="sumrow"><span>Discount</span><span>− ${money(inv.discount)}</span></div>` : ''}
+        ${discRows(inv).map(([k, v]) => `<div class="sumrow"><span>${esc(k)}</span><span>− ${money(v)}</span></div>`).join('')}
         <div class="sumrow"><span>Payment method</span><span>${methodBadge(inv.method)}</span></div>
         ${inv.fee ? `<div class="sumrow"><span>Charge (${chargeText(inv.feePct, inv.feeFlat)})</span><span>${money(inv.fee)}</span></div>` : ''}
         <div class="sumrow total"><span>Total</span><span>${money(inv.total)}</span></div>
