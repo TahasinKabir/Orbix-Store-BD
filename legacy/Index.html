@@ -208,8 +208,8 @@
     .rv-empty{margin-top:44px;background:var(--panel);border-radius:20px;padding:40px;text-align:center;color:var(--muted)}
     .rv-empty p{margin:12px auto 0;max-width:460px}
 
-    /* why: editorial strip */
-    .why{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:40px;margin-top:56px;border-top:1px solid var(--line);padding-top:40px;color:var(--text)}
+    /* why: one rounded card, 2 x 2 (one column on phones) */
+    .why{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:44px 56px;margin-top:48px;background:var(--card);border-radius:22px;padding:44px;color:var(--text)}
     .why h3{font-size:19px;font-weight:600;letter-spacing:-.01em;margin:16px 0 8px;color:var(--text)}
     .why p{margin:0;color:var(--muted);font-size:15px;line-height:1.55}
 
@@ -361,7 +361,7 @@
     .wa-fab svg{width:28px;height:28px}
 
     /* responsive */
-    @media(max-width:1000px){.why{grid-template-columns:repeat(2,minmax(0,1fr))}.hero h1{font-size:58px}h2.h{font-size:40px}}
+    @media(max-width:1000px){.why{gap:36px 40px;padding:36px}.hero h1{font-size:58px}h2.h{font-size:40px}}
     @media(max-width:900px){.nav-links{display:none}}
     @media(max-width:820px){.portals{grid-template-columns:1fr}
       .about{grid-template-columns:1fr;gap:28px;text-align:center}.avatar-slot{margin:0 auto}.about .bio{margin-left:auto;margin-right:auto}.social,.about .loc{justify-content:center}
@@ -371,7 +371,7 @@
       .nav-admin{display:none}.nav-cta{gap:4px}
       .hero{padding-top:56px;padding-bottom:48px}.hero h1{font-size:40px;letter-spacing:-.028em}.hero .sub{font-size:17px}
       .hero .actions .lg-button{width:100%}.logos{margin-top:44px;gap:10px}.logos .bicon{width:46px;height:46px}
-      h2.h{font-size:32px}.lead{font-size:17px}.sec{padding:64px 0}.why{grid-template-columns:1fr;gap:32px}
+      h2.h{font-size:32px}.lead{font-size:17px}.sec{padding:64px 0}.why{grid-template-columns:1fr;gap:32px;padding:28px 24px}
       .toolbar{flex-direction:column;align-items:stretch}.segs{--lg-tab-width:calc((100vw - 40px) / 3);align-self:flex-start}.searchf{flex:1 1 auto;width:100%}
       .pgrid,.rv-grid{grid-template-columns:1fr}.rv-head .lg-button{width:100%}
       .avatar-slot{width:168px;height:168px}.about h3{font-size:27px}.portal{padding:22px}

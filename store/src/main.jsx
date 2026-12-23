@@ -668,12 +668,18 @@ const Reviews = memo(function Reviews({ data, onWrite }) {
 });
 
 /* ------------------------------ why + about ------------------------------ */
+/* Lucide (ISC): wallet, receipt-text, messages-square, as in the owner's reference image */
+const WHY_ICONS = {
+  wallet: ['M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1', 'M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4'],
+  receipt: ['M13 16H8', 'M14 8H8', 'M16 12H8', 'M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z'],
+  chats: ['M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z', 'M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1'],
+};
 const Why = memo(function Why() {
   const cards = [
-    [I.shield, 'Genuine accounts', '100% official subscriptions for the AI tools and streaming services you rely on. No cracked or shared-risk logins.'],
-    [I.invoice, 'Instant bank & bKash invoicing', 'Pay by bank transfer with no extra charge, or bKash. Every order gets an automated invoice.'],
-    [I.tag, 'Transparent pricing', 'The price you see in BDT is the price you pay. Any bKash charge is shown before you order.'],
-    [I.chat, 'Direct human support', 'Talk to us directly on WhatsApp or Messenger, before you buy and at every renewal.'],
+    [I.shield, 'Authentic & Reliable', 'Enjoy genuine AI and OTT subscriptions with reliable access and professional activation. No cracked accounts or compromised credentials.'],
+    [WHY_ICONS.wallet, 'Local Payments, Global Access', 'No international, dual-currency, or multi-currency card required. Simply pay in BDT through bank transfer or bKash.'],
+    [WHY_ICONS.receipt, 'Transparent Pricing', 'Clear pricing, upfront disclosure of any applicable charges, and an invoice with every purchase. No unexpected costs.'],
+    [WHY_ICONS.chats, 'Personalised Customer Support', 'Receive dedicated human assistance through WhatsApp or Messenger, from your initial purchase to subscription renewal.'],
   ];
   return (
     <section className="sec gray" id="why">
