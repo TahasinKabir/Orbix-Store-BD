@@ -725,7 +725,7 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
         <div className="fgrid">
           <div className="fbrand">
             <a className="brand" href="#top" onClick={onLink('')} aria-label="Orbix home"><span className="brandlogo" role="img" aria-label="Orbix" /></a>
-            <p>Official AI and OTT subscriptions in Bangladesh, set up by a real person and backed by a proper invoice.</p>
+            <p>Experience premium digital subscriptions with seamless activation, personalised support, and reliable service across Bangladesh.</p>
             <div className="fsoc">{social.map(([l, h, svg]) =>
               <a key={l} href={h} target={h.startsWith('mailto:') ? undefined : '_blank'} rel="noopener" aria-label={l} title={l}><Html html={svg} className="si" /></a>)}</div>
           </div>
