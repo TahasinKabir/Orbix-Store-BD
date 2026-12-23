@@ -1231,6 +1231,28 @@
   const copyBtn = (text, label) => text ? `<span class="copy-src" hidden data-copy-text="${esc(text)}" data-copy-label="${esc(label)}"></span>` : '';
   /** Order ID tag (OID-00001): click the tag to copy it, like CID / INV */
   const oidTag = (oid, cls) => oid ? `<span class="cp mono oid-tag${cls ? ' ' + cls : ''}" title="Click to copy">${esc(oid)}${copyBtn(oid, 'Order ID')}</span>` : '';
+  /** Copyable value with its own icon (order window: CID, phone). A real button, so Tab + Enter/Space work.
+      On copy the icon turns into a green check with a small "Copied!" bubble for 1.8 s (Lucide Copy / Check). */
+  const LU = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const CPV_ICO = `<span class="cpv-ico">${LU('<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>')}${LU('<path d="M20 6 9 17l-5-5"/>')}</span>`;
+  const copyVal = (text, label, cls) => text ? `<button type="button" class="cpv${cls ? ' ' + cls : ''}" data-cpv="${esc(text)}" title="Click to copy" aria-label="Copy ${esc(label)} ${esc(text)}"><span>${esc(text)}</span>${CPV_ICO}</button>` : '';
+  /** Phone as people dial it here: 01XXXXXXXXX, or +countrycode… for numbers from abroad */
+  const phoneCopy = p => { const d = phoneLocal(p); return !d ? '' : /^01\d{9}$/.test(d) ? d : '+' + d; };
+  const phoneRow = (row, p) => phoneCopy(p) ? row('Phone', copyVal(phoneCopy(p), 'phone number')) : '';
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('[data-cpv]'); if (!b) return;
+    const t = b.dataset.cpv; let ok = true;
+    try { await navigator.clipboard.writeText(t); }
+    catch (err) {
+      const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;top:0;opacity:0';
+      document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); b.focus();
+    }
+    if (!ok) return toast('Could not copy. Select the text and copy it by hand.');
+    if (!b.dataset.lbl) b.dataset.lbl = b.getAttribute('aria-label');
+    $$('.cpv.done').forEach(x => { if (x !== b) { clearTimeout(x._cpv); x.classList.remove('done'); x.setAttribute('aria-label', x.dataset.lbl); } });
+    b.classList.add('done'); b.setAttribute('aria-label', 'Copied');
+    clearTimeout(b._cpv); b._cpv = setTimeout(() => { b.classList.remove('done'); b.setAttribute('aria-label', b.dataset.lbl); }, 1800);
+  });
   function copyText(t){
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied: ' + t), () => {
       const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Copied: ' + t);
@@ -3197,7 +3219,7 @@
         <button class="btn ghost sm" data-close>Close</button></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
-          ${isCompanyReq(r) ? row('Company', `${esc(r.name)} <span class="mono muted">${esc(r.cid)}</span>`) + row('Product', esc(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
+          ${isCompanyReq(r) ? row('Company', `<span class="cpv-who">${esc(r.name)} ${copyVal(r.cid, 'CID', 'mono')}</span>`) + phoneRow(row, reqContact(r).whatsapp) + row('Product', esc(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
           ${reqAccts(r).length > 1 || r.accountsJson
             ? `<div class="acc-list"><div class="muted" style="font-size:12px;margin:8px 0 4px">Accounts (${reqAccts(r).length})</div>${reqAccts(r).map((a, i) => {
                 const full = [a.address, a.city, a.postalCode].filter(Boolean).join(', ');
@@ -3287,7 +3309,7 @@
         <button class="btn ghost sm" data-close>Close</button></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Customer</b>
-          ${row('Name', esc(c.name || r.name))}${row('CID', `<span class="mono">${esc(r.cid)}</span>`)}
+          ${row('Name', esc(c.name || r.name))}${row('CID', copyVal(r.cid, 'CID', 'mono') || '—')}${phoneRow(row, c.whatsapp)}
           ${row('Contact', contactCell(Object.assign({}, c, { name: c.name || r.name })))}</div>
         <div class="item"><b>Request</b>
           ${row('Product', esc(r.product))}${row('Plan', esc(r.plan))}
