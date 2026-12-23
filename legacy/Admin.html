@@ -1700,8 +1700,8 @@
     });
     draw(); document.body.appendChild(pop); anchor.classList.add('open');
     const r = anchor.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
-    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
-    pop.style.top = (r.bottom + h + 8 > innerHeight && r.top > h + 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - w - 8)) + 'px';
+    pop.style.top = Math.max(8, r.bottom + h + 8 > innerHeight && r.top > h + 8 ? r.top - h - 6 : Math.min(r.bottom + 6, innerHeight - h - 8)) + 'px';
     DP = { pop, anchor };
     (pop.querySelector('.dp-day.on') || pop.querySelector('.dp-day.focus'))?.focus();
   }
@@ -1978,7 +1978,7 @@
     const onDoc = e => { if (!wrap.contains(e.target) && !menu.contains(e.target)) close(); };
     const onScroll = e => { if (!menu.contains(e.target)) close(); };
     function place(){
-      const r = btn.getBoundingClientRect(), vh = innerHeight, vw = innerWidth;
+      const r = btn.getBoundingClientRect(), vh = innerHeight, vw = document.documentElement.clientWidth;
       menu.style.minWidth = r.width + 'px'; menu.style.maxHeight = '';
       const mh = Math.min(menu.scrollHeight, 320), below = vh - r.bottom - 12, above = r.top - 12;
       const up = mh > below && above > below;
@@ -3044,7 +3044,7 @@
     function place(){
       const b = btn(); if (!b) return close();
       const r = b.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth, below = innerHeight - r.bottom - 12;
-      pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+      pop.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - w - 8)) + 'px';   // clientWidth: keep clear of an always-visible scrollbar
       pop.style.top = Math.max(8, h > below && r.top - 12 > below ? r.top - h - 6 : Math.min(r.bottom + 6, innerHeight - h - 8)) + 'px';
     }
     const draw = () => {

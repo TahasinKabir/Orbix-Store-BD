@@ -1076,11 +1076,12 @@
 .seg.ch-seg button{display:inline-flex;align-items:center;justify-content:center}
 /* Order Updates date filter popover */
 .fd-ico .ct-ico{width:15px;height:15px}
-.rd-pop{width:264px;max-height:none}
-.rd-range{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:5px;padding:10px 5px 5px;border-top:1px solid var(--line)}
-.rd-f{display:grid;gap:5px;font-size:12px;font-weight:500;color:var(--muted)}
-.rd-f .dp-input{gap:6px;padding:8px;min-height:38px;font-size:12.5px;white-space:nowrap}
-.rd-f .fd-ph{color:var(--muted)}
+.rd-pop{width:min(312px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:hidden auto}
+.rd-range{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,124px),1fr));   /* From / To stack when there is no room side by side */
+  gap:8px;margin-top:5px;padding:10px 5px 5px;border-top:1px solid var(--line)}
+.rd-f{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;font-size:12px;font-weight:500;color:var(--muted)}
+.rd-f .dp-input{min-width:0;gap:6px;padding:8px;min-height:38px;font-size:12.5px;white-space:nowrap}
+.rd-f .dp-input span{min-width:0;overflow:hidden;text-overflow:ellipsis} .rd-f .fd-ph{color:var(--muted)}
 .rd-apply{grid-column:1/-1;justify-content:center;margin-top:2px}
 .rd-drop .fd-btn{min-width:136px}
 @media (max-width:600px){
