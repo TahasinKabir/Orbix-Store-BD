@@ -388,8 +388,6 @@ const CAR_MS = 2900;   // each card holds still for 2s in the middle, plus the 0
 const carFrom = p => { const pl = (p.plans || []).filter(x => !customPriced(x) && Number(x.price) > 0).sort((a, b) => a.price * minSeats(a) - b.price * minSeats(b))[0];
   return pl ? { price: pl.price * minSeats(pl), perSeat: pl.perSeat, months: Number(pl.months) || 1 } : null; };
 const carTag = p => { const b = (p.plans || []).map(x => x.badge).find(Boolean); return b || (catKey(p.category) === 'AI' ? 'AI' : catKey(p.category) === 'OTT' ? 'Streaming' : p.category || ''); };
-const carSub = p => { const t = [...new Set((p.plans || []).map(x => String(x.type || x.name || '').replace(/\s*·.*$/, '').trim()).filter(Boolean))].slice(0, 2);
-  return t.join(' & ') || p.category || ''; };
 function HeroCarousel({ items, onOpen }) {
   const n = items.length;
   const [cur, setCur] = useState(0);
@@ -420,7 +418,6 @@ function HeroCarousel({ items, onOpen }) {
             onClick={() => { if (Date.now() - dragged.current < 350) return; setCur(i); onOpen(p); }}>
             <span className="hc-top"><ProductLogo name={p.name} image={p.image} />{carTag(p) && <span className="hc-tag">{carTag(p)}</span>}</span>
             <span className="hc-name">{p.name}</span>
-            <span className="hc-sub">{carSub(p)}</span>
             <span className="hc-price">{f ? <>Starting from <b>{money(f.price)}</b>{f.months === 1 ? ' /mo' : f.months % 12 === 0 ? ` / ${f.months / 12} year${f.months > 12 ? 's' : ''}` : ` / ${f.months} months`}</> : <span className="hc-ask">Ask for price</span>}</span>
           </button>); })}
       </div>
