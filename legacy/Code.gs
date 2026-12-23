@@ -165,7 +165,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.68';
+const SERVER_VERSION = '3.69';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -2552,7 +2552,8 @@ function adminUpdateRequestPrice(token, id, price, cost) {
 }
 
 /* ============================== REVIEWS ==============================
- * Verified buyers (CID, phone or email + at least one completed purchase) can leave one review (star rating + short comment).
+ * Verified buyers (CID, phone or email + at least one completed purchase) can leave one review (star rating + short comment)
+ * about a product they bought.
  * It starts Pending and shows on the store only after an admin approves it. Posting again replaces your review
  * and sends it back for approval.
  */
@@ -2579,26 +2580,56 @@ function getReviews() {
   };
 }
 
-/** The customer behind a review. No record and no completed purchase give the SAME error, so the form never tells who is a customer. */
-function reviewBuyer_(input, by) {
-  const buyers = purchaseHistory_(readRows_(SHEETS.BILLS), readRows_(SHEETS.REQUESTS), false);   // same rule as the History button
+/** "ChatGPT · GPT Plus": one purchased product as the review form lists it, without seats or quantity. Names come from the
+ *  order itself, so products renamed or removed from the catalog can still be reviewed. */
+function reviewLabel_(product, plan) {
+  const p = clean_(product), n = clean_(plan).replace(/ · \d+ seats?$| × \d+$/, '');
+  if (!p || !n || /^(account request|company account)$/i.test(n)) return p || n;
+  return (n.toLowerCase().indexOf(p.toLowerCase()) === 0 ? n : p + ' · ' + n).slice(0, 160);   // "Claude Pro", not "Claude · Claude Pro"
+}
+/**
+ * The customers behind a review, with what each of them bought: [{ customer, products: ['ChatGPT · GPT Plus', …] }].
+ * Several only when they share a phone number or email. Same purchase rule as the History button (purchaseHistory_).
+ * No record and no completed purchase give the SAME error, so the form never tells who is a customer.
+ */
+function reviewBuyers_(input, by) {
+  const history = purchaseHistory_(readRows_(SHEETS.BILLS), readRows_(SHEETS.REQUESTS), false);
   let hits = [];
-  try { hits = findCustomersForLookup_(input, by); }
+  try { hits = findCustomersForLookup_(input, ['cid', 'phone', 'email'].indexOf(by) >= 0 ? by : ''); }
   catch (e) { if (!/^No customer found/.test(e.message)) throw e; }   // blank or badly typed input keeps its own message
-  const c = hits.filter(function (x) { return buyers[x.cid]; })[0];
-  if (!c) throw new Error("We couldn't find a completed purchase matching that CID, phone, or email. Only verified buyers can post a review.");
-  return c;
+  const out = hits.map(function (c) {
+    const products = [];
+    (history[c.cid] || []).forEach(function (h) { h.items.forEach(function (it) {
+      const l = reviewLabel_(it.product, it.plan);
+      if (l && products.indexOf(l) < 0) products.push(l);
+    }); });
+    return { customer: c, products: products };
+  }).filter(function (x) { return x.products.length; });
+  if (!out.length) throw new Error("We couldn't find a completed purchase matching that CID, phone, or email. Only verified buyers can post a review.");
+  return out;
+}
+/** Store page, Verify button: only the names of the purchased products. Never a name, CID, amount or date.
+ *  Tries are limited per visitor in app.js (LIMITED), together with submitReview. */
+function reviewProducts(input, by) {
+  const names = [];
+  reviewBuyers_(input, by).forEach(function (b) { b.products.forEach(function (p) { if (names.indexOf(p) < 0) names.push(p); }); });
+  return { products: names };
 }
 
-/** Store page: leave or replace your review. r = { who, by: 'cid' | 'phone' | 'email', rating 1-5, comment, product? } (older pages send cid) */
+/** Store page: leave or replace your review. r = { who, by: 'cid' | 'phone' | 'email', rating 1-5, comment, product }.
+ *  product must be one of the names reviewProducts gives for this customer. */
 function submitReview(r) {
   r = r || {};
   const rating = Math.round(Number(r.rating));
   if (!(rating >= 1 && rating <= 5)) throw new Error('Pick a rating from 1 to 5 stars.');
   const comment = clean_(String(r.comment || '').replace(/\s+/g, ' ')).slice(0, 400);
   if (comment.length < 5) throw new Error('Write a few words about your experience.');
-  const product = clean_(r.product).slice(0, 80);
-  const c = r.who === undefined ? reviewBuyer_(r.cid, 'cid') : reviewBuyer_(r.who, ['cid', 'phone', 'email'].indexOf(r.by) >= 0 ? r.by : '');
+  const product = clean_(r.product);
+  const buyers = reviewBuyers_(r.who, r.by);
+  if (!product) throw new Error('Choose the product you want to review.');
+  const own = buyers.filter(function (b) { return b.products.indexOf(product) >= 0; })[0];
+  if (!own) throw new Error('That product is not in your completed purchases. Choose one from your list.');
+  const c = own.customer;
   const cache = CacheService.getScriptCache();
   const rl = 'REV_' + c.cid, n = Number(cache.get(rl) || 0);
   if (n >= 3) throw new Error('Too many tries. Please wait a few minutes.');

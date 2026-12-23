@@ -95,6 +95,16 @@ app.use('/api', (req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
+/* Review checks tell what a CID, phone or email has bought, so each visitor gets LIMIT_MAX of them per LIMIT_SEC.
+ * Counted here and not in Code.gs, because a failed call there saves nothing. Addresses are stored hashed. */
+const LIMITED = new Set(['reviewProducts', 'submitReview']), LIMIT_MAX = 15, LIMIT_SEC = 600;
+async function limitVisitor(req) {
+  const key = 'RVL_' + crypto.createHash('sha256').update('orbix|' + (req.ip || '')).digest('hex').slice(0, 32);
+  const { rows } = await getPool().query(`INSERT INTO app_cache AS a (key, value, expires_at) VALUES ($1, '1', now() + make_interval(secs => $2))
+    ON CONFLICT (key) DO UPDATE SET value = CASE WHEN a.expires_at > now() THEN (a.value::int + 1)::text ELSE '1' END,
+      expires_at = CASE WHEN a.expires_at > now() THEN a.expires_at ELSE EXCLUDED.expires_at END RETURNING value::int AS n`, [key, LIMIT_SEC]);
+  if (rows[0].n > LIMIT_MAX) throw new Error('Too many tries. Please wait 10 minutes and try again.');
+}
 app.post(['/api', '/exec'], async (req, res) => {
   let out;
   try {
@@ -105,6 +115,7 @@ app.post(['/api', '/exec'], async (req, res) => {
     const fn = String(body.fn || '');
     if (!ALLOWED.has(fn)) throw new Error('Unknown action "' + fn + '".');
     await ensureSchema();
+    if (LIMITED.has(fn)) await limitVisitor(req);
     const { result } = await withStore(s => call(s, fn, body.args), baseUrl(req));
     out = { ok: true, result };
   } catch (e) {

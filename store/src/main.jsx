@@ -285,7 +285,7 @@ function App() {
     <DetailSheet p={detail} k={detail ? sel[detail.productId] || 0 : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
     {order && <OrderModal key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
       onLogin={() => openLogin()} onLogout={signOut} onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
-    <ReviewModal open={reviewOpen} onOpenChange={setReviewOpen} cid={myCid} catalog={catalog || []} />
+    <ReviewModal open={reviewOpen} onOpenChange={setReviewOpen} cid={myCid} />
   </>);
 }
 
@@ -898,7 +898,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
 }
 
 const REVIEW_ORDER = ['cid', 'phone', 'email'];
-function ReviewModal({ open, onOpenChange, cid, catalog }) {
+function ReviewModal({ open, onOpenChange, cid }) {
   const ref = useRef(null);
   const [by, setBy] = useState('cid');
   const m = LOOKUP_BY[by];
@@ -907,16 +907,34 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
   const [product, setProduct] = useState('');
   const [comment, setComment] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
-  useEffect(() => { if (open) { setErr(''); setDone(null); setBy('cid'); } }, [open]);
-  const pickBy = v => { setBy(v); setErr(''); setTimeout(() => ref.current && ref.current.focus(), 30); };
-  const products = [{ value: '', label: 'General / not product-specific' }].concat(
-    Array.from(new Set(catalog.map(p => p.name))).map(n => ({ value: n, label: n })));
+  const [ver, setVer] = useState(null);   // { who, products } once the server has matched a completed purchase
+  const [whoErr, setWhoErr] = useState(''); const [checking, setChecking] = useState(false);
+  const turn = useRef(0);                  // a late answer for details that were changed since is ignored
+  const readWho = () => by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
+  const reset = () => { turn.current++; setVer(null); setProduct(''); setWhoErr(''); setErr(''); setChecking(false); };
+  const verify = async (who, how) => {
+    reset();
+    if (!who) { setWhoErr(LOOKUP_BY[how].empty); ref.current && ref.current.focus(); return; }
+    const t = turn.current; setChecking(true);
+    try {
+      const r = await run('reviewProducts', who, how);
+      if (t !== turn.current) return;
+      setVer({ who, products: r.products }); if (r.products.length === 1) setProduct(r.products[0]);
+    } catch (x) { if (t === turn.current) setWhoErr(errMsg(x)); }
+    finally { if (t === turn.current) setChecking(false); }
+  };
+  useEffect(() => { reset(); if (open) { setDone(null); setBy('cid'); if (cid) verify(cid, 'cid'); } }, [open]);
+  const pickBy = v => { setBy(v); reset(); setTimeout(() => ref.current && ref.current.focus(), 30); };
+  const edited = () => { if ((ver && readWho() !== ver.who) || checking || whoErr) reset(); };
+  const whoKey = e => { if (e.key === 'Enter' && !ver) { e.preventDefault(); if (!checking) verify(readWho(), by); } };
+  const products = ver ? (ver.products.length > 1 ? [{ value: '', label: 'Choose a product you bought' }] : []).concat(ver.products.map(n => ({ value: n, label: n })))
+    : [{ value: '', label: matchMedia('(max-width:560px)').matches ? 'Verify above to load your purchases' : 'Verify your CID, phone, or email to load your purchases' }];
   const submit = async e => {
     e.preventDefault();
-    const who = by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
-    if (!who) { setErr(m.empty); ref.current && ref.current.focus(); return; }
+    if (!ver) { if (!whoErr) setErr('Verify your purchase first, then choose the product.'); ref.current && ref.current.focus(); return; }
+    if (!product) { setErr('Choose the product you want to review.'); return; }
     setErr(''); setBusy(true);
-    try { setDone(await run('submitReview', { who, by, rating, product, comment })); setComment(''); }
+    try { setDone(await run('submitReview', { who: ver.who, by, rating, product, comment })); setComment(''); }
     catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   const words = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
@@ -938,15 +956,19 @@ function ReviewModal({ open, onOpenChange, cid, catalog }) {
         <label className="flabel" htmlFor="revWho">Verify your purchase with</label>
         <SegmentedControl className="lookup-by" aria-label="Verify with" value={by} onValueChange={pickBy} size="md"
           items={REVIEW_ORDER.map(value => ({ value, label: LOOKUP_BY[value].label }))} />
-        {by === 'cid'
+        <div className="co-find">{by === 'cid'
           ? <Input key="cid" id="revWho" ref={ref} data-cid="" aria-label={m.field} placeholder="e.g. CID-1042" defaultValue={cid} autoComplete="off" clearable={false}
-              aria-invalid={!!err} aria-describedby="revErr" />
+              onInput={edited} onKeyDown={whoKey} aria-invalid={!!whoErr} aria-describedby="revWhoMsg" />
           : <Input key={by} id="revWho" ref={ref} aria-label={m.field} placeholder={by === 'email' ? 'e.g. you@example.com' : 'e.g. 017XXXXXXXX'} clearable={false}
               type={by === 'email' ? 'email' : 'tel'} inputMode={by === 'email' ? 'email' : 'tel'} autoComplete={by === 'email' ? 'email' : 'tel'}
-              aria-invalid={!!err} aria-describedby="revErr" />}
-        <div className="muted small rev-hint">{by === 'phone' ? '017…, 88017… and +88017… all work.' : by === 'cid' ? 'For example CID-1042. Any case works.' : 'The email on your Orbix account.'}</div>
-        <label className="flabel">Product (optional)</label>
-        <div className="gsel"><Select items={products} value={product} onValueChange={setProduct} aria-label="Product" style={{ width: '100%' }} /><Chev /></div>
+              onInput={edited} onKeyDown={whoKey} aria-invalid={!!whoErr} aria-describedby="revWhoMsg" />}
+          <Button type="button" size="lg" loading={checking} disabled={!!ver} onClick={() => verify(readWho(), by)}>Verify</Button></div>
+        <div id="revWhoMsg" className="rev-hint" aria-live="polite">{ver ? <span className="co-ok"><Ico d={I.check} size={14} sw={2.2} />Verified buyer</span>
+          : checking ? <span className="muted small">Checking your purchases…</span>
+          : whoErr ? <Msg err={whoErr} />
+          : <span className="muted small">{by === 'phone' ? '017…, 88017… and +88017… all work.' : by === 'cid' ? 'For example CID-1042. Any case works.' : 'The email on your Orbix account.'}</span>}</div>
+        <label className="flabel" htmlFor="revProd">Product</label>
+        <div className="gsel"><Select id="revProd" items={products} value={product} onValueChange={v => { setProduct(v); setErr(''); }} disabled={!ver} required style={{ width: '100%' }} /><Chev /></div>
         <label className="flabel" htmlFor="revTxt">Your experience</label>
         <textarea id="revTxt" className="rtext" rows={4} maxLength={400} required value={comment} onChange={e => setComment(e.target.value)}
           placeholder="How was ordering, activation and support?" />

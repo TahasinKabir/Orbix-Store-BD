@@ -192,11 +192,13 @@
     const f = cidFix(el.value); if (el.value !== f) el.value = f;
     cidValidity(el);
   }
+  // The browser's own setter: React fields track el.value = x and would then miss the change (a typed lowercase letter was lost)
+  const cidSet = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
   // Capture phase, so the value is already fixed when the page's own oninput handlers read it.
   document.addEventListener('input', e => {
     const el = e.target; if (!isCidInput(el)) return;
     const old = el.value, fromEnd = old.length - (el.selectionEnd ?? old.length), f = cidFix(old);
-    if (old !== f) { el.value = f; try { const p = Math.max(CID_PREFIX.length, f.length - fromEnd); el.setSelectionRange(p, p); } catch (x) {} }
+    if (old !== f) { cidSet.call(el, f); try { const p = Math.max(CID_PREFIX.length, f.length - fromEnd); el.setSelectionRange(p, p); } catch (x) {} }
     cidValidity(el);
   }, true);
   document.addEventListener('keydown', e => {
