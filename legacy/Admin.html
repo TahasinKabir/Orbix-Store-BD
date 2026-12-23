@@ -1507,10 +1507,8 @@
           <select name="product" id="cProd"><option value="">— Select plan —</option>${prodNames.map(n => `<option ${!isCo && prodStr.startsWith(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="Others">Others</option></select></div>
         <div id="indWrap">
           <div class="field"><label>Full name *</label><input name="name" value="${esc(isCo ? '' : c.name)}" placeholder="Tahasin Kabir"></div>
-          <div class="grid g2">
-            <div class="field"><label>Gender</label><div class="seg" id="cGender">${['Male','Female'].map(g => `<button type="button" data-g="${g}" class="${gender === g ? 'on' : ''}">${g}</button>`).join('')}</div></div>
-            <div class="field"><label>Occupation</label><select name="occupation"><option value="">— Select —</option>${['Student','Self-Employed','Job Holder'].map(o => `<option ${c.occupation === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
-          </div>
+          <div class="field"><label>Gender</label><div class="seg seg-2" id="cGender">${['Male','Female'].map(g => `<button type="button" data-g="${g}" class="${gender === g ? 'on' : ''}">${g}</button>`).join('')}</div></div>
+          ${occCards(c.occupation)}
           <div class="field" id="cAvWrap"></div>
           <div class="grid g2">
             <div class="field"><label>WhatsApp <span class="muted">(optional)</span></label><input name="whatsapp" value="${esc(isCo ? '' : c.whatsapp)}" placeholder="01766968514" inputmode="tel"></div>
@@ -1605,6 +1603,7 @@
       $$('#cAvWrap [data-av]', m).forEach(b => b.onclick = () => { avatar = b.dataset.av; drawAv(); }); };
     $$('#cGender [data-g]', m).forEach(b => b.onclick = () => { gender = b.dataset.g; $$('#cGender [data-g]', m).forEach(x => x.classList.toggle('on', x === b)); drawAv(); });
     drawAv();
+    occBind(m);
     $('#cProd', m).onchange = sync;
     $('#coPlan', m).onchange = () => { readAccounts(); sync(); drawAccounts(); };
     $('#coBillOn', m).onchange = e => { readAccounts(); billingOn = e.target.checked; drawAccounts(); };

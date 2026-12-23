@@ -6,7 +6,7 @@
  * Rules: solid surfaces, no gradients, only transform/opacity animate, Glisse used for nav glass, segmented control,
  * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
  */
-/* global CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
+/* global OCCUPATION_OPTIONS, CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
@@ -982,7 +982,21 @@ function ReviewModal({ open, onOpenChange, cid }) {
 }
 
 /* ------------------------------ register ------------------------------ */
-const OCCUPATIONS = ['Student', 'Self-Employed', 'Job Holder'];
+/** Occupation radio cards. Native radios, so the form reads the value by `name` and Tab / arrow keys work.
+ *  Options come from Shared.html, styles (.occ) from Styles.html; the admin customer form uses the same ones. */
+function OccupationCards({ name = 'occupation', value, onChange }) {
+  const box = useRef(null);
+  const clear = () => { onChange(''); box.current.querySelector('input').focus(); };
+  return <div className="occ" role="radiogroup" aria-labelledby={name + '-label'} ref={box}>
+    <div className="occ-head"><span className="occ-title" id={name + '-label'}>Occupation</span>
+      <button type="button" className="occ-clear" aria-label="Clear occupation" onClick={clear}>Clear</button></div>
+    {OCCUPATION_OPTIONS.map(o => <label key={o.value} className="occ-card">
+      <input type="radio" className="sr-only" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} />
+      <span className="occ-ico"><Ico d={[o.icon]} size={20} /></span>
+      <span className="occ-text"><span className="occ-name">{o.value}</span><span className="occ-sub">{o.sub}</span></span>
+      <span className="occ-dot" aria-hidden="true" /></label>)}
+  </div>;
+}
 const avatarSrc = c => custAvatar(c && (c.avatar || custAvatarFor(c.gender, c.cid)));
 /** Grid of the avatars for a gender (real-style first), all real-style ones when gender isn't known */
 function AvatarGrid({ gender, value, onPick }) {
@@ -1000,6 +1014,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
   const [type, setTypeRaw] = useState(startType);
   const setType = t => { setTypeRaw(t); try { const u = new URL(location.href); if (t === 'company') u.searchParams.set('type', 'company'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
   const [gender, setGender] = useState('');
+  const [occupation, setOccupation] = useState('');
   const [avatar, setAvatar] = useState('');
   const [pickAv, setPickAv] = useState(false);
   const chooseGender = g => { setGender(g); const ids = CUST_AV_REAL[g]; setAvatar(ids[Math.floor(Math.random() * ids.length)]); };
@@ -1049,13 +1064,10 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
               <div className="field"><label>Email address <span className="req">*</span></label><input name="email" type="email" required autoComplete="email" placeholder="e.g. you@gmail.com" /></div>
               <div className="field"><label>Phone number (WhatsApp) <span className="req">*</span></label><input name="whatsapp" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" /></div>
             </div>
-            <div className="grid g2">
-              <div className="field"><label>Gender <span className="req">*</span></label>
-                <div className="gpick" role="radiogroup" aria-label="Gender">{['Male', 'Female'].map(g =>
-                  <button key={g} type="button" role="radio" aria-checked={gender === g} className={gender === g ? 'on' : ''} onClick={() => chooseGender(g)}>{g}</button>)}</div></div>
-              <div className="field"><label>Occupation</label>
-                <SelectBox name="occupation" defaultValue=""><option value="">— Select —</option>{OCCUPATIONS.map(o => <option key={o}>{o}</option>)}</SelectBox></div>
-            </div>
+            <div className="field"><label>Gender <span className="req">*</span></label>
+              <div className="gpick" role="radiogroup" aria-label="Gender">{['Male', 'Female'].map(g =>
+                <button key={g} type="button" role="radio" aria-checked={gender === g} className={gender === g ? 'on' : ''} onClick={() => chooseGender(g)}>{g}</button>)}</div></div>
+            <OccupationCards value={occupation} onChange={setOccupation} />
             {gender && <div className="field"><label>Your avatar</label>
               <div className="avrow"><img className="av-now" src={custAvatar(avatar)} alt="" />
                 <span className="muted small">We picked this one for you.</span>
