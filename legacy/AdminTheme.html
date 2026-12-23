@@ -1057,6 +1057,20 @@
 .ch-mini .ch-ico{margin:0;color:var(--muted,#71717a)}
 .ch-whatsapp{color:#25D366}.ch-facebook{color:#0866FF}
 .seg.ch-seg button{display:inline-flex;align-items:center;justify-content:center}
+/* Order Updates date filter popover */
+.fd-ico .ct-ico{width:15px;height:15px}
+.rd-pop{width:264px;max-height:none}
+.rd-range{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:5px;padding:10px 5px 5px;border-top:1px solid var(--line)}
+.rd-f{display:grid;gap:5px;font-size:12px;font-weight:500;color:var(--muted)}
+.rd-f .dp-input{gap:6px;padding:8px;min-height:38px;font-size:12.5px;white-space:nowrap}
+.rd-f .fd-ph{color:var(--muted)}
+.rd-drop .fd-btn{min-width:136px}
+@media (max-width:600px){
+  .req-filters .fdrop{flex:1 1 140px;width:auto}
+  .req-filters .fd-btn{min-width:0}
+  .req-filters .rd-drop .fd-lbl{overflow:visible}
+  .req-filters .live-filter{min-height:42px}
+}
 .live-filter{display:inline-flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;border:1px solid var(--line,#e4e4e7);background:transparent;color:var(--muted,#71717a);cursor:pointer}
 .live-filter b{font-weight:700;color:var(--text,#18181b)}
 .live-filter[aria-pressed=true]{background:var(--ink,#000);color:var(--on-ink,#fff);border-color:var(--ink,#000)}

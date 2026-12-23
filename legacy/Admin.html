@@ -1644,10 +1644,10 @@
     return `${d} ${DP_MONTHS[m - 1].slice(0, 3)} ${y}`; };
   let DP = null;
   function closeDatePicker(){ if (DP) { DP.pop.remove(); DP.anchor.classList.remove('open'); DP = null; } }
-  function openDatePicker(anchor, value, onPick){
+  function openDatePicker(anchor, value, onPick, now){
     if (DP && DP.anchor === anchor) return closeDatePicker();
     closeDatePicker();
-    const t = today(), base = value || t;
+    const t = now || today(), base = value || t;
     let vy = +base.slice(0, 4), vm = +base.slice(5, 7) - 1, focus = base;
     const pop = document.createElement('div');
     pop.className = 'dp-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Choose date');
@@ -1908,6 +1908,7 @@
     Available: 'green', Assigned: 'blue', Expired: 'red', Pending: 'amber', Approved: 'green', Hidden: 'grey',
     active: 'green', expiring: 'amber', notrenewed: 'red', actexp: 'blue', inactive: 'grey' };
   const FD_ICO = {
+    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"/></svg>',
     funnel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c2.755 0 5.455.232 8.083.678.533.09.917.556.917 1.096v1.044a2.25 2.25 0 0 1-.659 1.591l-5.432 5.432a2.25 2.25 0 0 0-.659 1.591v2.927a2.25 2.25 0 0 1-1.244 2.013L9.75 21v-6.568a2.25 2.25 0 0 0-.659-1.591L3.659 7.409A2.25 2.25 0 0 1 3 5.818V4.774c0-.54.384-1.006.917-1.096A48.32 48.32 0 0 1 12 3Z"/></svg>',
     cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 15.75 7.5-7.5 7.5 7.5"/></svg>',
@@ -2889,7 +2890,8 @@
   }
 
   /* ---------------- REQUESTS (from customer website and admin) ---------------- */
-  let REQ_F = 'Processing', REQ_P = '', REQ_Q = '', REQ_LIVE = false;
+  let REQ_F = 'Processing', REQ_P = '', REQ_Q = '', REQ_LIVE = false, REQ_T = '', REQ_D = { key: 'all', from: '', to: '' };
+  let REQ_F_BACK = '';   // status to go back to when Pending Live is switched off
   /* ---- Live Sales feed (store #live) + Order Source ----
      An order shows on the public store only after Approve Live. Only Done orders can be approved; vendor rows never. */
   const CHANNELS = ['Website', 'WhatsApp', 'Facebook'];
@@ -2916,6 +2918,86 @@
       if (after) after(r);
     }, e => toast(errMsg(e))));
   }
+  /* ---- Order Updates: date filter ----
+     Order dates are stored in Bangladesh time, so "today" is Dhaka's day wherever the admin is opened. */
+  const REQ_DATES = [['all', 'All dates'], ['today', 'Today'], ['7d', 'Last 7 days'], ['month', 'This month'], ['custom', 'Custom range']];
+  const dhakaToday = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
+  /** Inclusive [from, to] as YYYY-MM-DD; '' = open end */
+  function reqDateRange(){
+    const t = dhakaToday();
+    if (REQ_D.key === 'today') return [t, t];
+    if (REQ_D.key === '7d') { const [y, m, d] = t.split('-').map(Number); return [new Date(Date.UTC(y, m - 1, d - 6)).toISOString().slice(0, 10), t]; }
+    if (REQ_D.key === 'month') { const [y, m] = t.split('-').map(Number); return [t.slice(0, 7) + '-01', new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)]; }
+    return REQ_D.key === 'custom' ? [REQ_D.from, REQ_D.to] : ['', ''];
+  }
+  const reqDateOn = () => reqDateRange().some(Boolean);
+  function reqDateLabel(){
+    if (REQ_D.key !== 'custom') return REQ_DATES.find(x => x[0] === REQ_D.key)[1];
+    const { from, to } = REQ_D, yr = dhakaToday().slice(0, 4), years = [from, to].some(d => d && d.slice(0, 4) !== yr);
+    const f = d => { const [y, m, n] = d.split('-').map(Number); return `${DP_MONTHS[m - 1].slice(0, 3)} ${n}${years ? ', ' + y : ''}`; };
+    return from && to ? (from === to ? f(from) : `${f(from)} – ${f(to)}`) : from ? 'From ' + f(from) : to ? 'Until ' + f(to) : 'All dates';
+  }
+  function syncReqDate(){
+    const b = $('#reqD'); if (!b) return;
+    const l = reqDateLabel(); $('.fd-lbl', b).textContent = l; b.setAttribute('aria-label', 'Date filter: ' + l);
+    b.parentNode.classList.toggle('fd-set', reqDateOn());
+  }
+  /** Presets + From / To. #reqD is looked up each time because a data refresh redraws the toolbar under the open popover. */
+  function openReqDate(){
+    if (FD_OPEN) FD_OPEN();
+    const pop = document.createElement('div'); pop.className = 'fd-menu rd-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Filter by order date');
+    const btn = () => $('#reqD');
+    const mark = open => { const b = btn(); if (b) { b.parentNode.classList.toggle('open', open); b.setAttribute('aria-expanded', open); } };
+    const inside = t => pop.contains(t) || (btn() && btn().contains(t)) || (t.closest && t.closest('.dp-pop'));
+    const onDoc = e => { if (!inside(e.target)) close(); };
+    const onScroll = e => { if (e.target === document || !inside(e.target)) close(); };
+    const onEsc = e => {   // first Escape closes the calendar, the next one closes this popover
+      if (e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation();
+      if (DP) { const a = DP.anchor; closeDatePicker(); a.focus(); } else close(true);
+    };
+    function close(focusBtn){
+      if (FD_OPEN !== close) return; FD_OPEN = null;
+      closeDatePicker(); pop.remove(); mark(false); document.removeEventListener('keydown', onEsc, true);
+      document.removeEventListener('pointerdown', onDoc, true); removeEventListener('scroll', onScroll, true); removeEventListener('resize', place);
+      if (focusBtn === true && btn()) btn().focus({ preventScroll: true });
+    }
+    function place(){
+      const b = btn(); if (!b) return close();
+      const r = b.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth, below = innerHeight - r.bottom - 12;
+      pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+      pop.style.top = Math.max(8, h > below && r.top - 12 > below ? r.top - h - 6 : Math.min(r.bottom + 6, innerHeight - h - 8)) + 'px';
+    }
+    const draw = () => {
+      const fld = (k, l) => `<div class="rd-f"><span id="rd-${k}">${l}</span><button type="button" class="dp-input" data-rd="${k}" aria-haspopup="dialog" aria-labelledby="rd-${k} rd-${k}-v">${DP_ICON}<span id="rd-${k}-v" class="${REQ_D[k] ? '' : 'fd-ph'}">${esc(REQ_D[k] || 'YYYY-MM-DD')}</span></button></div>`;
+      pop.innerHTML = REQ_DATES.map(([k, l]) => `<button type="button" class="fd-opt${REQ_D.key === k ? ' on' : ''}" data-rk="${k}" aria-pressed="${REQ_D.key === k}"><span class="fd-t">${l}</span><span class="fd-ck">${REQ_D.key === k ? FD_ICO.check : ''}</span></button>`).join('')
+        + (REQ_D.key === 'custom' ? `<div class="rd-range">${fld('from', 'From')}${fld('to', 'To')}</div>` : '');
+    };
+    const changed = () => { draw(); syncReqDate(); renderReqRows(); place(); };
+    pop.onclick = e => {
+      const o = e.target.closest('[data-rk]'), f = e.target.closest('[data-rd]');
+      if (o) {
+        const k = o.dataset.rk; REQ_D = { ...REQ_D, key: k }; changed();
+        if (k !== 'custom') close(true); else $('[data-rd=from]', pop).focus();
+      } else if (f) {
+        const k = f.dataset.rd;
+        openDatePicker(f, REQ_D[k], v => {
+          REQ_D[k] = v;
+          if (REQ_D.from && REQ_D.to && REQ_D.from > REQ_D.to) [REQ_D.from, REQ_D.to] = [REQ_D.to, REQ_D.from];
+          changed(); $(`[data-rd=${k}]`, pop).focus();
+        }, dhakaToday());
+      }
+    };
+    pop.onkeydown = e => {
+      const list = $$('.fd-opt,.dp-input', pop), i = list.indexOf(document.activeElement);
+      const j = e.key === 'ArrowDown' ? Math.min(i + 1, list.length - 1) : e.key === 'ArrowUp' ? Math.max(i - 1, 0) : -1;
+      if (j >= 0) { e.preventDefault(); list[j].focus(); }
+    };
+    draw(); document.body.appendChild(pop); mark(true); FD_OPEN = close; place();
+    document.addEventListener('keydown', onEsc, true); document.addEventListener('pointerdown', onDoc, true); addEventListener('scroll', onScroll, true); addEventListener('resize', place);
+    $('.fd-opt.on', pop).focus({ preventScroll: true });
+  }
+  /** Company when the order came through the company portal, or its customer is saved as a Company */
+  const isCoOrder = r => isVendor(r) || custOf(r.cid).type === 'Company';
   const REQ_STATUSES = [['all', 'All'], ['Processing', 'Processing'], ['Done', 'Done']];
   const squash = t => String(t || '').toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
   /** Icon-only chat buttons for a request row: shown only for contacts saved on the customer */
@@ -2981,10 +3063,12 @@
           <h3 style="margin:0">Order Updates</h3>
           <button class="btn" id="newReq">+ New request</button>
         </div>
-        <div class="filters" style="margin-bottom:12px">
+        <div class="filters req-filters" style="margin-bottom:12px">
           <input id="reqQ" type="search" placeholder="Search OID, CID or name…" value="${esc(REQ_Q)}" autocomplete="off">
           <select id="reqS" aria-label="Status">${REQ_STATUSES.map(([v, l]) => `<option value="${v}" ${REQ_F === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <select id="reqP" aria-label="Product"><option value="">All products</option>${prods.map(p => `<option ${REQ_P === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+          <select id="reqT" aria-label="Customer type">${[['', 'All types'], ['Personal', 'Personal'], ['Company', 'Company']].map(([v, l]) => `<option value="${v}" ${REQ_T === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <div class="fdrop rd-drop"><button type="button" class="fd-btn" id="reqD" aria-haspopup="dialog" aria-expanded="false"><span class="fd-ico">${DP_ICON}</span><span class="fd-lbl"></span><span class="fd-chev">${FD_ICO.chev}</span></button></div>
           <button type="button" class="live-filter" id="reqLive" aria-pressed="${REQ_LIVE}"><span class="live-dot" aria-hidden="true"></span>Pending Live <b id="reqLiveN"></b></button>
           <button class="btn ghost sm hidden" id="reqClear">Clear filters</button>
           <span class="muted" id="reqCountTxt"></span>
@@ -2996,31 +3080,49 @@
     $('#reqS').onchange = e => { REQ_F = e.target.value; renderReqRows(); };
     $('#reqP').onchange = e => { REQ_P = e.target.value; renderReqRows(); };
     fdrop($('#reqS')); fdrop($('#reqP'), { icon: 'cube', dots: false });
-    $('#reqLive').onclick = () => { REQ_LIVE = !REQ_LIVE; $('#reqLive').setAttribute('aria-pressed', REQ_LIVE); renderReqRows(); };
-    $('#reqClear').onclick = () => { REQ_Q = ''; REQ_F = 'all'; REQ_P = ''; REQ_LIVE = false; $('#reqLive').setAttribute('aria-pressed', false); $('#reqQ').value = ''; $('#reqS').value = 'all'; $('#reqP').value = ''; renderReqRows(); };
+    $('#reqT').onchange = e => { REQ_T = e.target.value; renderReqRows(); }; fdrop($('#reqT'), { icon: 'users', dots: false });
+    $('#reqD').onclick = () => { const b = $('#reqD'); b.parentNode.classList.contains('open') ? FD_OPEN && FD_OPEN() : openReqDate(); };
+    if ($('.rd-pop')) { $('#reqD').parentNode.classList.add('open'); $('#reqD').setAttribute('aria-expanded', true); }
+    syncReqDate();
+    const setStatus = v => { REQ_F = v; $('#reqS').value = v; };
+    // Every filter must match. Only Done orders can be pending, so switching this on moves Status off Processing.
+    $('#reqLive').onclick = () => {
+      REQ_LIVE = !REQ_LIVE; $('#reqLive').setAttribute('aria-pressed', REQ_LIVE);
+      if (REQ_LIVE) { REQ_F_BACK = REQ_F === 'Processing' ? REQ_F : ''; if (REQ_F_BACK) setStatus('Done'); }
+      else { if (REQ_F_BACK && REQ_F === 'Done') setStatus(REQ_F_BACK); REQ_F_BACK = ''; }
+      renderReqRows();
+    };
+    $('#reqClear').onclick = () => {
+      REQ_Q = ''; REQ_P = ''; REQ_T = ''; REQ_LIVE = false; REQ_F_BACK = ''; REQ_D = { key: 'all', from: '', to: '' };
+      setStatus('all'); $('#reqQ').value = ''; $('#reqP').value = ''; $('#reqT').value = ''; $('#reqLive').setAttribute('aria-pressed', false);
+      syncReqDate(); renderReqRows();
+    };
     $('#newReq').onclick = () => requestModal();
     renderReqRows();
   }
   function renderReqRows(){
     const q = REQ_Q.trim().toLowerCase(), qs = squash(REQ_Q);
+    const [from, to] = reqDateRange();
+    const inDates = r => { const d = String(r.date || '').slice(0, 10); return (!from && !to) || (!!d && (!from || d >= from) && (!to || d <= to)); };
     const list = D.requests.filter(r =>
-      (REQ_LIVE ? pendingLive(r) : REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
+      (!REQ_LIVE || pendingLive(r)) && (REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
+      (!REQ_T || isCoOrder(r) === (REQ_T === 'Company')) && inDates(r) &&
       (!q || [r.orderId, r.cid, r.name, r.requestId, r.accountEmail].join(' ').toLowerCase().includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
-    $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_LIVE || REQ_F !== 'Processing'));
+    $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_T || REQ_LIVE || reqDateOn() || REQ_F === 'Done'));
     const nPend = D.requests.filter(pendingLive).length;
     $('#reqLiveN').textContent = nPend || ''; $('#reqLive').classList.toggle('has', nPend > 0);
     // Clean rows: order, customer, product / plan, price, status, View + one main action. Emails, CID, payment, Email live in View.
     $('#reqRows').innerHTML = list.map(r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
-          <td><div class="row req-who">${isCompanyReq(r) ? `<b>${esc(r.name)}</b><span class="tag-co-sm">Company</span>` : isVendor(r) ? `<b>${esc(r.accountEmail)}</b><span class="tag-co-sm">Vendor</span>` : `<b>${esc(r.name)}</b>`}${demoTag(r)}</div></td>
+          <td><div class="row req-who">${isCompanyReq(r) ? `<b>${esc(r.name)}</b><span class="tag-co-sm">Company</span>` : isVendor(r) ? `<b>${esc(r.accountEmail)}</b><span class="tag-co-sm">Vendor</span>` : `<b>${esc(r.name)}</b>${isCoOrder(r) ? '<span class="tag-co-sm">Company</span>' : ''}`}${demoTag(r)}</div></td>
           <td>${isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : `<b>${esc(r.product)}</b>${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}`}</td>
           <td class="right nowrap">${isVendor(r) ? payDot(r) : ''}${reqMoney(r)}</td>
           <td>${badge(r.status)}</td>
           <td class="nowrap"><div class="live-cell">${liveAllowed(r) ? `<span class="ch-mini" title="Order source: ${esc(reqChannel(r))}">${chIcon(reqChannel(r))}</span>` : ''}${liveBtn(r)}</div></td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${reqMainAct(r)}
             <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View details" aria-label="View details">${ICON_EYE}</button>
-          </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">${REQ_LIVE ? 'Nothing waiting. Every Done order is already live.' : 'No requests match.' + (D.requests.length ? ' Try <b>Clear filters</b>.' : '')}</td></tr>`;
+          </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">${REQ_LIVE && REQ_F === 'Processing' ? 'Pending Live only covers Done orders. Set Status to Done or All.' : REQ_LIVE && !nPend ? 'Nothing waiting. Every Done order is already live.' : 'No requests match.' + (D.requests.length ? ' Try <b>Clear filters</b>.' : '')}</td></tr>`;
     $$('#reqRows [data-live]').forEach(b => b.onclick = () => setLive(b.dataset.live, b.dataset.on === '1', b));
     $$('#reqRows [data-reqinv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.reqinv); if (r) reqInvoice(r); });
     $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
