@@ -43,6 +43,11 @@ app.get('/assets/avatars/:file', (req, res) => {
   if (!/^(r[mf]\d\d\.svg|CREDITS\.txt)$/.test(f)) return res.status(404).end();
   res.set('Cache-Control', 'public, max-age=604800').sendFile(path.join(__dirname, 'legacy', 'avatars', f), e => { if (e && !res.headersSent) res.status(404).end(); });
 });
+// Brand logos too detailed to repeat inside the page (see BRAND_ICONS in Shared.html and `cover` in product-brands.js)
+app.get('/assets/brands/:file', (req, res) => {
+  if (!/^[a-z0-9-]+\.svg$/.test(req.params.file)) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, 'legacy', 'store', 'brands', req.params.file), e => { if (e && !res.headersSent) res.status(404).end(); });
+});
 app.get('/assets/founder.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, 'legacy', 'store', 'founder.jpg')));
 
 function render(page, config) {

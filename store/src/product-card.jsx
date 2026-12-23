@@ -14,7 +14,8 @@ const ANY_PLAN = [{ type: 'All plans', note: 'Ask for the latest options', isCus
 const ProductCover = memo(function ProductCover({ p, brand, onDetail }) {
   return (
     <div className="pc-cover" onClick={() => onDetail(p)}>
-      {(brandMark(p.name) || p.image) && <span className="pc-mark" aria-hidden="true"><ProductLogo name={p.name} image={p.image} /></span>}
+      {(brandMark(p.name) || p.image) && <span className="pc-mark" aria-hidden="true">
+        {brand.cover ? <img src={brand.cover} alt="" /> : <ProductLogo name={p.name} image={p.image} />}</span>}
       <span className="pc-tile" aria-hidden="true"><ProductLogo name={p.name} image={p.image} /></span>
       <h3 className="pc-name">{brand.title}</h3>
       <p className="pc-tag">{brand.match ? brand.tagline : p.description || brand.tagline}</p>

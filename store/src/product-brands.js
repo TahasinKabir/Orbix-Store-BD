@@ -7,7 +7,8 @@
  *   accent    tick and focus colour             button / buttonText   the main button (text must reach 4.5:1 on it)
  *   glow, mid, end    cover gradient, from the upper right to the lower left
  *   planBg, planLine  the chosen plan's row
- *   logo      the big tilted logo: size and right are in % of the card's width (right < 0 runs off the edge), tilt in degrees */
+ *   logo      the big tilted logo: size and right are in % of the card's width (right < 0 runs off the edge), tilt in degrees
+ *   cover     a full logo (file in legacy/store/brands) to show there instead of the symbol: the small tile keeps the symbol */
 const LOGO = { size: 41, right: 2, tilt: -14, opacity: .8 };
 const NEUTRAL = {
   tagline: 'Your subscription, made simple.',
@@ -39,7 +40,8 @@ const BRANDS = [
   { match: /eleven\s*labs/i, tagline: 'Give your words a voice.', category: 'AI · Voice · Audio',
     accent: '#E8D9C3', glow: '#7A654B', mid: '#322A21', end: '#141414', planBg: '#2E2922', planLine: '#8C7A62', button: '#E8D9C3', buttonText: '#101010', logo: { size: 38, right: 0, opacity: .65 } },
   { match: /heygen/i, tagline: 'Turn scripts into studio video.', category: 'AI · Video · Avatars',
-    accent: '#5CD0FF', glow: '#2B5FA8', mid: '#182C4A', end: '#141414', planBg: '#1A2C3F', planLine: '#4583AC', button: '#5CD0FF', buttonText: '#071014' },
+    accent: '#5CD0FF', glow: '#2B5FA8', mid: '#182C4A', end: '#141414', planBg: '#1A2C3F', planLine: '#4583AC', button: '#5CD0FF', buttonText: '#071014',
+    cover: '/assets/brands/heygen-logo-white.svg', logo: { size: 42, right: 6, tilt: 0, opacity: 1 } },
   { match: /runway/i, tagline: 'Where ideas become film.', category: 'AI · Video · Creativity',
     accent: '#C7D0E0', glow: '#4F5C75', mid: '#242A36', end: '#141414', planBg: '#232A35', planLine: '#69778F', button: '#D5DCE8', buttonText: '#101010', logo: { opacity: .65 } },
 ];
