@@ -544,7 +544,12 @@
     .co-acct .co-addr .field:last-child{margin-bottom:0}
     @media (max-width:560px){.co-acct .co-addr{margin-left:0}}
     /* Hero product carousel (middle card in focus, auto-swipe) */
-    .hcar{position:relative;margin:56px auto 0;max-width:1100px;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+    .hcar-head{margin:52px auto 0;text-align:center}
+    .hcar-head h2{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em;font-weight:700;color:var(--text)}
+    .hcar-head p{margin:8px auto 0;font-size:15px;line-height:1.45;color:var(--muted);text-wrap:balance}
+    /* short laptop screens: less air above the hero so the carousel still shows without scrolling */
+    @media (min-width:821px) and (max-height:760px){.hero{padding-top:44px}.hcar-head{margin-top:36px}}
+    .hcar{position:relative;margin:20px auto 0;max-width:1100px;user-select:none;-webkit-user-select:none;touch-action:pan-y}
     .hcar-track{position:relative;height:196px}
     .hcar-card{--w:250px;position:absolute;left:50%;top:50%;width:var(--w);margin-left:calc(var(--w) / -2);margin-top:-80px;height:160px;
       display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;padding:16px;border:1px solid var(--line);border-radius:18px;
@@ -570,7 +575,7 @@
     .hcar-dots button{width:6px;height:6px;padding:0;border-radius:999px;border:0;background:var(--line2);cursor:pointer;transition:width .9s cubic-bezier(.65,0,.35,1),background-color .9s cubic-bezier(.65,0,.35,1)}
     .hcar-dots button.on{width:20px;background:var(--text)}
     .hcar.still .hcar-card,.hcar.still .hcar-dots button{transition:none}
-    @media (max-width:560px){.hcar{margin-top:40px}.hcar-card{--w:220px}.hcar-card{transform:translateX(calc(var(--d) * 190px)) scale(.8)}
+    @media (max-width:560px){.hcar-head{margin-top:40px}.hcar-head h2{font-size:24px}.hcar{margin-top:14px}.hcar-card{--w:220px}.hcar-card{transform:translateX(calc(var(--d) * 190px)) scale(.8)}
       .hcar-card[data-off="0"]{transform:translateX(0) scale(1.02)}.hcar-card[data-off="2"]{opacity:0;pointer-events:none}}
     @media (prefers-reduced-motion:reduce){.hcar-card,.hcar-dots button{transition:none}}
     /* Live Sales feed (#live): flat surface, 1px borders, no gradients (3.60) */

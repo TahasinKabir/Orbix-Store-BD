@@ -447,7 +447,10 @@ const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, on
       </div>
       {me ? <div className="newline fade d4">Signed in as <b>{me.name || me.cid}</b> · <span className="mono">{me.cid}</span></div>
         : <div className="newline fade d4">New here? <a href="/signup" onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); onRegister(); }}>Create your account</a></div>}
-      {icons.length > 0 && <HeroCarousel items={icons} onOpen={onOpen || onBrowse} />}
+      {icons.length > 0 && <>
+        <div className="hcar-head fade d4"><h2>Most Popular Items</h2><p>Top-selling AI &amp; streaming plans chosen by our customers.</p></div>
+        <HeroCarousel items={icons} onOpen={onOpen || onBrowse} />
+      </>}
       <div className="portals" data-reveal="">
         <button className="portal" type="button" onClick={onRegister}>
           <span className="pi"><Ico d={I.userPlus} size={28} /></span><span className="pt">New User</span>
