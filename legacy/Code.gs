@@ -165,7 +165,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.66';
+const SERVER_VERSION = '3.67';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -578,6 +578,41 @@ function findCustomerForLookup_(input, by) {
   return c;
 }
 
+/**
+ * Purchase history: only finished purchases, newest first. One rule for the admin's History button (New Order) and
+ * the customer's own page.
+ *   Paid     = an invoice that is fully paid (Unpaid and Partial invoices are left out until the rest is paid)
+ *   Approved = an order marked Done that has no invoice (left out if a company marked it Unpaid, or it was cancelled)
+ * Unpaid renewal invoices live in their own table and are never read here.
+ * Each entry is built field by field, so cost, profit, notes and account emails can never be in it. Amounts are added
+ * only for the admin (or when SHOW_AMOUNTS_TO_CUSTOMER is on).
+ */
+function purchaseHistory_(bills, requests, withAmounts) {
+  const out = {};
+  const add = function (cid, e, amount) {
+    if (!cid || !e.items.length) return;
+    if (withAmounts) e.amount = round2_(amount);
+    (out[cid] = out[cid] || []).push(e);
+  };
+  bills.forEach(function (b) {
+    if (b.status !== 'Paid') return;
+    const inv = b.items ? b : adminInvoice_(b);
+    add(b.cid, { id: b.invoiceId, orderId: b.orderId || '', date: String(b.date).slice(0, 10), state: 'Paid',
+      items: inv.items.map(function (it) { return { product: it.service, plan: it.plan || '', months: num_(it.months), days: num_(it.days),
+        startDate: it.startDate || '', expiryDate: it.expiryDate || '' }; }) }, num_(b.paid));
+  });
+  requests.forEach(function (r) {
+    // With an invoice the invoice decides (also when it was deleted), so an order is never listed twice
+    if (r.invoiceId || reqStatus_(r.status) !== 'Done' || r.status === 'Cancelled' || r.paymentStatus === 'Unpaid') return;
+    add(r.cid, { id: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), state: 'Approved',
+      items: [{ product: r.product, plan: r.plan || '', months: num_(r.months), days: 0, startDate: '', expiryDate: '' }] }, num_(r.total) || num_(r.price));
+  });
+  Object.keys(out).forEach(function (cid) {
+    out[cid].sort(function (a, b) { return b.date.localeCompare(a.date) || String(b.orderId).localeCompare(String(a.orderId)); });
+  });
+  return out;
+}
+
 function lookupCustomer(cidInput, by) {
   const c = findCustomerForLookup_(cidInput, ['cid', 'phone', 'email'].indexOf(by) >= 0 ? by : '');
   const cid = c.cid;
@@ -603,6 +638,7 @@ function lookupCustomer(cidInput, by) {
       postalCode: c.postalCode, paymentMethod: c.paymentMethod, product: c.product, registeredAt: String(c.registeredAt).slice(0, 10), status: c.status,
       gender: c.gender || '', occupation: c.occupation || '', avatar: c.avatar || avatarFor_(c.gender, c.cid) },
     purchases: purchases,
+    history: purchaseHistory_(invoices, readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }), show)[cid] || [],
     subscriptions: subs,
     requests: readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }).map(function (r) {
       return { requestId: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status) }; })
@@ -693,6 +729,7 @@ function adminDashboard(token) {
   });
   // A request marked Done is a purchase too, even before an invoice is made for it
   const requestRows = readRows_(SHEETS.REQUESTS);
+  const history = purchaseHistory_(invoices, requestRows, true);   // before statuses are simplified below
   const doneReqs = requestRows.filter(function (r) { return reqStatus_(r.status) === 'Done'; });
   doneReqs.forEach(function (r) {
     const a = agg[r.cid] = agg[r.cid] || { due: 0, purchased: 0, paid: 0, profit: 0, invoices: 0, items: 0 };
@@ -724,6 +761,7 @@ function adminDashboard(token) {
     today: today,
     customers: customers,
     invoices: invoices,
+    history: history,
     payments: payments.sort(byDesc_('paymentId')),
     subscriptions: subs.sort(function (a, b) { return String(a.expiryDate).localeCompare(String(b.expiryDate)); }),
     reminders: buildReminders_(today),

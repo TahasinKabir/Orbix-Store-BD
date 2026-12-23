@@ -1196,10 +1196,31 @@ function CompanyForm() {
 }
 
 /* ------------------------------ account ------------------------------ */
+/** Short list of finished purchases. The server sends only paid or approved orders (purchaseHistory_ in Code.gs). */
+const niceDate = d => { const x = new Date(String(d || '') + 'T00:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+function HistoryModal({ open, onOpenChange, list }) {
+  const dur = it => /\d+\s*(day|month|year)/i.test(it.plan) ? '' : it.days ? it.days + (it.days === 1 ? ' day' : ' days') : it.months ? durText(it.months) : '';
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="Purchase history" size="lg"
+      footer={<Button size="lg" onClick={() => onOpenChange(false)}>Close</Button>}>
+      <div className="phist">
+        {list.length ? list.map(o => <div className="ph-row" key={o.id}>
+          <div className="ph-main">
+            {o.items.map((it, k) => <div className="ph-item" key={k}><b>{it.product}</b>{it.plan && <span className="muted"> · {it.plan}</span>}
+              <div className="muted small ph-dur">{[dur(it), it.startDate && it.expiryDate ? niceDate(it.startDate) + ' – ' + niceDate(it.expiryDate) : ''].filter(Boolean).join(' · ')}</div></div>)}
+            <div className="muted small">Ordered {niceDate(o.date)}{o.orderId && <> · <span className="mono">{o.orderId}</span></>}</div>
+          </div>
+          <div className="ph-side">{o.amount != null && <b>{money(o.amount)}</b>}<Html html={`<span class="badge b-${o.state === 'Paid' ? 'Paid' : 'Done'}">${esc(o.state)}</span>`} /></div>
+        </div>) : <p className="muted">No completed purchases yet. Orders show here once they are paid or approved.</p>}
+      </div>
+    </Modal>);
+}
+
 function Account({ acc, onBack, onShop, onReview, onLogout, onAvatar }) {
   const { customer: c, purchases, subscriptions: subs, requests, summary: s } = acc;
   const [tab, setTab] = useState('subs');
   const [avOpen, setAvOpen] = useState(false); const [avSel, setAvSel] = useState(''); const [avBusy, setAvBusy] = useState(false); const [avErr, setAvErr] = useState('');
+  const [histOpen, setHistOpen] = useState(false);
   const canPick = true;
   const saveAv = async () => { setAvBusy(true); setAvErr(''); try { const r = await run('setCustomerAvatar', c.cid, avSel); onAvatar(r.avatar); setAvOpen(false); toast('Avatar updated'); } catch (x) { setAvErr(errMsg(x)); } finally { setAvBusy(false); } };
   const invs = {};
@@ -1217,7 +1238,7 @@ function Account({ acc, onBack, onShop, onReview, onLogout, onAvatar }) {
           <div><div className="muted small">Welcome back</div><div className="acc-name">{c.name}</div>
             <div className="muted"><span className="mono">{c.cid}</span> · Member since {c.registeredAt} {c.status && c.status !== 'Active' && <Html html={badge(c.status)} />}</div>
             {(c.gender || c.occupation) && <div className="acc-tags">{c.gender && <span>{c.gender}</span>}{c.occupation && <span>{c.occupation}</span>}</div>}</div></div>
-        <div className="mrow"><Button variant="filled" onClick={onShop}>Order a product</Button><Button onClick={onReview}>Write a review</Button><Button onClick={onLogout}>Log out</Button></div>
+        <div className="mrow"><Button variant="filled" onClick={onShop}>Order a product</Button><Button onClick={() => setHistOpen(true)}>Purchase history</Button><Button onClick={onReview}>Write a review</Button><Button onClick={onLogout}>Log out</Button></div>
       </div>
       <div className="stats3">
         <div className="stat"><div className="k">Active subscriptions</div><div className="v">{s.active}</div></div>
@@ -1251,6 +1272,7 @@ function Account({ acc, onBack, onShop, onReview, onLogout, onAvatar }) {
             <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>)}
         </tbody></table></div> : <p className="muted">No requests yet. <a href="#products" onClick={onShop}>Browse products</a></p>}
       </div>}
+      <HistoryModal open={histOpen} onOpenChange={setHistOpen} list={acc.history || []} />
       <Modal open={avOpen} onOpenChange={setAvOpen} title="Choose your avatar" size="md"
         footer={<><Button size="lg" onClick={() => setAvOpen(false)}>Cancel</Button><Button variant="filled" size="lg" loading={avBusy} onClick={saveAv}>Save</Button></>}>
         {canPick && <AvatarGrid gender={c.gender} value={avSel} onPick={setAvSel} />}<Msg err={avErr} />

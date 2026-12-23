@@ -327,6 +327,11 @@
     .inv-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-radius:14px;background:var(--panel);flex-wrap:wrap}
     html[data-theme="dark"] .inv-row{background:var(--hover)}
     .inv-items{flex:1;min-width:180px}
+    .phist{min-width:min(420px,78vw);max-height:min(56vh,520px);overflow:auto}
+    .ph-row{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--line)}
+    .ph-row:first-child{border-top:0;padding-top:4px}
+    .ph-main{min-width:0;display:grid;gap:4px}
+    .ph-dur:empty{display:none} .ph-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
     .acc-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
     .acc-who{display:flex;gap:14px;align-items:center}
     .acc-who .av-btn{position:relative;padding:0;border:0;overflow:visible;background:none;cursor:pointer;flex:none}

@@ -506,9 +506,23 @@
   .cpick .cp-x{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line2);background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
   .cpick .cp-x:hover{color:var(--text);background:var(--panel2)}
   .cpick .cp-x svg{width:14px;height:14px}
+  .cpick .cp-hist{flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px 0 10px;border-radius:999px;border:1px solid var(--line2);background:var(--card);color:var(--text);font-family:inherit;font-weight:600;font-size:12.5px;cursor:pointer}
+  .cpick .cp-hist:hover{background:var(--panel2)}
+  .cpick .cp-hist svg{width:16px;height:16px;flex:none}
+  /* purchase history window (New Order) */
+  .modal>.card.ph-card{max-width:520px}
+  .ph-top{align-items:flex-start;flex-wrap:nowrap} .ph-top h3{margin:0 0 2px}
+  .ph-list{margin-top:14px;max-height:min(56vh,520px);overflow:auto}
+  .ph-row{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-top:1px solid var(--line)}
+  .ph-main{min-width:0} .ph-item+.ph-item{margin-top:8px} .ph-item+.ph-sub{margin-top:3px}
+  .ph-sub{font-size:12.5px;line-height:1.5}
+  .ph-dur:empty{display:none}
+  .ph-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  .ph-none{margin:18px 0} .ph-foot{font-size:12px;border-top:1px solid var(--line);padding-top:12px}
   .cpick .hidden{display:none!important}
   @media(max-width:600px){
     .cpick .cp-rtop,.cpick .cp-pname{flex-wrap:wrap;row-gap:4px}
+    .cpick .cp-hist{width:36px;height:36px;padding:0;justify-content:center} .cpick .cp-hist span{display:none}
     .cpick .cp-rtop b,.cpick .cp-pname b{white-space:normal}
     .cpick .cp-meta{flex-direction:column;gap:3px}
     .cpick .cp-meta span{white-space:normal;word-break:break-all;overflow:visible}
