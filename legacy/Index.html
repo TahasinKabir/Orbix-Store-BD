@@ -123,11 +123,10 @@
     /* brand row: static, each logo fades in once (staggered); no continuous animation */
     .logos{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin:64px auto 0;max-width:820px}
     .logo-in{opacity:0;transform:translateY(10px);animation:fadeUp .6s var(--ease-out) forwards}
-    .logos .bicon{width:52px;height:52px;border-radius:14px;border:1px solid var(--line);transition:transform .15s ease}
+    .logos .bicon{width:52px;height:52px;border-radius:14px;transition:transform .15s ease}
     .logos .bicon svg{width:28px;height:28px}
     .logos .bicon:hover{transform:translateY(-3px)}
     .iconwrap{display:contents}
-    .bicon.mono{background:var(--mono);color:var(--text);font-weight:700;font-size:20px}
 
     /* portals */
     .portals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:22px;overflow:hidden;margin-top:72px;text-align:left}
@@ -151,7 +150,7 @@
     .pcard .ph:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
     .pcard .ph > span:last-child{display:flex;flex-direction:column;gap:1px}
     .pcard .ph:hover .pname{text-decoration:underline;text-underline-offset:3px}
-    .pcard .bicon{width:48px;height:48px;border-radius:13px;border:1px solid var(--line)}
+    .pcard .bicon{width:48px;height:48px;border-radius:13px}
     .pcard .bicon svg{width:26px;height:26px}
     .pcard .pname{font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.25;color:var(--text)}
     .pcard .catx{font-size:13px;color:var(--muted)}
@@ -267,7 +266,7 @@
     .wide{width:100%;margin-top:6px}
     .osum{display:flex;align-items:center;gap:14px;padding:14px;border-radius:16px;background:var(--panel)}
     html[data-theme="dark"] .osum{background:var(--hover)}
-    .osum .bicon{width:44px;height:44px;border-radius:12px;border:1px solid var(--line)} .osum .bicon svg{width:24px;height:24px}
+    .osum .bicon{width:44px;height:44px;border-radius:12px} .osum .bicon svg{width:24px;height:24px}
     .osum > div:nth-child(2){flex:1} .oprice{font-size:22px;font-weight:700;letter-spacing:-.02em}
     .ototal{font-size:14px;color:var(--muted);margin-top:4px}
     .okmark{width:56px;height:56px;border-radius:50%;background:var(--ink);color:var(--on-ink);display:flex;align-items:center;justify-content:center;margin:4px auto 6px}
@@ -301,10 +300,30 @@
     .lg-input[data-focus-ring]{outline:1px solid var(--accent);outline-offset:0;box-shadow:0 0 0 3px rgba(0,113,227,.12)}
     .lg-select:has(select:focus-visible){outline:1px solid var(--accent);outline-offset:0;box-shadow:0 0 0 3px rgba(0,113,227,.12)}
     .grid.g2{row-gap:0}   /* fields carry their own 12px bottom margin; stacked on phones the grid gap doubled it */
-    .selbox{position:relative;width:100%}
-    .selbox select{-webkit-appearance:none;-moz-appearance:none;appearance:none;width:100%;height:46px;padding:0 40px 0 14px;font:inherit;font-size:16px;cursor:pointer;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-    .selbox select::-ms-expand{display:none}
-    .selbox .selchev{position:absolute;right:14px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted);pointer-events:none}
+    /* Product and plan dropdowns (ProductPicker, PlanPicker) */
+    html{--dd-pop:#fff;--dd-on:#F2F2F5;--dd-act:#F7F7F9;--dd-field:#fff} html[data-theme="dark"]{--dd-pop:#1B1B1D;--dd-on:#313134;--dd-act:#262629;--dd-field:#09090B}
+    .dd{position:relative}
+    .dd-btn{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 14px 8px 10px;border:1px solid var(--line2);border-radius:12px;background:var(--dd-field);color:var(--text);font:inherit;font-size:16px;text-align:left;cursor:pointer}
+    .dd-btn:hover{border-color:var(--line3)} .dd-btn:focus{outline:none} .dd-btn:focus-visible,.dd.open .dd-btn{border-color:var(--text2);box-shadow:0 0 0 3px color-mix(in srgb,var(--text) 10%,transparent)}
+    .dd-btn:disabled{opacity:.6;cursor:default}
+    .dd-btn .selchev{flex:none;width:16px;height:16px;color:var(--muted);transition:transform .18s ease} .dd.open .selchev{transform:rotate(180deg)}
+    .dd-plan .dd-btn{padding-left:14px} .dd-main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dd-main b{font-weight:600}
+    .dd-main small{display:block;font-size:13px;line-height:1.35;color:var(--muted);overflow:hidden;text-overflow:ellipsis} .dd-plan .dd-main b{display:block;font-size:15px;line-height:1.3;overflow:hidden;text-overflow:ellipsis}
+    .dd-price{flex:none;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+    .dd-pop{position:absolute;z-index:40;left:0;right:0;top:calc(100% + 6px);background:var(--dd-pop);border:1px solid var(--line2);border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.22);overflow:hidden;animation:ddIn .16s ease-out}
+    @keyframes ddIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+    .dd-search{display:flex;align-items:center;gap:10px;margin:0 8px;padding:8px 0 10px 4px;border-bottom:1px solid var(--line)} .dd-search svg{flex:none;color:var(--muted)}
+    .dd-search input{flex:1;min-width:0;height:40px;padding:0 12px;font-size:16px;border-radius:10px;background:transparent} .dd-search input:focus{border-color:var(--line3);box-shadow:none}
+    body:has(.dd.open) .askfab{visibility:hidden}
+    .dd-list{max-height:min(320px,48vh);overflow-y:auto;overscroll-behavior:contain;padding:8px;scrollbar-width:thin}
+    .dd-gh{padding:10px 8px 6px;font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+    .dd-opt{display:flex;align-items:center;gap:12px;min-height:44px;padding:7px 10px 7px 8px;box-sizing:border-box;border-radius:9px;font-size:15px;color:var(--text);cursor:pointer}
+    .dd-opt.act{background:var(--dd-act)} .dd-opt.on{background:var(--dd-on)} .dd-opt.on.act{box-shadow:inset 0 0 0 1px var(--line2)}
+    .dd-plan .dd-opt{min-height:58px;padding:9px 12px}
+    .dd-tick{flex:none;width:17px;height:17px} .dd-none{padding:22px 10px;text-align:center;color:var(--muted);font-size:14px}
+    .dd-radio{flex:none;display:grid;place-items:center;box-sizing:border-box;width:16px;height:16px;border-radius:50%;background:var(--line2)} .dd-opt.on .dd-radio{background:none;border:1.5px solid var(--text)} .dd-radio .dd-tick{width:10px;height:10px}
+    .pl-inv{display:flex;align-items:center;gap:8px} .pl-inv+.pl-inv{margin-top:6px}
+    @media(prefers-reduced-motion:reduce){.dd-pop{animation:none}.dd-btn .selchev{transition:none}}
     select option{background:var(--bg);color:var(--text)}
     label{color:var(--text2);font-weight:500}
     .lg-input input{background:transparent;border:0;box-shadow:none}
@@ -478,7 +497,7 @@
     .co-det{margin:12px 0 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
     html[data-theme="dark"] .co-det{background:#09090B;border-color:#27272A}
     .cd-top{display:flex;align-items:center;gap:12px;padding:14px}
-    .cd-top .bicon{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line)} .cd-top .bicon svg{width:24px;height:24px}
+    .cd-top .bicon{flex:none;width:44px;height:44px;border-radius:12px} .cd-top .bicon svg{width:24px;height:24px}
     .cd-name{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px} .cd-name b{font-size:17px;letter-spacing:-.01em;color:var(--text)}
     .cd-tag{flex:none;padding:3px 10px;border-radius:999px;border:1px solid var(--line2);font-size:12px;font-weight:600;color:var(--text)}
     .cd-rows{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:0;padding:12px 14px;border-top:1px solid var(--line)}
@@ -603,7 +622,7 @@
     .lv-list.lv-cut{position:relative}
     .lv-list.lv-cut::after{content:"";position:absolute;left:0;right:0;bottom:0;height:72px;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--lv-surface) 0%,transparent),var(--lv-surface))}
     .lv-row:first-child{border-top:0}
-    .lv-row .bicon{width:40px;height:40px;border-radius:11px;border:1px solid var(--lv-line);flex:none}
+    .lv-row .bicon{width:40px;height:40px;border-radius:11px;flex:none}
     .lv-row .bicon svg{width:22px;height:22px}
     .lv-row .bicon.mono{font-size:14px}
     .lv-main{flex:1;min-width:0}

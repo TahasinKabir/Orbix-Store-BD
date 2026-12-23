@@ -843,9 +843,11 @@
       <button type="button" class="btn ghost sm icon-only act rp rp-r${r.reply === 'Renew' ? ' on' : ''}" data-reply="Renew" data-sub="${esc(r.subId)}" data-tip="${r.reply === 'Renew' ? 'Wants to renew · click to clear' : 'Wants to renew'}" aria-label="Wants to renew" aria-pressed="${r.reply === 'Renew'}">${ICON_THUMB}</button>
       <button type="button" class="btn ghost sm icon-only act rp rp-l${r.reply === 'Later' ? ' on' : ''}" data-reply="Later" data-sub="${esc(r.subId)}" data-tip="Renew later · add a note and check-back date" aria-label="Renew later" aria-pressed="${r.reply === 'Later'}">${ICON_CAL}</button>
       <button type="button" class="btn ghost sm icon-only act rp rp-w${r.reply === 'Wait' ? ' on' : ''}" data-reply="Wait" data-sub="${esc(r.subId)}" data-tip="Will let us know · not renewing now (leaves the follow-up list)" aria-label="Will let us know" aria-pressed="${r.reply === 'Wait'}">${ICON_PAUSE}</button></div>`;
+  /** Product cell by name: finds the saved product, so its own image shows when the brand has no built-in logo */
+  const svcCell = (name, plan, more) => productCell(productByName(name) || name, plan, more);
   const rsTable = rows => `<div class="scroll"><table class="tbl rq-tbl rs-tbl"><thead><tr><th>Customer</th><th>Product</th><th>Expiry</th><th>Sent</th><th>Reply</th><th class="right">Actions</th></tr></thead><tbody>
     ${rows.map(r => `<tr class="rs-${(r.reply || 'pend').toLowerCase()}" data-row="${esc(r.subId)}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
-      <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
+      <td>${svcCell(r.service, r.plan)}</td>
       <td><div class="rq-exp">${esc(dShort(r.expiryDate))} ${dlBadge(r.daysLeft)}</div>${dropTag(r)}</td>
       <td>${sentChip(r)}</td>
       <td><div class="rq-st">${replyBadge(r)}${replyNoteLine(r)}</div></td>
@@ -856,7 +858,7 @@
     : '<span class="muted rm-not">Not sent</span>';
   const remTable = rows => `<div class="scroll"><table class="tbl rq-tbl rm-tbl"><thead><tr><th>Customer</th><th>Product</th><th>Expiry</th><th>Sent</th><th>Reply</th><th class="right">Actions</th></tr></thead><tbody>
     ${rows.map(r => `<tr class="${r.reply === 'Renew' ? 'rs-renew' : ''}" data-row="${esc(r.subId)}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
-      <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
+      <td>${svcCell(r.service, r.plan)}</td>
       <td><div class="rq-exp">${esc(dShort(r.expiryDate))} ${dlBadge(r.daysLeft)}</div></td>
       <td>${remSentCell(r)}</td>
       <td>${r.reply === 'Renew' ? replyBadge(r) : r.sent ? '<span class="st-badge rp-pend">Awaiting reply</span>' : '<span class="muted">—</span>'}</td>
@@ -951,7 +953,7 @@
   /** Today's reminders table */
   const rqTable = rows => `<div class="scroll"><table class="tbl rq-tbl"><thead><tr><th>Customer</th><th>Product</th><th>Expiry</th><th>Status</th><th class="right">Actions</th></tr></thead><tbody>
     ${rows.map(r => `<tr class="${r.sent ? 'rq-done' : r.followUp ? 'rq-fu' : ''}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
-            <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
+            <td>${svcCell(r.service, r.plan)}</td>
             <td><div class="rq-exp">${esc(dShort(r.expiryDate))} ${dlBadge(r.daysLeft)}</div></td>
             <td>${sentCell(r)}</td>
             <td class="right"><div class="row rq-act">${subActs(r)}<span class="rq-sep"></span>${stActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table></div>`;
@@ -973,7 +975,7 @@
             <button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" data-tip="View invoice" aria-label="View">${ICON_EYE}</button></div></td></tr>`; }).join('')}</tbody></table></div>` : ovEmpty('All invoices are paid.')}</div>`;
     const subTable = (rows, expired) => `<div class="scroll"><table class="tbl rq-tbl ov-tbl"><thead><tr><th>Customer</th><th>Product / Plan</th><th class="c">${expired ? 'Expired date' : 'Expiry date'}</th><th class="c">${expired ? 'Time since expiry' : 'Time remaining'}</th><th class="r">Actions</th></tr></thead><tbody>
       ${rows.map(r => `<tr data-k="s:${esc(r.subId)}"><td><b>${esc(r.name)}</b><div class="muted mono">${esc(r.cid)}</div></td>
-        <td>${esc(r.service)}${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}</td>
+        <td>${svcCell(r.service, r.plan)}</td>
         <td class="c nowrap">${esc(dShort(r.expiryDate))}${declTag(r)}</td><td class="c">${dlBadge(r.daysLeft)}</td>
         <td class="r"><div class="row rq-act">${subActs(r)}<button class="btn sm" data-renew="${esc(r.subId)}">Renew</button></div></td></tr>`).join('')}</tbody></table></div>`;
     const ovSoon = `<div class="card ov-sec" id="ovSoon">${ovHead('Expiring within ' + SD + ' days', R.soon.length)}${R.soon.length ? subTable(R.soon, false) : ovEmpty('No plans expire in the next ' + SD + ' days.')}</div>`;
@@ -1121,7 +1123,7 @@
       <form id="rqForm" novalidate>
         <div class="field"><label>Customer (CID, Email, or Phone) *</label><div id="rqCust"></div></div>
         <div class="grid g2">
-          <div class="field"><label>Product *</label><select name="productId" id="rqProd" required>
+          <div class="field"><label>Product *</label><div id="rqProdPick"></div><select name="productId" id="rqProd" required data-native hidden>
             ${prods.map(p => `<option value="${esc(p.productId)}">${esc(p.name)}</option>`).join('')}
             <option value="__other">Others (custom)…</option></select></div>
           <div class="field" id="rqPlanWrap"><label>Plan *</label><select name="plan" id="rqPlan"></select></div>
@@ -1203,6 +1205,8 @@
         <div class="sumrow total"><span>Customer pays</span><span>${money(q.pays)}</span></div>`;
     };
     const rqPick = custPicker($('#rqCust', m), { name: 'cid', cid: cid || '' });
+    const rqProdPick = prodPicker($('#rqProdPick', m), { products: prods, value: () => (prod() || {}).name || '', other: isOther,
+      onPick: v => { const p = v === '__other' ? null : prods.find(x => x.name === v), s = $('#rqProd', m); s.value = p ? p.productId : '__other'; rqProdPick.redraw(); s.dispatchEvent(new Event('change')); } });
     $('#rqProd', m).onchange = fillPlans; $('#rqPlan', m).onchange = autoFill;
     $('#rqSell', m).oninput = sum; $('#rqCost', m).oninput = sum;
     $('#rqSeats', m).onchange = () => { const v = plan(), mn = planMin(v); const si = $('#rqSeats', m); si.value = Math.max(mn, parseInt(si.value, 10) || mn); autoFill(); };
@@ -1452,7 +1456,7 @@
           <div class="row" style="gap:8px"><a href="#" data-view="${esc(o.invoiceId)}" class="mono"><b>${esc(o.invoiceId)}</b></a>${badge(o.status)}${methodBadge(o.method)}${n === 0 ? '<span class="badge b-New">Latest</span>' : ''}</div>
           <span class="muted">${esc(fmtWhen(o.date))}</span></div>
         <div class="scroll"><table class="tbl" style="margin-top:8px"><thead><tr><th>Plan</th><th>Period</th><th class="hide-sm">Account / details</th><th class="right">Price</th><th class="right">Cost</th></tr></thead><tbody>
-          ${(o.items || []).map(it => `<tr><td><b>${esc(it.service)}</b>${it.plan ? `<div class="muted">${esc(it.plan)}</div>` : ''}</td>
+          ${(o.items || []).map(it => `<tr><td>${svcCell(it.service, it.plan)}</td>
             <td class="pb-cell">${periodBar(it.startDate, it.expiryDate)}</td>
             <td class="hide-sm">${it.accountEmail ? `<div class="cp">${esc(it.accountEmail)}${copyBtn(it.accountEmail, 'email')}</div>` : ''}${it.details ? `<div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(it.details)}</div>` : ''}${!it.accountEmail && !it.details ? '<span class="muted">—</span>' : ''}</td>
             <td class="right">${money(it.price)}</td><td class="right muted">${money(it.cost || 0)}</td></tr>`).join('')}
@@ -1941,7 +1945,7 @@
   };
   /* Custom dropdown over a hidden native <select>. The select stays the source of truth: forms, FormData, .value,
      selectedIndex, innerHTML refills and 'change' handlers all keep working. opts.field = form-field look (no icon).
-     opts.icons = { value: icon } gives each option its own icon, on the button and in the menu. */
+     opts.icons = { value: icon } gives each option its own icon, on the button and in the menu; opts.logos = options are product names, shown with their logo. */
   let FD_OPEN = null;
   function fdrop(sel, opts){
     if (!sel || sel._fd || sel.multiple || sel.size > 1 || sel.hasAttribute('data-native')) return; opts = opts || {};
@@ -1963,7 +1967,7 @@
       const o = sel.options[sel.selectedIndex]; const [l, n] = split(o ? o.text : '');
       const ph = !o || (field && o.value === '' && /^\s*[—-]/.test(o.text));
       const d = o ? dotOf(o) : '';
-      btn.innerHTML = `${field ? (d ? `<span class="fd-dot fd-${d}"></span>` : '') : `<span class="fd-ico">${FD_ICO[(o && opts.icons && opts.icons[o.value]) || opts.icon || 'funnel']}</span>`}<span class="fd-lbl${ph ? ' fd-ph' : ''}">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-chev">${FD_ICO.chev}</span>`;
+      btn.innerHTML = `${field ? (d ? `<span class="fd-dot fd-${d}"></span>` : '') : opts.logos && o && o.value ? productLogo(productByName(o.value) || o.value, 22) : `<span class="fd-ico">${FD_ICO[(o && opts.icons && opts.icons[o.value]) || opts.icon || 'funnel']}</span>`}<span class="fd-lbl${ph ? ' fd-ph' : ''}">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-chev">${FD_ICO.chev}</span>`;
       btn.disabled = sel.disabled;
       wrap.classList.toggle('fd-set', !field && !!o && o.index !== 0);
     };
@@ -1999,7 +2003,7 @@
       let html = '';
       [...sel.children].forEach(ch => {
         const opt = o => { const [l, n] = split(o.text), d = dotOf(o), on = o.index === sel.selectedIndex, dis = o.disabled || o.hidden;
-          return dis && o.hidden ? '' : `<button type="button" class="fd-opt${on ? ' on' : ''}" role="option" aria-selected="${on}"${dis ? ' aria-disabled="true"' : ''} data-i="${o.index}" tabindex="-1">${d ? `<span class="fd-dot fd-${d}"></span>` : ''}${opts.icons && opts.icons[o.value] ? `<span class="fd-ico">${FD_ICO[opts.icons[o.value]]}</span>` : ''}<span class="fd-t">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-ck">${on ? FD_ICO.check : ''}</span></button>`; };
+          return dis && o.hidden ? '' : `<button type="button" class="fd-opt${on ? ' on' : ''}" role="option" aria-selected="${on}"${dis ? ' aria-disabled="true"' : ''} data-i="${o.index}" tabindex="-1">${d ? `<span class="fd-dot fd-${d}"></span>` : ''}${opts.icons && opts.icons[o.value] ? `<span class="fd-ico">${FD_ICO[opts.icons[o.value]]}</span>` : ''}${opts.logos && o.value ? productLogo(productByName(o.value) || o.value, 22) : ''}<span class="fd-t">${esc(l || '—')}</span>${n ? `<span class="fd-n">${n}</span>` : ''}<span class="fd-ck">${on ? FD_ICO.check : ''}</span></button>`; };
         if (ch.tagName === 'OPTGROUP') html += `<div class="fd-grp">${esc(ch.label)}</div>` + [...ch.children].map(opt).join('');
         else if (ch.tagName === 'OPTION') html += opt(ch);
       });
@@ -2049,8 +2053,8 @@
         <div class="muted">${esc(c.name || '')} · <span class="mono">${esc(c.cid)}</span></div></div>
         <button class="btn ghost sm icon-only cv-x" data-close aria-label="Close">${ICON_XS}</button></div>
       ${list.length ? `<div class="ph-list">${list.map(o => `<div class="ph-row"><div class="ph-main">
-          ${o.items.map(it => `<div class="ph-item"><b>${esc(it.product)}</b>${it.plan ? ` <span class="muted">· ${esc(it.plan)}</span>` : ''}
-            <div class="muted ph-sub ph-dur">${[dur(it), it.startDate && it.expiryDate ? dLong(it.startDate) + ' – ' + dLong(it.expiryDate) : ''].filter(Boolean).map(esc).join(' · ')}</div></div>`).join('')}
+          ${o.items.map(it => `<div class="ph-item pl-cell">${productLogo(productByName(it.product) || it.product, 28)}<div><b>${esc(it.product)}</b>${it.plan ? ` <span class="muted">· ${esc(it.plan)}</span>` : ''}
+            <div class="muted ph-sub ph-dur">${[dur(it), it.startDate && it.expiryDate ? dLong(it.startDate) + ' – ' + dLong(it.expiryDate) : ''].filter(Boolean).map(esc).join(' · ')}</div></div></div>`).join('')}
           <div class="muted ph-sub">${esc(dLong(o.date))}${o.orderId ? ` · <span class="mono">${esc(o.orderId)}</span>` : ''}</div></div>
         <div class="ph-side"><b>${money(o.amount)}</b><span class="badge b-${o.state === 'Paid' ? 'Paid' : 'Done'}">${esc(o.state)}</span></div></div>`).join('')}</div>`
         : '<p class="muted ph-none">No paid or approved purchases yet.</p>'}
@@ -2133,36 +2137,23 @@
   }
 
   /* ---------- Product picker (New Order): searchable, grouped, brand icons, spatial open/close ----------
-     Groups come from PRODUCT_GROUPS (name match first, then the product's category); a product that fits no group
-     gets a heading from its own category, so new products and categories show up without code changes. */
-  const PRODUCT_GROUPS = [
-    { label: 'Entertainment & Streaming', match: /netflix|prime\s*video|youtube|spotify|hbo|\bmax\b|apple\s*(tv|music)|crunchyroll|disney|hoichoi|chorki|zee5/i, cats: ['OTT', 'MUSIC', 'STREAMING'] },
-    { label: 'AI Assistants', match: /chat\s*gpt|\bgpt\b|openai|claude|gemini|google\s*ai|perplexity|copilot|grok|deepseek|kimi|qwen|mistral|poe\b|meta\s*ai/i, cats: ['AI'] },
-    { label: 'Creative AI Tools', match: /heygen|runway|eleven\s*labs|midjourney|suno|kling|pika|capcut|ideogram|firefly|adobe|leonardo|cursor/i, cats: [] },
-  ];
-  const OTHER_GROUP = 'Other Services';
-  function productGroups(){
-    const out = PRODUCT_GROUPS.map(g => ({ label: g.label, items: [] })), extra = {};
-    D.products.forEach(p => {
-      const name = String(p.name || ''), cat = String(p.category || '').trim().toUpperCase();
-      let gi = PRODUCT_GROUPS.findIndex(g => g.match.test(name));
-      if (gi < 0) gi = PRODUCT_GROUPS.findIndex(g => g.cats.includes(cat));
-      if (gi >= 0) return out[gi].items.push(p);
-      const label = p.category ? String(p.category).trim() : OTHER_GROUP;
-      (extra[label] = extra[label] || { label, items: [] }).items.push(p);
-    });
-    const other = extra[OTHER_GROUP] || { label: OTHER_GROUP, items: [] }; delete extra[OTHER_GROUP];
-    other.items.push({ name: 'Others…', other: true });
-    return out.concat(Object.values(extra), [other]).filter(g => g.items.length);
+     Groups and search come from Shared.html (groupProducts, productMatch), the same as the store's picker.
+     opts.products limits the list (default: all products). */
+  function productGroups(list){
+    const out = groupProducts(list || D.products), last = out[out.length - 1], other = { name: 'Others…', other: true };
+    if (last && last.label === OTHER_GROUP) last.items.push(other); else out.push({ label: OTHER_GROUP, items: [other] });
+    return out;
   }
-  const ppIcon = p => p.other ? `<span class="pp-ic pp-ic-other">${FD_ICO.cube}</span>` : `<span class="pp-ic">${brandIcon(p)}</span>`;
-  /** Search: anywhere in the product name, or the start of a word in its group / category ("ai" finds AI Assistants, not "entertAInment") */
-  const ppMatch = (p, g, s) => String(p.name).toLowerCase().includes(s) ||
-    (g.label + ' ' + (p.category || '')).toLowerCase().split(/[^a-z0-9]+/).some(w => w && w.startsWith(s));
+  const ppIcon = p => p.other ? `<span class="pp-ic-other">${FD_ICO.cube}</span>` : productLogo(p, 28);
+  /** Logo + name on one line (order and subscription windows) */
+  const svcName = name => `<span class="pl-line">${productLogo(productByName(name) || name, 22)}${esc(name)}</span>`;
+  /** One logo per different product on an invoice, three at most */
+  const invLogos = b => { const names = [...new Set((b.items || []).map(it => it.service).filter(Boolean))].slice(0, 3);
+    return names.length ? `<span class="pl-stack">${names.map(n => productLogo(productByName(n) || n, 28)).join('')}</span>` : ''; };
   let PP_OPEN = null;
   function prodPicker(wrap, opts){
     const value = () => opts.other() ? '__other' : opts.value();
-    const label = () => { const v = value(); if (v === '__other') return { name: 'Others…', other: true }; return v ? (productByName(v) || { name: v, other: true }) : null; };
+    const label = () => { const v = value(); if (v === '__other') return { name: 'Others…', other: true }; return v ? (productByName(v) || { name: v }) : null; };
     const btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'pp-btn'; btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
     const drawBtn = () => { const l = label();
@@ -2172,8 +2163,8 @@
     const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
     let panel = null, q = '', act = 0, flat = [];
     function render(){
-      const s = q.trim().toLowerCase(), groups = productGroups(), total = groups.reduce((n, g) => n + g.items.filter(p => !p.other).length, 0);
-      const shown = groups.map(g => ({ label: g.label, items: !s ? g.items : g.items.filter(p => ppMatch(p, g, s)) })).filter(g => g.items.length);
+      const s = q.trim().toLowerCase(), groups = productGroups(opts.products), total = groups.reduce((n, g) => n + g.items.filter(p => !p.other).length, 0);
+      const shown = groups.map(g => ({ label: g.label, items: !s ? g.items : g.items.filter(p => productMatch(p, g.label, s)) })).filter(g => g.items.length);
       flat = shown.flatMap(g => g.items); act = Math.max(0, Math.min(act, flat.length - 1));
       const v = value(); let k = 0;
       $('.pp-list', panel).innerHTML = shown.length ? shown.map(g => `<div class="pp-group" role="group" aria-label="${esc(g.label)}"><div class="pp-gh">${esc(g.label)}</div>${g.items.map(p => {
@@ -2199,7 +2190,7 @@
       if (PP_OPEN && PP_OPEN !== api) PP_OPEN.close(true);
       if (panel) return;
       q = ''; panel = document.createElement('div'); panel.className = 'pp-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Choose a product');
-      panel.innerHTML = `<div class="pp-search">${CP_ICO.search}<input class="pp-in" type="text" placeholder="Search products or categories…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pp-list" aria-autocomplete="list"><button type="button" class="pp-x" aria-label="Clear search" hidden>${CP_ICO.x}</button></div>
+      panel.innerHTML = `<div class="pp-search">${CP_ICO.search}<input class="pp-in" type="text" placeholder="Search products..." autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pp-list" aria-autocomplete="list"><button type="button" class="pp-x" aria-label="Clear search" hidden>${CP_ICO.x}</button></div>
         <div class="pp-list" id="pp-list" role="listbox"></div><div class="pp-foot"></div>`;
       document.body.appendChild(panel);
       const v = value(); render();
@@ -2498,7 +2489,7 @@
         <div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="hide-sm">Items</th><th class="hide-sm">Method</th><th>Total</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>
         ${list.map(b => `<tr><td class="mono nowrap">${esc(b.invoiceId)}${b.orderId ? `<div>${oidTag(b.orderId, 'sm')}</div>` : ''}<div class="muted">${esc(String(b.date).slice(0,10))}</div></td>
           <td><b>${esc(b.name)}</b>${demoTag(b)}<div class="muted mono">${esc(b.cid)}</div></td>
-          <td class="hide-sm" style="max-width:260px">${esc(b.itemsText)}</td><td class="hide-sm">${methodBadge(b.method)}</td>
+          <td class="hide-sm" style="max-width:280px"><div class="pl-cell">${invLogos(b)}<div>${esc(b.itemsText)}</div></div></td><td class="hide-sm">${methodBadge(b.method)}</td>
           <td>${money(b.total)}<div class="muted" style="font-size:11px">profit ${money(b.profit)}</div></td><td>${money(b.due)}</td><td>${badge(b.status)}</td>
           <td class="right"><button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" title="View" aria-label="View">${ICON_EYE}</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No invoices.</td></tr>'}
         </tbody></table></div>
@@ -2596,7 +2587,7 @@
         <div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Plan</th><th>Expiry</th><th>Status</th><th class="hide-sm">Last reminder</th><th></th></tr></thead><tbody>
         ${list.map(s => { const c = custOf(s.cid); return `<tr>
           <td><b>${esc(s.name)}</b>${demoTag(s)}<div class="muted mono">${esc(s.cid)}</div></td>
-          <td>${esc(s.service)}${s.plan ? `<div class="muted">${esc(s.plan)}</div>` : ''}<div class="muted">${money(s.price)}</div></td>
+          <td>${svcCell(s.service, s.plan, `<div class="muted">${money(s.price)}</div>`)}</td>
           <td>${esc(s.expiryDate)}<div class="muted">${s.daysLeft == null ? '' : s.daysLeft >= 0 ? s.daysLeft + ' day(s) left' : 'expired ' + (-s.daysLeft) + ' day(s) ago'}</div></td>
           <td>${subBadge(s)}</td>
           <td class="hide-sm">${esc(s.lastReminder || '—')}${Number(s.remindersSent) ? `<div class="muted">${s.remindersSent} sent</div>` : ''}</td>
@@ -2636,7 +2627,7 @@
           ${it.accountEmail ? row('Account email', esc(it.accountEmail)) : ''}
           ${it.billingAddress ? row('Billing address', `<span class="cp">${esc(it.billingAddress)}${copyBtn(it.billingAddress, 'billing address')}</span>`) : ''}</div>
         <div class="item"><b>Subscription</b>
-          ${row('Plan', esc(s.service))}${row('Plan type', esc(s.plan))}
+          ${row('Plan', svcName(s.service))}${row('Plan type', esc(s.plan))}
           <div class="sumrow"><span class="muted">Start</span><span class="sv-date">${esc(s.startDate || '—')}<button type="button" class="btn ghost sm icon-only sv-edit" id="svEdit" title="Edit start date" aria-label="Edit start date">${ICON_PEN}</button></span></div>
           ${row('Expiry', esc(s.expiryDate || '—'))}
           ${row('Days left', s.daysLeft == null ? '—' : s.daysLeft >= 0 ? s.daysLeft : 'expired ' + (-s.daysLeft) + ' day(s) ago')}
@@ -3161,7 +3152,7 @@
     $('#reqQ').oninput = e => { REQ_Q = e.target.value; renderReqRows(); };
     $('#reqS').onchange = e => { REQ_F = e.target.value; renderReqRows(); };
     $('#reqP').onchange = e => { REQ_P = e.target.value; renderReqRows(); };
-    fdrop($('#reqS')); fdrop($('#reqP'), { icon: 'cube', dots: false });
+    fdrop($('#reqS')); fdrop($('#reqP'), { icon: 'cube', dots: false, logos: true });
     $('#reqT').onchange = e => { REQ_T = e.target.value; renderReqRows(); }; fdrop($('#reqT'), { icons: { '': 'group', Personal: 'users', Company: 'building' }, dots: false });
     bindDate(REQ_DP);
     const setStatus = v => { REQ_F = v; $('#reqS').value = v; };
@@ -3195,7 +3186,7 @@
     $('#reqRows').innerHTML = list.map(r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
           <td><div class="row req-who">${isCompanyReq(r) ? `<b>${esc(r.name)}</b><span class="tag-co-sm">Company</span>` : isVendor(r) ? `<b>${esc(r.accountEmail)}</b><span class="tag-co-sm">Vendor</span>` : `<b>${esc(r.name)}</b>${isCoOrder(r) ? '<span class="tag-co-sm">Company</span>' : ''}`}${demoTag(r)}</div></td>
-          <td>${isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : `<b>${esc(r.product)}</b>${r.plan ? `<div class="muted">${esc(r.plan)}</div>` : ''}`}</td>
+          <td>${isCompanyReq(r) ? svcCell(r.product || 'Claude').replace(/<b>[^<]*<\/b>/, () => `<b>${esc(coLabel(r))}</b>`) : isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : svcCell(r.product, r.plan)}</td>
           <td class="right nowrap">${isVendor(r) ? payDot(r) : ''}${reqMoney(r)}</td>
           <td>${badge(r.status)}</td>
           <td class="nowrap"><div class="live-cell">${liveAllowed(r) ? `<span class="ch-mini" title="Order source: ${esc(reqChannel(r))}">${chIcon(reqChannel(r))}</span>` : ''}${liveBtn(r)}</div></td>
@@ -3223,7 +3214,7 @@
         <button class="btn ghost sm" data-close>Close</button></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
-          ${isCompanyReq(r) ? row('Company', `<span class="cpv-who">${esc(r.name)} ${copyVal(r.cid, 'CID', 'mono')}</span>`) + phoneRow(row, reqContact(r).whatsapp) + row('Product', esc(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
+          ${isCompanyReq(r) ? row('Company', `<span class="cpv-who">${esc(r.name)} ${copyVal(r.cid, 'CID', 'mono')}</span>`) + phoneRow(row, reqContact(r).whatsapp) + row('Product', svcName(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
           ${reqAccts(r).length > 1 || r.accountsJson
             ? `<div class="acc-list"><div class="muted" style="font-size:12px;margin:8px 0 4px">Accounts (${reqAccts(r).length})</div>${reqAccts(r).map((a, i) => {
                 const full = [a.address, a.city, a.postalCode].filter(Boolean).join(', ');
@@ -3316,7 +3307,7 @@
           ${row('Name', esc(c.name || r.name))}${row('CID', copyVal(r.cid, 'CID', 'mono') || '—')}${phoneRow(row, c.whatsapp)}
           ${row('Contact', contactCell(Object.assign({}, c, { name: c.name || r.name })))}</div>
         <div class="item"><b>Request</b>
-          ${row('Product', esc(r.product))}${row('Plan', esc(r.plan))}
+          ${row('Product', svcName(r.product))}${row('Plan', esc(r.plan))}
           ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}${r.orderId ? row('Order ID', oidTag(r.orderId)) : ''}${billAddr ? row('Billing address', `<span class="cp">${esc(billAddr)}${copyBtn(billAddr, 'billing address')}</span>`) : ''}</div>
       </div>
       <div class="item"><b>Price breakdown</b>
@@ -3391,7 +3382,7 @@
       </div>
       <div class="products">${list.map(p => { const i = D.products.indexOf(p); return `
         <div class="product">
-          <div class="row between">${brandIcon(p)}
+          <div class="row between">${productLogo(p)}
             ${p.active ? '<span class="badge b-Active">Live</span>' : '<span class="badge b-Cancelled">Hidden</span>'}</div>
           <div class="row" style="gap:8px;flex-wrap:wrap">${p.url ? `<a class="pname" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open ${esc(p.url)}">${esc(p.name)}<span aria-hidden="true">↗</span></a>` : `<b class="pname">${esc(p.name)}</b>`}
             ${p.category ? `<span class="chip">${esc(p.category)}</span>` : ''}</div>
@@ -3422,7 +3413,7 @@
         <div class="field"><label>Usage</label><input name="description" value="${esc(p.description)}" placeholder="e.g. 1 screen, HD · use on 1 device"></div>
         <div class="grid g2">
           <div class="field"><label>Website URL</label><input name="url" value="${esc(p.url)}" placeholder="https://www.netflix.com"></div>
-          <div class="field"><label>Image / logo URL (optional)</label><input name="image" value="${esc(p.image)}" placeholder="Leave empty to use the brand icon"></div>
+          <div class="field"><label>Image / logo URL (optional)</label><input name="image" value="${esc(p.image)}" placeholder="Only used when the brand has no built-in logo"></div>
         </div>
         <label>Plans <span class="muted">· each duration is its own plan with its own price · customers see only the selling price</span></label>
         <div class="plan-head plan-grid"><span>Plan type</span><span>Duration</span><span>Selling ৳</span><span>Cost $</span><span>Cost ৳</span><span>Profit</span><span></span></div>
@@ -3566,7 +3557,7 @@
         </div>
         <h4 style="margin:20px 0 6px">Sales by service</h4>
         <table class="tbl"><thead><tr><th>Service</th><th class="right">Qty</th><th class="right">Sales</th><th class="right">Cost</th><th class="right">Profit</th></tr></thead><tbody>
-          ${r.byService.map(x => `<tr><td>${esc(x.service)}</td><td class="right">${x.qty}</td><td class="right">${money(x.sales)}</td><td class="right">${money(x.cost)}</td><td class="right" style="color:${x.profit >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(x.profit)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No sales this month.</td></tr>'}
+          ${r.byService.map(x => `<tr><td>${svcCell(x.service)}</td><td class="right">${x.qty}</td><td class="right">${money(x.sales)}</td><td class="right">${money(x.cost)}</td><td class="right" style="color:${x.profit >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(x.profit)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No sales this month.</td></tr>'}
         </tbody></table>
         <div class="grid g2" style="margin-top:16px;gap:28px">
           <div><h4 style="margin:0 0 6px">Payments received by method</h4>

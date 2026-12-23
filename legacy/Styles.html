@@ -294,9 +294,15 @@
   .settings-nav .chip-btn{color:var(--text)}
   .section-title{font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin:22px 0 10px}
 
-  .bicon{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.08);flex:none;overflow:hidden}
-  .bicon svg{width:30px;height:30px} .bicon.img{background:#fff} .bicon.img img{width:100%;height:100%;object-fit:contain}
-  .bicon.generic{background:linear-gradient(135deg,var(--accent2,#6366f1),#0ea5c6);color:#fff}
+  /* Product logo (productLogo in Shared.html): brand mark on a dark tile, the same in both themes and on paper */
+  .bicon{box-sizing:border-box;width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:#16161a;color:#F5F5F7;border:1px solid rgba(255,255,255,.08);flex:none;overflow:hidden;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .bicon svg{display:block;width:30px;height:30px} .bicon.img{background:#fff} .bicon.img img{width:100%;height:100%;object-fit:contain}
+  .bicon.mono{font-weight:700;font-size:20px;line-height:1}
+  .bicon.bicon.wide svg{width:84%;height:84%}
+  .bicon.bicon.sized{width:var(--pl);height:var(--pl);border-radius:calc(var(--pl) * .2857)} .bicon.bicon.sized svg{width:64%;height:64%} .bicon.bicon.sized.wide svg{width:88%;height:88%}
+  .bicon.bicon.sized.mono{font-size:calc(var(--pl) * .5)}
+  .pl-cell{display:flex;align-items:center;gap:10px;min-width:0} .pl-cell>div{min-width:0}
   .pname{font-size:16px;font-weight:800;color:var(--text);text-decoration:none;display:inline-flex;gap:4px;align-items:baseline}
   a.pname:hover{color:#22d3ee;text-decoration:underline} a.pname span{font-size:11px;color:var(--muted)}
   .pstat-h{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px} .pstat-h span{text-transform:none;letter-spacing:0;font-weight:500}
@@ -349,7 +355,7 @@
   .invoice .inv-kv{display:grid;gap:5px;font-size:13px;align-content:start}
   .invoice .inv-kv>div{display:grid;grid-template-columns:118px 1fr;gap:10px}
   .invoice .inv-kv span{color:#6b7280} .invoice .inv-kv b{font-weight:600;word-break:break-word}
-  .invoice .inv-kv.tight{gap:3px}
+  .invoice .inv-kv.tight{gap:3px} .invoice .pl-cell b{overflow-wrap:anywhere}
   .invoice .inv-pay{margin-top:22px;border:1px solid #e5e7eb;border-radius:12px;padding:16px;break-inside:avoid}
   .invoice .inv-pay.is-bank{border-top:4px solid #00539b} .invoice .inv-pay.is-bkash{border-top:4px solid #e2136e}
   .invoice .inv-pay-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}

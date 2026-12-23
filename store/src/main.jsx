@@ -1,12 +1,12 @@
 /* Orbix customer store page — React + Glisse.
  * Build: cd store && npm install && npm run build  →  legacy/store/store.js (committed; Vercel has no build step).
  * Runs after legacy/Shared.html, so its helpers are globals here: CFG, run, esc, money, waUrl, badge, errMsg, toast,
- * BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal,
+ * brandMark, productLogo, groupProducts, productMatch, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal,
  * normalizePaymentMethod, PM_LOGOS, pmLabel.
  * Rules: solid surfaces, no gradients, only transform/opacity animate, Glisse used for nav glass, segmented control,
  * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
  */
-/* global OCCUPATION_OPTIONS, CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, BRAND_ICONS, brandIcon, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
+/* global OCCUPATION_OPTIONS, CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, brandMark, productLogo, groupProducts, productMatch, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
@@ -69,15 +69,17 @@ const PlanRow = ({ p, x, on, onPick, cid }) => customPriced(x)
   : <button type="button" className={'plan' + (on ? ' on' : '')} role="radio" aria-checked={on} onClick={onPick}>
       <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}<PlanBadge pl={x} /></span>
       <span className="pp">{planPrice(x)}</span></button>;
-const hasBrand = p => p.image || BRAND_ICONS.some(x => new RegExp(x[0], 'i').test(p.name || ''));
-const brandKey = p => { const i = BRAND_ICONS.findIndex(x => new RegExp(x[0], 'i').test(p.name || '')); return i >= 0 ? 'b' + i : p.image || String(p.name).toLowerCase(); };
+const brandKey = p => { const b = brandMark(p.name); return b ? 'b' + b[0] : p.image || String(p.name).toLowerCase(); };
 
 /** Raw HTML from the shared helpers (brand logos, badges, contact icons) */
 const Html = ({ html, className, as: Tag = 'span' }) => <Tag className={className} dangerouslySetInnerHTML={{ __html: html }} />;
-/** Official brand mark, the product's own image, else a plain monogram */
-const StoreIcon = ({ p }) => hasBrand(p)
-  ? <Html as="div" className="iconwrap" html={brandIcon(p)} />
-  : <div className="bicon mono" title={p.name}>{(String(p.name || '?').trim()[0] || '?').toUpperCase()}</div>;
+/** The product's logo everywhere on the store (productLogo in Shared.html, the same one the admin and invoices use).
+ * size = px tile (28 in lists); without it the page's CSS sizes the tile. Memoized: each draw makes new gradient ids. */
+const ProductLogo = memo(function ProductLogo({ name, image, size }) {
+  return <Html as="span" className="iconwrap" html={useMemo(() => productLogo({ name, image }, size), [name, image, size])} />;
+});
+/** Logo, name and the plan under it (My Orders, purchase history) */
+const ProductCell = ({ name, plan, children }) => <div className="pl-cell"><ProductLogo name={name} size={28} /><div><b>{name}</b>{plan && <div className="muted">{plan}</div>}{children}</div></div>;
 
 /* 1.5px Lucide-style line icons */
 const Ico = ({ d, size = 24, sw = 1.5 }) => (
@@ -416,7 +418,7 @@ function HeroCarousel({ items, onOpen }) {
           return (<button type="button" key={p.productId} className={'hcar-card' + (d === 0 ? ' on' : '') + (jump ? ' jump' : '')} data-off={a > 2 ? 'x' : a}
             style={{ '--d': d }} tabIndex={d === 0 ? 0 : -1} aria-hidden={a > 2} aria-label={`${p.name}: view plans`}
             onClick={() => { if (Date.now() - dragged.current < 350) return; setCur(i); onOpen(p); }}>
-            <span className="hc-top"><StoreIcon p={p} />{carTag(p) && <span className="hc-tag">{carTag(p)}</span>}</span>
+            <span className="hc-top"><ProductLogo name={p.name} image={p.image} />{carTag(p) && <span className="hc-tag">{carTag(p)}</span>}</span>
             <span className="hc-name">{p.name}</span>
             <span className="hc-sub">{carSub(p)}</span>
             <span className="hc-price">{f ? <>Starting from <b>{money(f.price)}</b>{f.months === 1 ? ' /mo' : f.months % 12 === 0 ? ` / ${f.months / 12} year${f.months > 12 ? 's' : ''}` : ` / ${f.months} months`}</> : <span className="hc-ask">Ask for price</span>}</span>
@@ -464,11 +466,92 @@ const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, on
     </section>);
 });
 
-/* Native dropdown: no browser arrow, one ChevronDown 14px inside the right edge, vertically centred, click-through. */
-function SelectBox({ children, className = '', ...rest }) {
-  return (<div className="selbox">
-    <select {...rest} className={className}>{children}</select>
-    <Chev />
+/* Dropdowns with a floating list: product (search, groups, logos) and plan (price on the right).
+ * One open/close hook for both: closes on an outside tap, on leaving with Tab, and on Escape (focus goes back to the button). */
+function useDrop() {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null), btn = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('pointerdown', out, true); document.addEventListener('focusin', out);
+    return () => { document.removeEventListener('pointerdown', out, true); document.removeEventListener('focusin', out); };
+  }, [open]);
+  // a list that opens past the bottom of the screen is scrolled into view
+  useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => { const p = box.current && box.current.querySelector('.dd-pop'), over = p ? p.getBoundingClientRect().bottom + 16 - innerHeight : 0;   // after the current row was shown, which would cancel it
+      if (over > 0) window.scrollBy({ top: Math.min(over, box.current.getBoundingClientRect().top - 110), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 60);
+    return () => clearTimeout(t);
+  }, [open]);
+  const close = () => { setOpen(false); btn.current && btn.current.focus({ preventScroll: true }); };
+  return { open, setOpen, close, box, btn };
+}
+const SEARCH = ["m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"];   // Heroicons magnifying-glass
+const showRow = id => { const el = document.getElementById(id); el && el.scrollIntoView({ block: 'nearest' }); };
+/** Arrow / Home / End move the highlighted row; returns the new index, or -1 for any other key */
+const stepRow = (e, i, n) => { const j = !n ? -1 : e.key === 'ArrowDown' ? (i + 1) % n : e.key === 'ArrowUp' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1; if (j >= 0) e.preventDefault(); return j; };
+const Tick = () => <svg className="dd-tick" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" d="m4.5 10.5 3.5 3.5 7.5-8" /></svg>;
+
+/** Searchable product dropdown, grouped by category. items = [{key, name, image, category}] */
+function ProductPicker({ id, labelId, items, value, onPick }) {
+  const { open, setOpen, close, box, btn } = useDrop();
+  const [q, setQ] = useState(''), [act, setAct] = useState(0);
+  const cur = items.find(p => p.key === value);
+  const s = q.trim().toLowerCase();
+  const groups = useMemo(() => groupProducts(items).map(g => ({ label: g.label, items: s ? g.items.filter(p => productMatch(p, g.label, s)) : g.items })).filter(g => g.items.length), [items, s]);
+  const flat = groups.flatMap(g => g.items), on = flat[Math.min(act, flat.length - 1)];
+  const show = () => { setQ(''); const f = groupProducts(items).flatMap(g => g.items), i = Math.max(0, f.findIndex(p => p.key === value)); setAct(i); setOpen(true); setTimeout(() => showRow(id + '-o' + i), 0); };
+  const pick = p => { close(); if (p && p.key !== value) onPick(p.key); };
+  const key = e => {
+    if (e.key === 'Enter') { e.preventDefault(); if (on) pick(on); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if ((e.key === 'Home' || e.key === 'End') && q) return;   // move the text cursor instead
+    const j = stepRow(e, flat.indexOf(on), flat.length); if (j >= 0) { setAct(j); showRow(id + '-o' + j); }
+  };
+  let k = -1;
+  return (<div className={'dd' + (open ? ' open' : '')} ref={box}>
+    <button type="button" className="dd-btn" id={id} ref={btn} aria-haspopup="listbox" aria-expanded={open} aria-labelledby={labelId + ' ' + id}
+      onClick={() => open ? close() : show()} onKeyDown={e => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); show(); } }}>
+      {cur ? <><ProductLogo name={cur.name} image={cur.image} size={28} /><span className="dd-main"><b>{cur.name}</b></span></> : <span className="dd-main muted">Select a product</span>}<Chev /></button>
+    {open && <div className="dd-pop">
+      <div className="dd-search"><Ico d={SEARCH} size={18} sw={1.8} /><input autoFocus type="text" role="combobox" aria-expanded="true" aria-controls={id + '-list'} aria-autocomplete="list" aria-label="Search products"
+        aria-activedescendant={on ? id + '-o' + flat.indexOf(on) : undefined} placeholder="Search products..." autoComplete="off" spellCheck={false} value={q} onChange={e => { setQ(e.target.value); setAct(0); }} onKeyDown={key} /></div>
+      <div className="dd-list" role="listbox" id={id + '-list'} aria-labelledby={labelId}>
+        {groups.map(g => <div role="group" aria-label={g.label} key={g.label}><div className="dd-gh" aria-hidden="true">{g.label}</div>
+          {g.items.map(p => { const i = ++k, sel = p.key === value; return <div key={p.key} id={id + '-o' + i} role="option" aria-selected={sel} className={'dd-opt' + (sel ? ' on' : '') + (p === on ? ' act' : '')}
+            onMouseDown={e => e.preventDefault()} onMouseMove={() => { if (i !== act) setAct(i); }} onClick={() => pick(p)}><ProductLogo name={p.name} image={p.image} size={28} /><span className="dd-main">{p.name}</span>{sel && <Tick />}</div>; })}</div>)}
+        {!flat.length && <div className="dd-none" role="status">No products match “{q.trim()}”.</div>}
+      </div></div>}
+  </div>);
+}
+
+/** Plan dropdown: name and length on the left, price lined up on the right */
+const planText = pl => ({ name: pl.key === 'ask' ? 'Company quote' : pl.type || pl.name,
+  sub: [pl.months ? durText(pl.months) : '', pl.perSeat ? `min ${pl.minSeats || 2} seats` : ''].filter(Boolean).join(' · '),
+  price: pl.ask ? 'On request' : money(pl.price) + (pl.perSeat ? ' / seat' : '') });
+function PlanPicker({ id, labelId, plans, value, onPick }) {
+  const { open, setOpen, close, box, btn } = useDrop();
+  const [act, setAct] = useState(0);
+  const at = Math.max(0, plans.findIndex(p => p.key === value)), t = planText(plans[at]);
+  const show = () => { setAct(at); setOpen(true); setTimeout(() => showRow(id + '-o' + at), 0); };
+  const pick = p => { close(); if (p && p.key !== value) onPick(p.key); };
+  const key = e => {
+    if (!open) { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); show(); } return; }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(plans[act]); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === 'Tab') { setOpen(false); return; }
+    const j = stepRow(e, act, plans.length); if (j >= 0) { setAct(j); showRow(id + '-o' + j); }
+  };
+  return (<div className={'dd dd-plan' + (open ? ' open' : '')} ref={box}>
+    <button type="button" className="dd-btn" id={id} ref={btn} role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={id + '-list'} aria-labelledby={labelId + ' ' + id}
+      aria-activedescendant={open ? id + '-o' + act : undefined} onClick={() => open ? close() : show()} onKeyDown={key}>
+      <span className="dd-main"><b>{t.name}</b>{t.sub && <small>{t.sub}</small>}</span><span className="dd-price">{t.price}</span><Chev /></button>
+    {open && <div className="dd-pop"><div className="dd-list" role="listbox" id={id + '-list'} aria-labelledby={labelId}>
+      {plans.map((p, i) => { const x = planText(p), sel = p.key === value; return <div key={p.key} id={id + '-o' + i} role="option" aria-selected={sel} className={'dd-opt' + (sel ? ' on' : '') + (i === act ? ' act' : '')}
+        onMouseDown={e => e.preventDefault()} onMouseMove={() => { if (i !== act) setAct(i); }} onClick={() => pick(p)}>
+        <span className="dd-main"><b>{x.name}</b>{x.sub && <small>{x.sub}</small>}</span><span className="dd-price">{x.price}</span><span className="dd-radio" aria-hidden="true">{sel && <Tick />}</span></div>; })}
+    </div></div>}
   </div>);
 }
 function Chev() {
@@ -505,7 +588,7 @@ const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, se
 });
 const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail, cid }) {
   const head = (<>
-    <button type="button" className="ph" onClick={() => onDetail(p)} aria-label={'Details of ' + p.name}><StoreIcon p={p} /><span><span className="pname">{p.name}</span>
+    <button type="button" className="ph" onClick={() => onDetail(p)} aria-label={'Details of ' + p.name}><ProductLogo name={p.name} image={p.image} /><span><span className="pname">{p.name}</span>
       <span className="catx">{catKey(p.category) === 'AI' ? 'AI' : (p.category || 'OTT')} · Details</span></span></button>
     {p.description ? <div className="pdesc">{p.description}</div> : null}</>);
   if (!p.plans.length) return (
@@ -539,7 +622,7 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
   return (
     <Sheet open={!!p} onOpenChange={o => { if (!o) onClose(); }} title={x.name} closeButton handle>
       <div className="dsheet">
-        <div className="osum"><StoreIcon p={x} /><div><b>{x.name}</b><div className="muted small">{catKey(x.category) === 'AI' ? 'AI' : (x.category || 'OTT')}</div></div>
+        <div className="osum"><ProductLogo name={x.name} image={x.image} /><div><b>{x.name}</b><div className="muted small">{catKey(x.category) === 'AI' ? 'AI' : (x.category || 'OTT')}</div></div>
           {pl && <div className="oprice">{customPriced(pl) ? <AskChip about={planAbout(x, pl)} /> : money(pl.price * minSeats(pl))}</div>}</div>
         {x.description && <p className="dtext">{x.description}</p>}
         {x.plans.length ? <>
@@ -618,8 +701,7 @@ const LiveSales = memo(function LiveSales({ data }) {
           <ul className={'lv-list' + (!all && items.length > LIVE_SHOW ? ' lv-cut' : '')} aria-live="polite" aria-relevant="additions">
             {shown.map(x => (
               <li key={x.id} className={'lv-row' + (fresh.has(x.id) ? ' lv-new' : '')}>
-                {hasBrand({ name: x.product }) ? <Html as="div" className="iconwrap" html={brandIcon({ name: x.product })} />
-                  : <div className="bicon mono" aria-hidden="true">{initials(x.customerName)}</div>}
+                <ProductLogo name={x.product} />
                 <div className="lv-main">
                   <b className="lv-name">{x.customerName}</b>
                   <div className="lv-tags">
@@ -855,7 +937,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
           <a className="btn lg" target="_blank" rel="noopener" href={MESSENGER}>Message us on Messenger</a>
         </div></div>
       : <form className="mform" onSubmit={submit}>
-        <div className="osum"><StoreIcon p={p} /><div><b>{p.name}</b>
+        <div className="osum"><ProductLogo name={p.name} image={p.image} /><div><b>{p.name}</b>
           <div className="muted"><span className={'ptype ' + planType(plan)}>{planType(plan)}</span> {durText(plan.months)}</div></div>
           <div className="oprice">{money(total)}</div></div>
         {plan.perSeat && <div className="seatrow">
@@ -1122,8 +1204,6 @@ function PrevAccounts({ co }) {
 /* Company portal: find the company by CID or phone, then order accounts of any product for it (Claude Pro by default).
  * Steps 2 and 3 are not rendered until a company is found. Claude uses the company-only plans; other products their
  * store plans. The server prices the order again on submit. No invoice is made for company orders. */
-const planOpt = pl => pl.ask ? (pl.key === 'ask' ? pl.name : `${pl.name} — Price on request`)
-  : `${pl.name} — ${money(pl.price)}${pl.perSeat ? ' / seat · min ' + (pl.minSeats || 2) : ''}`;
 const MFS_FEE = 0.0185;
 const round2 = n => Math.round(n * 100) / 100;
 /** What the buyer gets: seats, the kind of account named by the plan ("Full Account", "Family"), else one account per email */
@@ -1134,7 +1214,7 @@ const coAccountType = pl => { if (pl.perSeat) return 'Team (one seat per email)'
 function CoDetails({ prod, plan, count, fee, total, cid }) {
   const unit = plan.perSeat ? 'seat' : 'account', name = plan.type || plan.name;
   return (<section className="co-det" aria-label="Product details">
-    <div className="cd-top"><StoreIcon p={{ name: prod.name, image: prod.image }} />
+    <div className="cd-top"><ProductLogo name={prod.name} image={prod.image} />
       <div className="cd-name"><span className="muted small">Product Details</span><b>{prod.name}</b></div>
       {prod.companyPrices && <span className="cd-tag">Company price</span>}</div>
     <dl className="cd-rows">
@@ -1239,12 +1319,10 @@ function CompanyForm() {
         {co && <form className="vform co-reveal" onSubmit={submit}>
           <fieldset className="fs" disabled={busyNow}><legend><span className="vstep">2</span>New account</legend>
             <div className="grid g2">
-              <div className="field"><label htmlFor="coProd">Product <span className="req">*</span></label>
-                <SelectBox id="coProd" value={prod.key} onChange={e => pickProd(e.target.value)}>
-                  {prods.map(p => <option key={p.key} value={p.key}>{p.name}</option>)}</SelectBox></div>
-              <div className="field"><label htmlFor="coPlan">Plan <span className="req">*</span></label>
-                <SelectBox id="coPlan" value={plan ? plan.key : ''} onChange={e => pickPlan(e.target.value)}>
-                  {prod.plans.map(p => <option key={p.key} value={p.key}>{planOpt(p)}</option>)}</SelectBox></div>
+              <div className="field"><label id="coProdL" htmlFor="coProd">Product <span className="req">*</span></label>
+                <ProductPicker id="coProd" labelId="coProdL" items={prods} value={prod.key} onPick={pickProd} /></div>
+              <div className="field"><label id="coPlanL" htmlFor="coPlan">Plan <span className="req">*</span></label>
+                <PlanPicker id="coPlan" labelId="coPlanL" plans={prod.plans} value={plan ? plan.key : ''} onPick={pickPlan} /></div>
             </div>
             <div className="muted small co-sub">{prod.name} plans at {prod.companyPrices ? 'company-only' : 'our store'} prices.</div>
             <CoDetails prod={prod} plan={plan} count={count} fee={fee} total={total} cid={co.cid} />
@@ -1297,8 +1375,8 @@ function HistoryModal({ open, onOpenChange, list }) {
       <div className="phist">
         {list.length ? list.map(o => <div className="ph-row" key={o.id}>
           <div className="ph-main">
-            {o.items.map((it, k) => <div className="ph-item" key={k}><b>{it.product}</b>{it.plan && <span className="muted"> · {it.plan}</span>}
-              <div className="muted small ph-dur">{[dur(it), it.startDate && it.expiryDate ? niceDate(it.startDate) + ' – ' + niceDate(it.expiryDate) : ''].filter(Boolean).join(' · ')}</div></div>)}
+            {o.items.map((it, k) => <div className="ph-item pl-cell" key={k}><ProductLogo name={it.product} size={28} /><div><b>{it.product}</b>{it.plan && <span className="muted"> · {it.plan}</span>}
+              <div className="muted small ph-dur">{[dur(it), it.startDate && it.expiryDate ? niceDate(it.startDate) + ' – ' + niceDate(it.expiryDate) : ''].filter(Boolean).join(' · ')}</div></div></div>)}
             <div className="muted small">Ordered {niceDate(o.date)}{o.orderId && <> · <span className="mono">{o.orderId}</span></>}</div>
           </div>
           <div className="ph-side">{o.amount != null && <b>{money(o.amount)}</b>}<Html html={`<span class="badge b-${o.state === 'Paid' ? 'Paid' : 'Done'}">${esc(o.state)}</span>`} /></div>
@@ -1341,7 +1419,7 @@ function Account({ acc, onBack, onShop, onReview, onLogout, onAvatar }) {
       {tab === 'subs' && <div className="card tabfade">
         <h3>My subscriptions</h3>
         {subs.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Service</th><th className="hide-sm">Started</th><th>Expiry date</th><th>Status</th><th /></tr></thead><tbody>
-          {subs.map((x, i) => <tr key={i}><td><b>{x.service}</b>{x.plan && <div className="muted">{x.plan}</div>}</td>
+          {subs.map((x, i) => <tr key={i}><td><ProductCell name={x.service} plan={x.plan} /></td>
             <td className="hide-sm">{x.startDate || '—'}</td><td><b>{x.expiryDate}</b><div className="muted">{left(x)}</div></td>
             <td><Html html={badge(x.state)} /></td>
             <td className="right">{!['Renewed', 'Cancelled'].includes(x.state) && <a className="btn line sm" target="_blank" rel="noopener"
@@ -1352,14 +1430,14 @@ function Account({ acc, onBack, onShop, onReview, onLogout, onAvatar }) {
         <h3>My invoices</h3>
         {invList.length ? <div className="inv-list">{invList.map(i => <div className="inv-row" key={i.id}>
           <div><div className="mono b">{i.id}</div>{i.oid && <div className="mono muted small">{i.oid}</div>}<div className="muted small">{i.date}</div></div>
-          <div className="inv-items">{i.items.map((p, k) => <div key={k}><b>{p.service}</b>{p.plan && <span className="muted"> · {p.plan}</span>}{p.expiryDate && <span className="muted small"> · until {p.expiryDate}</span>}</div>)}</div>
+          <div className="inv-items">{i.items.map((p, k) => <div key={k} className="pl-inv"><ProductLogo name={p.service} size={22} /><span><b>{p.service}</b>{p.plan && <span className="muted"> · {p.plan}</span>}{p.expiryDate && <span className="muted small"> · until {p.expiryDate}</span>}</span></div>)}</div>
           <div className="mrow"><Html html={badge(i.status)} /><a className="btn line sm" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, please send me invoice ${i.id}${i.oid ? ' (' + i.oid + ')' : ''}. My CID is ${c.cid}.`)}>Get PDF</a></div>
         </div>)}</div> : <p className="muted">No invoices yet.</p>}
       </div>}
       {tab === 'req' && <div className="card tabfade">
         <h3>My product requests</h3>
         {requests.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Order ID</th><th>Product / plan</th><th className="hide-sm">Date</th><th>Status</th></tr></thead><tbody>
-          {requests.map(r => <tr key={r.requestId}><td className="mono">{r.orderId || r.requestId}</td><td><b>{r.product}</b><div className="muted">{r.plan}</div></td>
+          {requests.map(r => <tr key={r.requestId}><td className="mono">{r.orderId || r.requestId}</td><td><ProductCell name={r.product} plan={r.plan} /></td>
             <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>)}
         </tbody></table></div> : <p className="muted">No requests yet. <a href="#products" onClick={onShop}>Browse products</a></p>}
       </div>}
