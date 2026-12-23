@@ -351,6 +351,31 @@ ALTER TABLE reviews ADD COLUMN IF NOT EXISTS rating numeric;
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS comment text NOT NULL DEFAULT '';
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT '';
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS handled_by text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS renewal_invoices (
+  renewal_id text NOT NULL DEFAULT '' PRIMARY KEY,
+  renewal_no text NOT NULL DEFAULT '',
+  sub_id text NOT NULL DEFAULT '',
+  cid text NOT NULL DEFAULT '',
+  name text NOT NULL DEFAULT '',
+  price numeric,
+  status text NOT NULL DEFAULT '',
+  created_at timestamp(0),
+  created_by text NOT NULL DEFAULT '',
+  invoice_id text NOT NULL DEFAULT '',
+  is_demo text NOT NULL DEFAULT '',
+  pos bigint NOT NULL DEFAULT 0
+);
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS renewal_id text NOT NULL DEFAULT '';
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS renewal_no text NOT NULL DEFAULT '';
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS sub_id text NOT NULL DEFAULT '';
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS cid text NOT NULL DEFAULT '';
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS price numeric;
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT '';
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS created_at timestamp(0);
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS created_by text NOT NULL DEFAULT '';
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS invoice_id text NOT NULL DEFAULT '';
+ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS activity_log (
   id bigserial PRIMARY KEY,
   time timestamp(0),

@@ -17,6 +17,7 @@
 
 const CONFIG = {
   BRAND: 'Orbix',
+  SITE_URL: 'https://orbixbd.vercel.app', // public address used in links sent to customers
   STORE_NAME: 'Orbix Store BD',         // used in renewal emails / WhatsApp messages
   TAGLINE: 'Premium AI & OTT Subscriptions',
   SHEET_ID: '',                         // blank = the sheet this script is attached to
@@ -164,7 +165,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.62';
+const SERVER_VERSION = '3.63';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -249,6 +250,12 @@ const SHEETS = {
     headers: ['Review ID', 'Date', 'CID', 'Customer Name', 'Product', 'Rating', 'Comment', 'Status', 'Handled By'],
     keys:    ['reviewId', 'date', 'cid', 'name', 'product', 'rating', 'comment', 'status', 'handledBy'],
     textCols: [2, 4, 6],
+  },
+  RENEWALS: {
+    name: 'Renewal Invoices',      // unpaid invoice behind the link in a renewal reminder; not a sale (see renewalId_)
+    headers: ['Renewal ID', 'Renewal No', 'Sub ID', 'CID', 'Customer Name', 'Price', 'Status', 'Created At', 'Created By', 'Invoice ID', 'Demo'],
+    keys:    ['renewalId', 'renewalNo', 'subId', 'cid', 'name', 'price', 'status', 'createdAt', 'createdBy', 'invoiceId', 'isDemo'],
+    textCols: [1, 2, 3, 4, 10],
   },
   LOG: {
     name: 'Log',
@@ -655,6 +662,7 @@ function adminLogout(token) {
 /** Everything the admin panel needs in one call */
 function adminDashboard(token) {
   requireAdmin_(token);
+  try { purgeRenewalInvoices_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
   try { assignMissingOrderIds_(); } catch (e) { log_('system', 'ORDER_ID_FAIL', e.message); }
@@ -666,7 +674,13 @@ function adminDashboard(token) {
   const newest = function (k) { return function (a, b) { return String(b.date).localeCompare(String(a.date)) || String(b[k]).localeCompare(String(a[k])); }; };
   const invoices = readRows_(SHEETS.BILLS).map(adminInvoice_).sort(newest('invoiceId'));
   const payments = readRows_(SHEETS.PAYMENTS).map(function (p) { p.amount = num_(p.amount); return p; });
-  const subs = readRows_(SHEETS.SUBS).map(function (s) { return subView_(s, today); });
+  const custBy = {}, cats = productCats_();
+  customers.forEach(function (c) { custBy[c.cid] = c; });
+  const subs = readRows_(SHEETS.SUBS).map(function (s) {
+    const v = subView_(s, today);
+    if (v.status === 'Active' && v.expiryDate) { try { v.waText = renewalDraft_(v, custBy[v.cid], cats).whatsapp; } catch (e) {} }   // Messenger button in Subscriptions
+    return v;
+  });
 
   const agg = {};
   invoices.forEach(function (b) {
@@ -713,6 +727,7 @@ function adminDashboard(token) {
     payments: payments.sort(byDesc_('paymentId')),
     subscriptions: subs.sort(function (a, b) { return String(a.expiryDate).localeCompare(String(b.expiryDate)); }),
     reminders: buildReminders_(today),
+    renewals: renewalsView_(),
     products: productStats_(readRows_(SHEETS.PRODUCTS).map(productView_).sort(function (a, b) { return a.sort - b.sort; }), invoices),
     requests: requestRows.map(function (r) {
       ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(newest('requestId')),
@@ -945,6 +960,7 @@ function adminCreateInvoice(token, b) {
     [].concat(b.renewOf || []).forEach(function (subId) {
       if (subId && findBy_(SHEETS.SUBS, 'subId', subId)) updateRow_(SHEETS.SUBS, subId, { status: 'Renewed' });
     });
+    linkRenewalInvoices_([].concat(b.renewOf || []), invoiceId);
     log_(admin, 'CREATE_INVOICE', invoiceId + ' ' + orderId + ' ' + cid + ' total=' + calc.total);
     return { invoiceId: invoiceId, orderId: orderId };
   });
@@ -966,6 +982,7 @@ function adminRecordPayment(token, invoiceId, amount, trxId, method) {
     addPayment_(invoiceId, inv.cid, amount, clean_(method) || inv.method, trxId, admin);
     const paid = round2_(inv.paid + amount);
     updateRow_(SHEETS.BILLS, invoiceId, { paid: paid, due: round2_(inv.total - paid), status: statusOf_(inv.total, paid) });
+    syncRenewalInvoices_(invoiceId);
     log_(admin, 'PAYMENT', invoiceId + ' ' + amount);
     return true;
   });
@@ -987,6 +1004,7 @@ function adminUpdateInvoice(token, invoiceId, patch) {
       notes: patch.notes !== undefined ? clean_(patch.notes) : inv.notes,
       feeCost: calc.feeCost, profit: round2_(calc.subtotal - calc.discount - inv.cost + calc.fee - calc.feeCost),
     });
+    syncRenewalInvoices_(invoiceId);
     log_(admin, 'UPDATE_INVOICE', invoiceId);
     return true;
   });
@@ -998,7 +1016,11 @@ function adminDeleteInvoice(token, invoiceId) {
   return withLock_(function () {
     deleteWhere_(SHEETS.BILLS, function (r) { return r[0] === invoiceId; });
     deleteWhere_(SHEETS.PAYMENTS, function (r) { return r[2] === invoiceId; });
+    const subIds = readRows_(SHEETS.SUBS).filter(function (s) { return s.invoiceId === invoiceId; }).map(function (s) { return s.subId; });
     deleteWhere_(SHEETS.SUBS, function (r) { return r[8] === invoiceId; });
+    // renewal invoices it paid for, and those of the subscriptions that go with it
+    const iInv = SHEETS.RENEWALS.keys.indexOf('invoiceId'), iSub = SHEETS.RENEWALS.keys.indexOf('subId');
+    deleteWhere_(SHEETS.RENEWALS, function (r) { return r[iInv] === invoiceId || subIds.indexOf(r[iSub]) >= 0; });
     log_(admin, 'DELETE_INVOICE', invoiceId);
     return true;
   });
@@ -1425,6 +1447,7 @@ function adminCreateRequest(token, r) {
 
 /** Runs every day (trigger): emails customers, then emails you the digest. */
 function dailyJob() {
+  try { purgeRenewalInvoices_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
   try { assignMissingOrderIds_(); } catch (e) { log_('system', 'ORDER_ID_FAIL', e.message); }
@@ -1441,6 +1464,7 @@ function dailyJob() {
 function buildReminders_(today) {
   const customers = {};
   readRows_(SHEETS.CUSTOMERS).forEach(function (c) { customers[c.cid] = c; });
+  const cats = productCats_();
   const due = [], expired = [], soon = [], queue = [], sentList = [], waitList = [], followList = [], pastList = [], remindList = [];
   readRows_(SHEETS.SUBS).forEach(function (s) {
     if (s.status !== 'Active' || !s.expiryDate) return;
@@ -1450,7 +1474,7 @@ function buildReminders_(today) {
     const inSoon = v.daysLeft >= 0 && v.daysLeft <= CONFIG.SOON_DAYS;
     const followUp = v.daysLeft < 0 && v.daysLeft >= -CONFIG.FOLLOWUP_DAYS;
     if (!inSoon && v.daysLeft >= 0) return;
-    try { v.waText = renewalDraft_(v, c).whatsapp; } catch (e) { v.waText = ''; }
+    try { v.waText = renewalDraft_(v, c, cats).whatsapp; } catch (e) { v.waText = ''; }
     v.sentToday = s.lastReminder === today;
     Object.assign(v, reminderState_(s, v, today));
     delete v.nudgeAt; delete v.nudgeVia; delete v.declinedAt;
@@ -1520,14 +1544,177 @@ function sendPendingReminders_() {
   return { sent: sent, skipped: skipped, errors: errors };
 }
 
-/** Renewal notice — email text + WhatsApp text (one source for auto emails, ✉ Email and WhatsApp buttons). */
-function renewalDraft_(sub, c) {
+/* ======================= RENEWAL INVOICES (public payment link) =======================
+ * Sending a renewal reminder (WhatsApp, Messenger, email, or marked by hand) opens one UNPAID renewal invoice for that
+ * subscription, shown without login at /invoice/<renewalId>. They live in their own table on purpose: a reminder is not a
+ * sale, so sales, dues, reports, active customers and My Orders never count it. The sale is the normal invoice made by
+ * Renew / Mark paid; it is linked here, and when it is fully paid the renewal invoice becomes PAID.
+ *   - One per subscription. The ID is a keyed hash of the subscription: long, unguessable and the same every time, so the
+ *     link can be written into the notice before the row exists and sending again never makes a duplicate.
+ *   - UNPAID and not linked to a sale for RENEWAL_KEEP_HOURS after the last reminder → deleted for good. PAID never is.
+ */
+const RENEWAL_KEEP_HOURS = 72;
+
+function renewalKey_() {
+  let k = getProp_('RENEWAL_LINK_KEY');
+  if (!k) {
+    k = Utilities.getUuid() + Utilities.getUuid();
+    PropertiesService.getScriptProperties().setProperty('RENEWAL_LINK_KEY', k);
+  }
+  return k;
+}
+function renewalId_(sub) {
+  // The CID is part of it: subscription numbers can be reused after a delete, and an old link must never open for someone else
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, renewalKey_() + '|' + sub.subId + '|' + sub.cid)
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('').slice(0, 32);
+}
+function renewalUrl_(id) {
+  let base = '';
+  try { base = ScriptApp.getService().getUrl() || ''; } catch (e) {}
+  // Always the main address (cron and preview hosts are not for customers), except on a developer's machine
+  return (/^https?:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(base) ? base : CONFIG.SITE_URL) + '/invoice/' + id;
+}
+
+/** bKash = base + 1.85%, charge rounded to the nearest whole taka. Bank / Bangla QR = base. */
+function renewalAmounts_(price) {
+  const base = num_(price);
+  const bk = methodByName_('bKash') || {};
+  const charge = Math.round(base * num_(bk.fee) / 100);
+  return { base: base, charge: charge, total: round2_(base + charge) };
+}
+function renewalStatusText_(daysLeft) {
+  return daysLeft < 0 ? 'Overdue' : daysLeft === 0 ? 'Today' : daysLeft === 1 ? '1 day left' : daysLeft + ' days left';
+}
+/** Product name → category, for renewalPlan_ (build it once when making many notices) */
+function productCats_() {
+  const out = {};
+  readRows_(SHEETS.PRODUCTS).forEach(function (p) { out[String(p.name).toLowerCase()] = String(p.category || ''); });
+  return out;
+}
+/** { name: "Netflix Single Screen", type: "Shared Account", duration: "30 Days (Monthly)" } from a subscription */
+function renewalPlan_(s, cats) {
+  cats = cats || productCats_();
+  const service = String(s.service || '').trim();
+  const cat = cats[service.toLowerCase()] || '';
+  const raw = String(s.plan || '');
+  const ott = cat ? /ott|music|stream/i.test(cat) : /netflix|prime video|youtube|spotify|hotstar|disney|hoichoi|chorki|bongo/i.test(service);
+  const shared = ott ? /\bshared\b|single screen|\bprofile\b|\btv\b|family member/i.test(raw) : /\bshared\b/i.test(raw);
+  let plan = raw.replace(/\s*(·\s*)?\b\d+\s*(months?|days?|years?)\b/gi, '')
+    .replace(/\s*\((shared|personal|private|per seat)\)/gi, '').replace(/^\s*·\s*|\s*·\s*$/g, '').trim();
+  if (/^(full|shared|personal|private)( account)?$/i.test(plan)) plan = '';          // already said by the plan type
+  const lo = service.toLowerCase(), pl = plan.toLowerCase(), first = pl.split(' ')[0];
+  const name = !plan || lo.slice(-pl.length) === pl ? service                          // Amazon Prime Video + Prime Video
+    : pl.indexOf(lo) === 0 ? plan                                                      // Claude + Claude Pro
+    : first && lo.slice(-first.length) === first ? service + plan.slice(first.length)  // ChatGPT + GPT Plus, Claude Team + Team Max
+    : /^google\b/i.test(plan) ? service + ' – ' + plan : service + ' ' + plan;
+  const days = s.startDate && s.expiryDate ? daysBetween_(s.startDate, s.expiryDate) : 30;
+  const m = Math.max(1, Math.round(days / 30.3));                                      // 30-day months; older rows used calendar months
+  const whole = days >= m * 30 - 2 && days <= m * 30.6 + 1;
+  return { name: name, type: ott ? (shared ? 'Shared Account' : 'Full Account') : (shared ? 'Shared' : 'Personal'),
+    duration: !whole ? days + ' Days' : m === 1 ? '30 Days (Monthly)' : m === 12 ? 'Yearly' : m % 12 === 0 ? (m / 12) + ' Years' : m + ' Months' };
+}
+
+/** Hours left before an UNPAID renewal invoice is deleted; null = never (paid, or a real invoice is linked) */
+function renewalHoursLeft_(r) {
+  if (r.status === 'PAID' || r.invoiceId) return null;
+  const made = wallMs_(r.createdAt);
+  return isFinite(made) ? RENEWAL_KEEP_HOURS - (nowWallMs_() - made) / 36e5 : 0;
+}
+/** A reminder went out: open the renewal invoice, or give the open one a fresh 72 hours. */
+function openRenewalInvoice_(sub, by) {
+  if (!sub || sub.status !== 'Active' || num_(sub.price) <= 0) return null;
+  const id = renewalId_(sub), old = findBy_(SHEETS.RENEWALS, 'renewalId', id);
+  if (old) {
+    if (renewalHoursLeft_(old) !== null) updateRow_(SHEETS.RENEWALS, id, { createdAt: new Date(), price: num_(sub.price) });
+    return id;
+  }
+  const props = PropertiesService.getScriptProperties();
+  const n = Math.max(parseInt(getProp_('RENEWAL_SEQ'), 10) || 0, maxNum_(readRows_(SHEETS.RENEWALS), 'renewalNo')) + 1;   // a deleted number is never reused
+  props.setProperty('RENEWAL_SEQ', String(n));
+  const no = 'RN-' + String(n).padStart(5, '0');
+  appendRow_(SHEETS.RENEWALS, { renewalId: id, renewalNo: no, subId: sub.subId, cid: sub.cid, name: sub.name, price: num_(sub.price),
+    status: 'UNPAID', createdAt: new Date(), createdBy: by || 'system', invoiceId: '', isDemo: String(sub.isDemo) === 'true' ? 'true' : '' });
+  log_(by || 'system', 'RENEWAL_INVOICE', no + ' ' + sub.subId + ' ' + sub.cid);
+  return id;
+}
+/** Keep linked renewal invoices in step with their real invoice (after it is made, paid or changed). */
+function syncRenewalInvoices_(invoiceId) {
+  const inv = findBy_(SHEETS.BILLS, 'invoiceId', invoiceId);
+  if (!inv) return;
+  readRows_(SHEETS.RENEWALS).forEach(function (r) {
+    if (r.invoiceId !== invoiceId) return;
+    const st = inv.status === 'Paid' ? 'PAID' : 'UNPAID';
+    if (r.status !== st) updateRow_(SHEETS.RENEWALS, r.renewalId, { status: st });
+  });
+}
+/** The subscriptions in renewOf were renewed by this invoice */
+function linkRenewalInvoices_(subIds, invoiceId) {
+  readRows_(SHEETS.RENEWALS).forEach(function (r) {
+    if (subIds.indexOf(r.subId) >= 0 && !r.invoiceId) updateRow_(SHEETS.RENEWALS, r.renewalId, { invoiceId: invoiceId });
+  });
+  syncRenewalInvoices_(invoiceId);
+}
+/** Delete renewal invoices still UNPAID after 72 hours. Only this table: customers, subscriptions and real invoices stay. */
+function purgeRenewalInvoices_() {
+  return withLock_(function () {
+    const gone = {};
+    let n = 0;
+    readRows_(SHEETS.RENEWALS).forEach(function (r) { const h = renewalHoursLeft_(r); if (h !== null && h <= 0) { gone[r.renewalId] = 1; n++; } });
+    if (!n) return 0;
+    deleteWhere_(SHEETS.RENEWALS, function (r) { return gone[r[0]] === 1; });
+    log_('system', 'RENEWAL_AUTO_DELETE', n + ' unpaid renewal invoice(s) deleted after ' + RENEWAL_KEEP_HOURS + ' hours');
+    return n;
+  });
+}
+/** Open (not yet renewed) renewal invoices for the admin's Invoices tab, newest first */
+function renewalsView_() {
+  const subs = {}, cats = productCats_();
+  readRows_(SHEETS.SUBS).forEach(function (s) { subs[s.subId] = s; });
+  return readRows_(SHEETS.RENEWALS).filter(function (r) {
+    const h = renewalHoursLeft_(r), s = subs[r.subId]; return h !== null && h > 0 && s && s.cid === r.cid && s.status === 'Active';
+  }).map(function (r) {
+    const s = subs[r.subId], p = renewalPlan_(s, cats);
+    return { renewalNo: r.renewalNo, subId: r.subId, cid: r.cid, name: r.name, plan: p.name, planType: p.type, price: num_(s.price),
+      createdAt: String(r.createdAt), hoursLeft: Math.ceil(renewalHoursLeft_(r)), url: renewalUrl_(r.renewalId), isDemo: r.isDemo };
+  }).sort(byDesc_('createdAt'));
+}
+
+/** Public invoice page data (app.js GET /invoice/:id). null = no such invoice, deleted, or cancelled. Never sends costs or profit. */
+function renewalInvoicePage_(id) {
+  const r = findBy_(SHEETS.RENEWALS, 'renewalId', String(id || ''));
+  if (!r) return null;
+  const left = renewalHoursLeft_(r);
+  if (left !== null && left <= 0) return null;                       // over 72 hours, the clean-up just hasn't run yet
+  const sub = findBy_(SHEETS.SUBS, 'subId', r.subId);
+  if (!sub || sub.cid !== r.cid || (!r.invoiceId && sub.status !== 'Active')) return null;
+  const c = findBy_(SHEETS.CUSTOMERS, 'cid', r.cid) || {};
+  const inv = r.invoiceId ? findBy_(SHEETS.BILLS, 'invoiceId', r.invoiceId) : null;
+  const paid = inv ? inv.status === 'Paid' : r.status === 'PAID';
+  // Linked to a real invoice that still has a due: ask for that due, without its method's charge
+  let price = num_(sub.price);
+  if (inv) price = round2_((num_(inv.subtotal) - num_(inv.discount)) * (paid || !num_(inv.total) ? 1 : num_(inv.due) / num_(inv.total)));
+  const v = subView_(sub, todayStr_()), p = renewalPlan_(v);
+  const bk = methodByName_('bKash') || {}, bank = methodByName_('Bank') || {};
+  return {
+    renewalNo: r.renewalNo, paid: paid, paidAmount: inv ? num_(inv.paid) : 0, store: cfg_().STORE_NAME || CONFIG.BRAND, whatsapp: whatsapp_(),
+    name: c.name || r.name, cid: r.cid, email: c.email || '', plan: p.name, planType: p.type, duration: p.duration,
+    renewDate: dateShort_(sub.expiryDate), dueText: renewalStatusText_(v.daysLeft), daysLeft: v.daysLeft,
+    amounts: renewalAmounts_(price),
+    bkash: { number: bk.number || '', fee: num_(bk.fee) },
+    bank: { bankName: bank.bankName || '', accountName: bank.accountName || '', accountNumber: bank.accountNumber || '',
+      routing: bank.routing || '', branch: bank.branchShort || bank.branch || '', swift: bank.swift || '' },
+    hoursLeft: left === null ? null : Math.ceil(left),
+  };
+}
+
+/** Renewal notice — email text + WhatsApp / Messenger text (one source for auto emails, ✉ Email and chat buttons). cats = productCats_() */
+function renewalDraft_(sub, c, cats) {
   c = c || {};
   const v = sub.daysLeft === undefined ? subView_(sub, todayStr_()) : sub;
   const price = num_(v.price);
   const bk = cfg_().PAYMENT_METHODS.filter(function (m) { return /bkash/i.test(m.name); })[0] || {};
   const bank = cfg_().PAYMENT_METHODS.filter(function (m) { return m.banglaQr; })[0] || {};
-  const bkTotal = Math.ceil(price * (1 + num_(bk.fee) / 100));
+  const amt = renewalAmounts_(price), link = renewalUrl_(renewalId_(v));
   const bdt = function (n) { return 'BDT ' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
   const svc = v.service + (v.plan ? ' — ' + v.plan : '');
   const longDate = dateLong_(v.expiryDate), shortDate = dateShort_(v.expiryDate);
@@ -1545,7 +1732,7 @@ function renewalDraft_(sub, c) {
     'PAYMENT OPTIONS',
     '1. bKash (includes an additional ' + num_(bk.fee) + '% cashout charge)',
     '   Number: ' + (bk.number || ''),
-    '   Amount: ' + bdt(bkTotal) + ' (' + bdt(price) + ' base + ' + num_(bk.fee) + '% cashout charge)',
+    '   Amount: ' + bdt(amt.total) + ' (' + bdt(price) + ' base + ' + bdt(amt.charge) + ' cashout charge)',
     '2. Bank (Bank Transfer / Bangla QR, no extra charge)',
     '   Amount: ' + bdt(price),
     '   Bank Name: ' + (bank.bankName || ''),
@@ -1557,6 +1744,8 @@ function renewalDraft_(sub, c) {
     '',
     'You can also scan the Bangla QR code below to pay directly from any bank or MFS app.',
     '',
+    'View & Pay Invoice: ' + link,
+    '',
     'Once completed, please share a payment screenshot along with the transaction details (be sure to include your reference ID).',
     '',
     'If you are not interested in renewing right now, feel free to skip this and save these details for future use — otherwise, you may simply ignore this email.',
@@ -1565,36 +1754,38 @@ function renewalDraft_(sub, c) {
     cfg_().OWNER_NAME,
     store,
   ].join('\n');
-  const cname = c.name || v.name || 'there';
-  const when = v.daysLeft < 0 ? 'expired on *' + shortDate + '*'
-    : v.daysLeft === 0 ? 'expires *today* (' + shortDate + ')'
-    : 'expires on *' + shortDate + '* (' + v.daysLeft + ' day' + (v.daysLeft === 1 ? '' : 's') + ' left)';
+  const p = renewalPlan_(v, cats);
+  // WhatsApp / Messenger notice. The wording, *bold*, _italic_ and quotation marks are the owner's exact text: don't reword.
   const wa = [
     '*Renewal Notice – ' + store + '*',
     '',
-    'Hi ' + cname + ', your *' + svc + '* ' + when + '.',
+    'Dear ' + (c.name || v.name || 'Customer') + ',',
     '',
-    '*CID:* ' + v.cid,
-    '*Email:* ' + (c.email || '—'),
-    '*Service:* ' + svc,
-    '*Renew Date:* ' + shortDate,
+    '*Subscription Details:*',
+    '• *Plan:* "' + p.name + '" _(' + p.type + ')_',
+    '• *Duration:* ' + p.duration,
+    '• *Renew Date:* ' + shortDate + ' _("' + renewalStatusText_(v.daysLeft) + '")_',
+    '• *CID:* ' + v.cid + ' | *Email:* ' + (c.email || '—'),
+    '',
+    'To keep your access uninterrupted, please complete your renewal on time.',
     '',
     '*Payment Options:*',
+    '• *bKash:* ' + (bk.number || '') + ' — *' + bdt(amt.total) + '* _(' + bdt(amt.base) + ' + ' + bdt(amt.charge) + ' cashout charge)_',
+    '• *Bank Transfer (' + (bank.bankName || '') + '):* _(No extra charge)_',
+    '  *Amount: ' + bdt(amt.base) + '*',
+    '  *Name: ' + (bank.accountName || '') + '*',
+    '  *A/C: ' + (bank.accountNumber || '') + '*',
+    '  *Routing: ' + (bank.routing || '') + ' | Branch: ' + (bank.branchShort || bank.branch || '') + '*',
+    '  *SWIFT: ' + (bank.swift || '') + '*',
+    '• *Bangla QR:* Scan the attached QR to pay *' + bdt(amt.base) + '*.',
     '',
-    '1️⃣ *bKash:* ' + (bk.number || ''),
-    '• *Amount:* ' + bdt(bkTotal) + ' _(' + bdt(price) + ' + ' + num_(bk.fee) + '% cashout charge)_',
+    '💡 _Tip: Pay via *Bank Transfer* or *Bangla QR* to avoid extra charges._',
     '',
-    '2️⃣ *Bank / Bangla QR (' + (bank.bankName || '') + '):*',
-    '• *Amount:* ' + bdt(price),
-    '• *Name:* ' + (bank.accountName || ''),
-    '• *A/C:* ' + (bank.accountNumber || ''),
-    '• *Routing:* ' + (bank.routing || '') + ' | *Branch:* ' + (bank.branchShort || bank.branch || ''),
-    '• *Swift:* ' + (bank.swift || ''),
+    'Once paid, please send a *"Payment Screenshot"* with the *"Reference ID"*. _(If not renewing now, feel free to ignore or save this for later.)_',
     '',
-    '📲 Or scan the attached *Bangla QR* to pay via any bank/MFS app.',
+    '📄 *View & Pay Invoice:* ' + link,
     '',
-    'Once paid, please send a *screenshot* with the *Reference ID*. _(If not renewing now, feel free to save this for later or ignore.)_',
-    '',
+    'Best regards,',
     '*' + cfg_().OWNER_NAME + '*',
     store,
   ].join('\n');
@@ -1640,6 +1831,8 @@ function renewalHtml_(text, cid, service) {
     }
     const kv = t.match(/^(CID|Account Email|Service|Renewal Date):\s*(.*)$/);
     if (kv) return '<div><span style="color:#6b7280">' + esc_(kv[1]) + ':</span> <b>' + esc_(kv[2]) + '</b></div>';
+    const pay = t.match(/^(View & Pay Invoice):\s*(https?:\/\/\S+)$/);
+    if (pay) return '<div style="margin:14px 0"><a href="' + esc_(pay[2]) + '" style="display:inline-block;background:#1d1d1f;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:600">' + esc_(pay[1]) + '</a></div>';
     let out = '<div>' + esc_(l) + '</div>';
     if (qr && /scan the Bangla QR/i.test(t)) out += '<div style="margin:10px 0"><img src="cid:banglaqr" alt="Bangla QR" style="width:220px;border-radius:10px;border:1px solid #e5e7eb"></div>';
     return out;
@@ -1659,13 +1852,15 @@ function sendReminderEmail_(r) {
     subject: d.subject, body: d.text, htmlBody: (h = renewalHtml_(d.text, r.cid, r.service)).html, inlineImages: h.inlineImages,
   });
   updateRow_(SHEETS.SUBS, r.subId, { lastReminder: todayStr_(), remindersSent: num_(r.remindersSent) + 1 });
+  openRenewalInvoice_(findBy_(SHEETS.SUBS, 'subId', r.subId), 'system');
 }
 
 /** Admin: get the formal renewal email draft for a subscription (to edit before sending). */
 function adminRenewalDraft(token, subId) {
-  requireAdmin_(token);
+  const admin = requireAdmin_(token);
   const sub = findBy_(SHEETS.SUBS, 'subId', subId) || fail_('Subscription not found.');
   const c = findBy_(SHEETS.CUSTOMERS, 'cid', sub.cid) || {};
+  openRenewalInvoice_(sub, admin);          // the notice carries its link
   return Object.assign({ cid: sub.cid, phone: c.whatsapp || '' }, renewalDraft_(subView_(sub, todayStr_()), c));
 }
 
@@ -1697,6 +1892,7 @@ function adminMarkReminderSent(token, subId, via) {
   // Local (Asia/Dhaka) date + time, ISO-like so the date part can be compared
   const at = clear ? '' : Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
   updateRow_(SHEETS.SUBS, subId, { nudgeAt: at, nudgeVia: via });
+  if (!clear) openRenewalInvoice_(sub, admin);
   log_(admin, clear ? 'REMINDER_UNMARK' : 'REMINDER_MANUAL', subId + (via ? ' ' + via : ''));
   return reminderResult_(subId);
 }
@@ -1705,7 +1901,7 @@ function adminMarkReminderSent(token, subId, via) {
 function reminderResult_(subId) {
   const today = todayStr_();
   const sub = findBy_(SHEETS.SUBS, 'subId', subId);
-  return { subId: subId, reminders: buildReminders_(today), sub: sub ? subView_(sub, today) : null };
+  return { subId: subId, reminders: buildReminders_(today), renewals: renewalsView_(), sub: sub ? subView_(sub, today) : null };
 }
 
 /** Admin: the customer's reply to a renewal reminder.
@@ -3456,7 +3652,7 @@ function adminClearDemo(token) {
       const iDemo = def.keys.indexOf('isDemo'), iCid = def.keys.indexOf('cid');
       return function (r) { return (iDemo >= 0 && r[iDemo] === 'true') || (iCid >= 0 && cids[r[iCid]] === 1); };
     };
-    ['BILLS', 'PAYMENTS', 'SUBS', 'REQUESTS', 'REVIEWS'].forEach(function (K) { deleteWhere_(SHEETS[K], ownedBy(SHEETS[K])); });
+    ['BILLS', 'PAYMENTS', 'SUBS', 'REQUESTS', 'REVIEWS', 'RENEWALS'].forEach(function (K) { deleteWhere_(SHEETS[K], ownedBy(SHEETS[K])); });
     const iDemo = SHEETS.CUSTOMERS.keys.indexOf('isDemo');
     deleteWhere_(SHEETS.CUSTOMERS, function (r) { return r[iDemo] === 'true'; });
     const list = Object.keys(cids);

@@ -637,7 +637,7 @@
     } catch (e) { return ''; }
   }
   /** Messenger can't pre-fill text, so the button copies the message first, then opens the chat */
-  const msgrBtn = (link, text, label = 'Messenger') => { const url = msgrUrl(link); return url ? `<a class="btn msgr sm ct-btn" target="_blank" rel="noopener" href="${esc(url)}" data-msgr-text="${esc(text || '')}" title="${text ? 'Copies the message, then opens Messenger' : 'Open Messenger chat'}">${ICON_MS}<span>${label}</span></a>` : ''; };
+  const msgrBtn = (link, text, label = 'Messenger', nudge) => { const url = msgrUrl(link); return url ? `<a class="btn msgr sm ct-btn" target="_blank" rel="noopener" href="${esc(url)}" data-msgr-text="${esc(text || '')}"${nudge ? ` data-nudge="${esc(nudge)}" data-via="Messenger"` : ''} title="${text ? 'Copies the message, then opens Messenger' : 'Open Messenger chat'}">${ICON_MS}<span>${label}</span></a>` : ''; };
   /** Short handle for a saved Messenger link (m.me/<this>) */
   const msgrHandle = v => { const u = msgrUrl(v); return u ? u.replace(/^https?:\/\/(www\.)?/, '').replace(/^messenger\.com\/t\//, 'm.me/') : ''; };
   /** Action buttons: both, one, or none, depending on what is saved */
@@ -768,11 +768,10 @@
   function actIcons(c, text, mailAttr, nudge){
     const nd = v => nudge ? ` data-nudge="${esc(nudge)}" data-via="${v}"` : '';
     const off = (cls, ico, tip) => `<span class="btn ghost sm icon-only act ${cls} off" aria-disabled="true" data-tip="${tip}" aria-label="${tip}">${ico}</span>`;
-    const plain = String(text || '').replace(/[*_]/g, '');               // Messenger has no *bold* / _italic_
     const mu = msgrUrl(c.messenger);
     return `<div class="acts">${
       c.whatsapp ? `<a class="btn ghost sm icon-only act wa" target="_blank" rel="noopener" href="${waUrl(c.whatsapp, text)}" data-tip="WhatsApp · opens the ready message" aria-label="WhatsApp"${nd('WhatsApp')}>${ICON_WA}</a>` : off('wa', ICON_WA, 'No WhatsApp number saved')}${
-      mu ? `<a class="btn ghost sm icon-only act ms" target="_blank" rel="noopener" href="${esc(mu)}" data-msgr-text="${esc(plain)}" data-tip="Messenger · copies the message, opens the chat" aria-label="Messenger"${nd('Messenger')}>${ICON_MS}</a>` : off('ms', ICON_MS, 'No Messenger saved')}${
+      mu ? `<a class="btn ghost sm icon-only act ms" target="_blank" rel="noopener" href="${esc(mu)}" data-msgr-text="${esc(text || '')}" data-tip="Messenger · copies the message, opens the chat" aria-label="Messenger"${nd('Messenger')}>${ICON_MS}</a>` : off('ms', ICON_MS, 'No Messenger saved')}${
       c.email ? `<button type="button" class="btn ghost sm icon-only act em" ${mailAttr} data-tip="Email · opens the ready renewal email" aria-label="Email">${ICON_MAIL}</button>` : off('em', ICON_MAIL, 'No email saved')}</div>`;
   }
   const declTag = r => r.declined ? ` · <button type="button" class="decl-tag" data-undecline="${esc(r.subId)}" data-tip="Customer won't renew. Click to put back in Today's reminders.">Declined</button>` : '';
@@ -786,6 +785,7 @@
   /** Apply the fresh reminder lists from the server (and the changed subscription) and redraw the Overview */
   function patchRem(res){
     if (res.reminders) D.reminders = res.reminders;
+    if (res.renewals) { D.renewals = res.renewals; renderInvoices(); }
     if (res.sub) { const i = D.subscriptions.findIndex(x => x.subId === res.subId); if (i >= 0) D.subscriptions[i] = Object.assign(D.subscriptions[i], res.sub); }
     renderOverview();
   }
@@ -894,7 +894,7 @@
   const ICON_DOTS = '<svg class="ct-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
   /** One Follow-up card (Option C): who · big check-back date · note (only if any) · expiry + last contact · actions */
   function fuCard(r, past){
-    const c = custOf(r.cid), plain = String(r.waText || renewMsg(r)).replace(/[*_]/g, ''), mu = msgrUrl(r.messenger), id = esc(r.subId);
+    const c = custOf(r.cid), plain = r.waText || renewMsg(r), mu = msgrUrl(r.messenger), id = esc(r.subId);
     const off = (ico, tip) => `<span class="fu-ib off" data-tip="${tip}" aria-label="${tip}">${ico}</span>`;
     const wa = r.whatsapp ? `<a class="fu-ib wa" target="_blank" rel="noopener" href="${waUrl(r.whatsapp, r.waText || renewMsg(r))}" data-nudge="${id}" data-via="WhatsApp" data-tip="WhatsApp" aria-label="WhatsApp">${ICON_WA}</a>` : off(ICON_WA, 'No WhatsApp number saved');
     const ms = mu ? `<a class="fu-ib ms" target="_blank" rel="noopener" href="${esc(mu)}" data-msgr-text="${esc(plain)}" data-nudge="${id}" data-via="Messenger" data-tip="Messenger · copies the message" aria-label="Messenger">${ICON_MS}</a>` : off(ICON_MS, 'No Messenger saved');
@@ -2380,7 +2380,7 @@
     } catch (err) { $('#iMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
   }
 
-  function startRenew(subId){
+  function startRenew(subId, paid){
     const s = D.subscriptions.find(x => x.subId === subId); if (!s) return;
     const start = D.today;   // renewals start today by default; the Start date stays editable
     let months = 1;
@@ -2389,7 +2389,7 @@
     }
     const dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
     const variant = String(s.plan || '').split(' · ')[0];
-    renderNewInvoice({ cid: s.cid, renewOf: [s.subId],
+    renderNewInvoice({ cid: s.cid, renewOf: [s.subId], payStatus: paid ? 'full' : 'due',
       items: [{ service: s.service, plan: variant, dur, months: +dur, startDate: start, expiryDate: addMonths(start, +dur),
                 renewFrom: s.expiryDate && s.expiryDate > start ? s.expiryDate : '', price: s.price, cost: s.cost || '', costUsd: '', details: '', accountEmail: '' }] });
     go('newinv');
@@ -2427,7 +2427,21 @@
     const segFocus = !!document.activeElement?.closest?.('#invSt');
     const list = D.invoices.filter(b => (!st || b.status === st) && (!q || [b.invoiceId, b.orderId, b.cid, b.name, b.itemsText].join(' ').toLowerCase().includes(q)));
     const keepFocus = document.activeElement?.id === 'invQ';
+    // Renewal invoices: opened by a reminder, not a sale yet (never in the totals above or in reports)
+    const rn = st === 'Paid' || st === 'Partial' ? [] : (D.renewals || []).filter(r => !q || [r.renewalNo, r.cid, r.name, r.plan].join(' ').toLowerCase().includes(q));
+    const rnCard = rn.length ? `<div class="card rn-card" id="rnCard">
+        <div class="row between"><h3 style="margin:0">Renewal invoices <span class="cnt-badge">${rn.length}</span></h3></div>
+        <p class="muted rq-sub">Opened by a reminder and waiting for payment. Not counted as sales. Deleted automatically if still unpaid 72 hours after the last reminder.</p>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="hide-sm">Plan</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>
+        ${rn.map(r => `<tr><td class="mono nowrap">${esc(r.renewalNo)}<div class="muted">${esc(r.createdAt.slice(0, 10))}</div></td>
+          <td><b>${esc(r.name)}</b>${demoTag(r)}<div class="muted mono">${esc(r.cid)}</div></td>
+          <td class="hide-sm">${esc(r.plan)}<div class="muted">${esc(r.planType)}</div></td><td>${money(r.price)}</td>
+          <td>${badge('Unpaid')}<div class="muted rn-del">Deletes in ${r.hoursLeft}h</div></td>
+          <td class="right"><div class="row rn-acts"><button type="button" class="btn ghost sm" data-copy="${esc(r.url)}">Copy link</button>
+            <a class="btn ghost sm icon-only" target="_blank" rel="noopener" href="${esc(r.url)}" title="Open the customer's page" aria-label="Open the customer's page">${ICON_EYE}</a>
+            <button type="button" class="btn sm" data-paid="${esc(r.subId)}">Mark paid</button></div></td></tr>`).join('')}</tbody></table></div></div>` : '';
     $('#tab-invoices').innerHTML = `
+      ${rnCard}
       <div class="card">
         <div class="row" style="margin-bottom:12px">
           <input id="invQ" placeholder="Search OID, invoice, CID, name, service…" value="${esc(q)}" style="max-width:320px">
@@ -2443,6 +2457,8 @@
         </tbody></table></div>
       </div>`;
     $('#invQ').oninput = renderInvoices;
+    $$('#rnCard [data-paid]').forEach(b => b.onclick = () => startRenew(b.dataset.paid, true));
+    bindCopy('#rnCard');
     const seg = $('#invSt'), segBtns = [...seg.querySelectorAll('.inv-seg-opt')];
     const pickSt = v => { if (v === INV_ST) return; INV_ST = v; renderInvoices(); $('#invSt .inv-seg-opt.on')?.focus(); };
     segBtns.forEach(b => b.onclick = () => pickSt(b.dataset.st));
@@ -2539,7 +2555,7 @@
           <td class="hide-sm">${esc(s.lastReminder || '—')}${Number(s.remindersSent) ? `<div class="muted">${s.remindersSent} sent</div>` : ''}</td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
             <button class="btn ghost sm icon-only" data-sview="${esc(s.subId)}" title="View" aria-label="View">${ICON_EYE}</button>
-            ${s.status === 'Active' ? `${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, renewMsg(Object.assign({}, s, { name: c.name || s.name })))}
+            ${s.status === 'Active' ? `${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, s.waText || renewMsg(Object.assign({}, s, { name: c.name || s.name })), 'Messenger', s.subId)}
               ${c.email ? `<button class="btn ghost sm" data-rmail="${esc(s.subId)}">Email</button>` : ''}
               <button class="btn sm" data-renew="${esc(s.subId)}">Renew</button>
               <button class="btn ghost sm" data-cancel="${esc(s.subId)}">Cancel</button>`
@@ -2590,7 +2606,7 @@
         ${s.replyNote ? row('Note', esc(s.replyNote)) : ''}${s.replyDate ? row('Check back', esc(dShort(s.replyDate))) : ''}
         ${s.replyAt ? row('Reply saved', esc(sentAt(s.replyAt))) : ''}</div>` : ''}
       <div class="row" style="justify-content:flex-end;margin-top:12px">
-        ${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, renewMsg(Object.assign({}, s, { name: c.name || s.name })))}${c.email ? `<button class="btn ghost sm" data-rmail="${esc(s.subId)}">Email</button>` : ''}
+        ${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, s.waText || renewMsg(Object.assign({}, s, { name: c.name || s.name })), 'Messenger', s.subId)}${c.email ? `<button class="btn ghost sm" data-rmail="${esc(s.subId)}">Email</button>` : ''}
         <button class="btn sm" data-renew="${esc(s.subId)}">Renew</button></div>`);
     bindCopy('.modal');
     $$('[data-renew]', m).forEach(b => b.addEventListener('click', () => m.remove()));

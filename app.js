@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { call, ALLOWED, file, CONFIG } = require('./lib/runtime');
 const { ensureSchema, withStore, getPool } = require('./lib/db');
+const { invoicePage, missingPage } = require('./lib/invoice-page');
 
 const app = express();
 app.disable('x-powered-by');
@@ -72,6 +73,17 @@ const toAdminHost = (req, res, next) => {
 app.get('/admin', toAdminHost, (req, res) => page(req, res, 'Admin'));
 /* Store direct links (shareable): /signup (also /new-user, /register) opens New User sign-up, /login the Log in window,
    /my-orders the customer's orders. Same page as /; the store reads the path. */
+app.get('/invoice/:id', async (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
+  try {
+    await ensureSchema();
+    const id = String(req.params.id);
+    // Cheap lock-free check first, so wrong or deleted links never load the whole store
+    const hit = /^[a-f0-9]{32}$/.test(id) && (await getPool().query('SELECT 1 FROM renewal_invoices WHERE renewal_id = $1', [id])).rows.length;
+    const inv = hit ? (await withStore(s => call(s, 'renewalInvoicePage_', [id]), baseUrl(req))).result : null;
+    res.status(inv ? 200 : 404).type('html').send(inv ? invoicePage(inv) : missingPage(CONFIG));
+  } catch (e) { console.error('[invoice] ' + e.message); res.status(500).type('text').send('This invoice could not be opened. Please try again in a minute.'); }
+});
 app.get(['/signup', '/new-user', '/register', '/login', '/my-orders'], (req, res) => page(req, res, 'Index'));
 
 /* ------------------------------- API -------------------------------
@@ -171,7 +183,7 @@ app.get('/api/live-sales', async (req, res) => {
  * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
-const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL', 'LIVE_APPROVE', 'LIVE_HIDE', 'ORDER_SOURCE'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
+const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL', 'LIVE_APPROVE', 'LIVE_HIDE', 'ORDER_SOURCE', 'RENEWAL_INVOICE', 'RENEWAL_AUTO_DELETE'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
 async function adminSession(req, res) {
   const token = String(req.get('x-admin-token') || '').trim().slice(0, 200);
   res.set('Cache-Control', 'no-store');
@@ -209,9 +221,10 @@ app.get('/api/admin-notifications', async (req, res) => {
  *   - at most once an hour on live traffic (store /api/live and admin /api/admin-live polls):
  *     the first poll after the hour claims PURGE_TICK in app_cache atomically, so only one request runs it
  *   - in dailyJob and on every admin panel load/refresh (adminDashboard)
+ * The same run deletes renewal invoices left unpaid for 72 hours (purgeRenewalInvoices_).
  */
 async function runPurge() {
-  const { result } = await withStore(s => call(s, 'purgeUnconvertedCustomers_', []), '');
+  const { result } = await withStore(s => { call(s, 'purgeRenewalInvoices_', []); return call(s, 'purgeUnconvertedCustomers_', []); }, '');
   return result || 0;
 }
 async function maybePurge() {
