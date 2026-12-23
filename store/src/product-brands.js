@@ -8,7 +8,8 @@
  *   glow, mid, end    cover gradient, from the upper right to the lower left
  *   planBg, planLine  the chosen plan's row
  *   logo      the big tilted logo: size and right are in % of the card's width (right < 0 runs off the edge), tilt in degrees
- *   cover     a full logo (file in legacy/store/brands) to show there instead of the symbol: the small tile keeps the symbol */
+ *   cover     a full logo (file in legacy/store/brands) to show there instead of the symbol: the small tile keeps the symbol
+ *   showDecorativeLogo   false = no big logo, only the gradient        whiteTileLogo   true = the small logo is drawn in white */
 const LOGO = { size: 41, right: 2, tilt: -14, opacity: .8 };
 const NEUTRAL = {
   tagline: 'Your subscription, made simple.',
@@ -24,7 +25,7 @@ const BRANDS = [
     logo: { size: 45, right: -2, opacity: .85 } },
   { match: /prime\s*video|amazon\s*prime/i, title: 'Prime Video', tagline: 'Discover your next favourite.', category: 'Movies · Series · Originals',
     accent: '#00A8E1', glow: '#076B98', mid: '#092E43', end: '#141414', planBg: '#112C38', planLine: '#247B9B', button: '#00A8E1', buttonText: '#071014',
-    logo: { size: 44, right: 0, opacity: .85 } },
+    showDecorativeLogo: false, whiteTileLogo: true },
   { match: /youtube/i, tagline: 'Every video, ad-free.', category: 'Video · Music · Offline',
     accent: '#FF4E45', glow: '#96201A', mid: '#3A1512', end: '#141414', planBg: '#301B19', planLine: '#A8483F', button: '#D9150B', buttonText: '#FFFFFF',
     logo: { size: 35, right: -6 } },
