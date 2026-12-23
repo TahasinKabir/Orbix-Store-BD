@@ -43,12 +43,11 @@
   .logo{flex-direction:row;align-items:center;gap:12px}
   /* Renewal invoices (Invoices tab) */
   .rn-card{margin-bottom:14px}.rn-acts{justify-content:flex-end;flex-wrap:nowrap}.rn-del{font-size:11px;margin-top:4px;white-space:nowrap}
-  a.brandlogo{display:block;transition:opacity .15s ease} a.brandlogo:hover{opacity:.7;text-decoration:none}
+  a.brandlogo{display:block;transition:opacity var(--t-hover)} a.brandlogo:hover{opacity:.7;text-decoration:none}
   .tag{font-size:13px;font-weight:600;color:var(--text);padding-left:12px;border-left:1px solid var(--line)}
-  .icon-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);transition:opacity .15s ease,transform .15s ease}
+  .icon-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);transition:opacity var(--t-hover),transform var(--t-hover)}
   .icon-btn:hover{border-color:var(--line);background:var(--card);opacity:.7}
-  .icon-btn:active{transform:scale(.96)}
-  .av-btn{background:var(--card);border:1px solid var(--line);border-radius:980px;padding:3px 14px 3px 3px;transition:opacity .15s ease}
+  .av-btn{background:var(--card);border:1px solid var(--line);border-radius:980px;padding:3px 14px 3px 3px;transition:opacity var(--t-hover)}
   .av-btn:hover{border-color:var(--line);opacity:.8}
   .av{background:var(--ink2);color:var(--on-ink2);font-weight:600;width:32px;height:32px;font-size:13px}
   .av-txt b{font-weight:600}
@@ -60,7 +59,7 @@
 
   /* ---------- tabs: segmented, black pill for the active one ---------- */
   .tabs{background:var(--panel2);border:0;border-radius:980px;padding:4px;gap:2px;margin-bottom:24px}
-  .tab{border-radius:980px;color:var(--text);opacity:.72;font-weight:500;font-size:13px;padding:8px 14px;transition:opacity .15s ease}
+  .tab{border-radius:980px;color:var(--text);opacity:.72;font-weight:500;font-size:13px;padding:8px 14px;transition:opacity var(--t-hover)}
   .tab:hover{color:var(--text);opacity:1}
   .tab.on{background:var(--ink);color:var(--on-ink);opacity:1}
   .tab span{opacity:.9}
@@ -74,7 +73,7 @@
   .stat .k{color:var(--muted);font-size:13px;font-weight:500}
   .stat .v{font-size:26px;font-weight:600;letter-spacing:-.02em;margin-top:4px;color:var(--text)}
   .stat .sub{color:var(--muted);font-size:12px}
-  .stat.click{transition:opacity .15s ease}
+  .stat.click{transition:opacity var(--t-hover)}
   .stat.click:hover{border-color:transparent;opacity:.8}
   .item,.acc-card,.order-card,.paycard{background:var(--panel2);border:1px solid var(--line)}
   .order-card.latest{border-color:var(--text)}
@@ -98,14 +97,14 @@
   .form-head{border-bottom:1px solid var(--line)}
   .form-head h2{font-weight:600;letter-spacing:-.02em}
   .seg{background:var(--panel2);border:0;border-radius:12px;padding:3px;gap:2px}
-  .seg button{color:var(--text);opacity:.7;font-weight:500;border-radius:9px;transition:opacity .15s ease}
+  .seg button{color:var(--text);opacity:.7;font-weight:500;border-radius:9px;transition:opacity var(--t-hover)}
   .seg button:hover{opacity:1}
   .seg button.on,.seg button.on:not([data-ps]){background:var(--card);color:var(--text);opacity:1;box-shadow:0 1px 3px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.04)}
   .seg button.on[data-ps="due"]{background:var(--bad-bg);color:var(--bad-fg);box-shadow:none}
   .seg button.on[data-ps="partial"]{background:var(--warn-bg);color:var(--warn-fg);box-shadow:none}
   .seg button.on[data-ps="full"]{background:var(--ok-bg);color:var(--ok-fg);box-shadow:none}
   .switch .sw{background:var(--line);transition:none}
-  .switch .sw::after{box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .18s ease}
+  .switch .sw::after{box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform var(--t-hover)}
   .switch input:checked + .sw{background:var(--ink)}
   .profit-box{background:var(--panel2);border:1px solid var(--line)}
   .private{border:1px dashed var(--line2);background:var(--hover)}
@@ -113,9 +112,8 @@
 
   /* ---------- buttons: solid black pills ---------- */
   .btn{border:1px solid var(--ink);border-radius:980px;background:var(--ink);color:var(--on-ink);font-weight:600;padding:9px 18px;
-    transition:opacity .15s ease,transform .15s ease;filter:none;box-shadow:none}
+    transition:opacity var(--t-hover),transform var(--t-hover);filter:none;box-shadow:none}
   .btn:hover{filter:none;opacity:.84;text-decoration:none}
-  .btn:active{transform:scale(.98)}
   .btn:disabled{opacity:.4}
   .btn.ghost{background:var(--card);color:var(--text);border-color:var(--line2)}
   .btn.ghost:hover{opacity:1;border-color:var(--line3)}
@@ -129,9 +127,9 @@
   .btn.sm{padding:6px 13px;font-size:12px;border-radius:980px}
   .btn.icon-only,.btn.sm.icon-only{width:34px;height:34px;padding:0;border-radius:50%}
   .icon-only .ct-ico{flex:none}
-  .icon-chat{border-radius:50%;transition:opacity .15s ease}
+  .icon-chat{border-radius:50%;transition:opacity var(--t-hover)}
   .icon-chat:hover{filter:none;opacity:.8}
-  .chip-btn{background:var(--card);border:1px solid var(--line2);color:var(--text);font-weight:500;border-radius:980px;transition:opacity .15s ease}
+  .chip-btn{background:var(--card);border:1px solid var(--line2);color:var(--text);font-weight:500;border-radius:980px;transition:opacity var(--t-hover)}
   .chip-btn:hover{color:var(--text);border-color:var(--line3)}
   .chip-btn.on{background:var(--ink);border-color:var(--ink);color:var(--on-ink)}
   .settings-nav .chip-btn{color:var(--text)} .settings-nav .chip-btn.on{color:var(--on-ink)}
@@ -165,8 +163,7 @@
 
   /* ---------- modals, toast ---------- */
   .modal{background:rgba(0,0,0,.32);backdrop-filter:none}
-  .modal .card{border:0;border-radius:22px;box-shadow:0 24px 60px rgba(0,0,0,.18);animation:mIn .18s ease-out}
-  @keyframes mIn{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}
+  .modal .card{border:0;border-radius:22px;box-shadow:0 24px 60px rgba(0,0,0,.18)}
   .toast{background:var(--ink2);color:var(--on-ink2);border:0;border-radius:980px;padding:10px 18px;font-weight:500;box-shadow:var(--shadow-pop)}
 
   /* ---------- notifications ---------- */
@@ -190,8 +187,8 @@
   .dp-input{background:var(--card);border:1px solid var(--line2);border-radius:12px}
   .dp-input .ct-ico{color:var(--text)}
   .dp-input:hover,.dp-input.open{border-color:var(--accent)}
-  .dp-pop{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-pop);animation:dpIn .15s ease-out}
-  .dp-nav{background:var(--card);border:1px solid var(--line);border-radius:50%;color:var(--text);transition:opacity .15s ease}
+  .dp-pop{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-pop)}
+  .dp-nav{background:var(--card);border:1px solid var(--line);border-radius:50%;color:var(--text);transition:opacity var(--t-hover)}
   .dp-nav:hover{border-color:var(--line);color:var(--text);opacity:.7}
   .dp-dow{color:var(--muted);font-weight:500}
   .dp-day{border-radius:50%;font-weight:500}
@@ -203,14 +200,14 @@
   /* ---------- donuts / charts ---------- */
   .donut .dn-title{color:var(--muted);font-weight:500}
   .donut .dn-c1{fill:var(--text);font-weight:700}
-  .donut .dn-seg{transition:opacity .15s ease}
+  .donut .dn-seg{transition:opacity var(--t-hover)}
   .donut .dn-seg:hover{stroke-width:inherit;opacity:.75}
 
   /* ---------- products ---------- */
-  .product{background:var(--card);border:1px solid var(--line);transition:opacity .15s ease}
+  .product{background:var(--card);border:1px solid var(--line);transition:opacity var(--t-hover)}
   .product:hover{border-color:var(--line2)}
   .product .pimg .ph,.choice .ci{background:var(--ink);color:var(--on-ink)}
-  .choice{background:var(--card);border:1px solid var(--line);transition:opacity .15s ease,transform .15s ease}
+  .choice{background:var(--card);border:1px solid var(--line);transition:opacity var(--t-hover),transform var(--t-hover)}
   .choice:hover{border-color:var(--line2)}
   .pname{font-weight:600}
   a.pname:hover{color:var(--accent)}
@@ -275,51 +272,57 @@
   select:disabled{cursor:default;opacity:.7}
   .plan-grid select:not([multiple]):not([size]){padding-left:12px;padding-right:30px;background-position:right 10px center;background-size:14px 14px}
 
-  /* ===== Motion — Apple-style: transform / opacity only, 150–300ms, natural ease-out ===== */
-  :root{ --ease:cubic-bezier(.25,.1,.25,1); --ease-out:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.32,.72,0,1); }
+  /* ===== Motion: only transform / opacity move things; colours fade on hover ===== */
+  :root{
+    /* the two timings of the whole admin: hover / focus / pills, and windows / menus (closing is a touch quicker) */
+    --t-hover:150ms cubic-bezier(.22,1,.36,1); --t-pop:200ms cubic-bezier(.16,1,.3,1); --t-out:180ms cubic-bezier(.16,1,.3,1);
+    --ease:cubic-bezier(.25,.1,.25,1); --ease-out:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.32,.72,0,1); }
   /* tab bar: a pill slides behind the active tab */
   .tabs{position:relative}
   .tab-ind{position:absolute;left:0;top:0;border-radius:980px;background:var(--ink);pointer-events:none;z-index:0;
-    transition:transform .32s var(--spring),width .32s var(--spring),height .32s var(--spring);will-change:transform}
-  .tab-ind.no-anim{transition:none}
-  .tab{position:relative;z-index:1;transition:opacity .2s var(--ease),color .2s var(--ease)}
+    transform-origin:0 0;will-change:transform}   /* moved by slideInd() in Admin.html, transform only */
+  .tab{position:relative;z-index:1;transition:opacity var(--t-hover),color var(--t-hover)}
   .tabs.has-ind .tab.on{background:transparent}
   /* tab content fades up when you switch */
   #app > section.hidden.warm{display:block!important;position:absolute;left:0;right:0;top:0;visibility:hidden;pointer-events:none;animation:none;contain:strict;height:1px}
   @keyframes secIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-  #login:not(.hidden){animation:secIn .4s var(--ease-out) both}
+  #login:not(.hidden){animation:secIn var(--t-pop) both}
   /* pop-ups: backdrop fades, sheet rises and settles; closing fades out quickly */
-  .modal{animation:fadeIn .22s var(--ease) both}
-  .modal .card{animation:sheetIn .34s var(--spring) both}
+  .modal{animation:fadeIn var(--t-pop) both}
+  .modal > .card{animation:popIn var(--t-pop) both}
   @keyframes fadeIn{from{opacity:0}to{opacity:1}}
-  @keyframes sheetIn{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}
   .modal-out{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:hidden;z-index:100;
-    background:rgba(0,0,0,.32);pointer-events:none;animation:fadeOut .2s var(--ease) both}
+    background:rgba(0,0,0,.32);pointer-events:none;animation:fadeOut var(--t-out) both}
   :root[data-theme=dark] .modal-out{background:rgba(0,0,0,.6)}
-  .modal-out > .card{width:100%;max-width:720px;border:0;border-radius:22px;box-shadow:0 24px 60px rgba(0,0,0,.18);animation:sheetOut .2s var(--ease) both}
+  .modal-out > .card{width:100%;max-width:720px;border:0;border-radius:22px;box-shadow:0 24px 60px rgba(0,0,0,.18);animation:popOut var(--t-out) both}
   @keyframes fadeOut{to{opacity:0}}
-  @keyframes sheetOut{to{opacity:0;transform:translateY(10px) scale(.98)}}
+  @keyframes popOut{to{opacity:0;transform:scale(.97)}}
   /* menus and pickers grow from where they open */
-  .av-menu:not(.hidden),.nf-menu:not(.hidden){transform-origin:top right;animation:popIn .22s var(--spring) both}
-  .dp-pop{transform-origin:top left;animation:popIn .22s var(--spring) both}
-  @keyframes popIn{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}
+  .av-menu,.nf-menu{transform-origin:top right}
+  .av-menu,.nf-menu,.cp-list{transition:opacity var(--t-pop),transform var(--t-pop),display 200ms allow-discrete}   /* opens and closes: .hidden is the closed state */
+  .av-menu.hidden,.nf-menu.hidden,.cp-list.hidden{opacity:0;transform:scale(.97);pointer-events:none}
+  @starting-style{.av-menu:not(.hidden),.nf-menu:not(.hidden),.cp-list:not(.hidden){opacity:0;transform:scale(.97)}}
+  .dp-pop{transform-origin:top left;animation:popIn var(--t-pop) both}
+  .dp-pop.pop-out,.fd-menu.pop-out{animation:popOut var(--t-out) both;pointer-events:none}
+  @keyframes popIn{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
   /* toasts slide up in, fade down out */
-  .toast{animation:toastIn .32s var(--spring) both}
-  .toast.toast-out{animation:toastOut .2s var(--ease) both}
+  .toast{animation:toastIn var(--t-pop) both}
+  .toast.toast-out{animation:toastOut var(--t-out) both}
   @keyframes toastIn{from{opacity:0;transform:translate(-50%,14px) scale(.98)}to{opacity:1;transform:translate(-50%,0)}}
   @keyframes toastOut{to{opacity:0;transform:translate(-50%,8px)}}
   /* hover: cards lift slightly, rows and controls ease their colours */
-  .product,.choice,.stat.click{transition:transform .28s var(--ease-out),opacity .2s var(--ease),border-color .2s var(--ease)}
+  .product,.choice,.stat.click{transition:transform var(--t-hover),opacity var(--t-hover),border-color var(--t-hover)}
   .product:hover,.choice:hover{transform:translateY(-3px)}
   .stat.click:hover{opacity:1;transform:translateY(-2px)}
-  .tbl td{transition:background-color .15s var(--ease)}
+  .tbl td{transition:background-color var(--t-hover)}
   .btn,.chip-btn,.icon-btn,.av-btn,.copy-btn,.icon-chat,.dp-day,.dp-nav,.seg button,.rm-opt,.nf-item,.av-menu button{
-    transition:opacity .18s var(--ease),transform .18s var(--ease),background-color .18s var(--ease),border-color .18s var(--ease),color .18s var(--ease)}
-  .chip-btn:active,.icon-btn:active,.av-btn:active,.seg button:active,.dp-day:active{transform:scale(.96)}
-  input,select,textarea,.dp-input{transition:border-color .18s var(--ease),box-shadow .18s var(--ease)}
-  .switch .sw::after{transition:transform .26s var(--spring)}
+    transition:opacity var(--t-hover),transform var(--t-hover),background-color var(--t-hover),border-color var(--t-hover),color var(--t-hover)}
+  .btn:active,.chip-btn:active,.icon-btn:active,.av-btn:active,.seg button:active,.dp-day:active,.dp-nav:active,.tab:active,.fd-btn:active,.inv-seg-opt:active,.cd-seg-opt:active,
+  .cd-month:active,.cd-add:active,.cd-btn:active,.cd-ib:active,.live-btn:active,.live-pill:active,.pp-btn:active,.dp-input:active{transform:scale(.98)}
+  input,select,textarea,.dp-input{transition:border-color var(--t-hover)}
+  .switch .sw::after{transition:transform var(--t-pop)}
   /* light ↔ dark: the whole page cross-fades (View Transitions) */
-  ::view-transition-old(root),::view-transition-new(root){animation-duration:.35s;animation-timing-function:var(--ease)}
+  ::view-transition-old(root),::view-transition-new(root){animation-duration:200ms;animation-timing-function:cubic-bezier(.22,1,.36,1)}
   @media(prefers-reduced-motion:reduce){
     *,*::before,*::after{animation:none!important;transition:none!important}
     ::view-transition-old(root),::view-transition-new(root){animation:none!important}
@@ -348,14 +351,14 @@
     .modal,.modal-out{align-items:flex-end;padding:0;overflow:hidden}
     .modal .card,.modal-out > .card{max-width:none;width:100%;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));
       overscroll-behavior:contain}
-    .modal .card{animation:sheetUp .36s var(--spring) both}
-    .modal-out > .card{animation:sheetDown .22s var(--ease) both}
+    .modal > .card{animation:sheetUp 220ms cubic-bezier(.16,1,.3,1) both}
+    .modal-out > .card{animation:sheetDown var(--t-out) both}
     .modal .card::before{content:'';display:block;width:36px;height:5px;border-radius:3px;background:var(--line2);margin:-8px auto 12px}
     .modal .card:has(.invoice)::before{display:none}
     /* menus open as full-width cards under the header */
     .nf-menu,.av-menu{position:fixed;left:12px;right:12px;top:62px;width:auto;max-width:none;min-width:0}
     .nf-list{max-height:60vh}
-    .av-menu:not(.hidden),.nf-menu:not(.hidden){transform-origin:top center}
+    .av-menu,.nf-menu{transform-origin:top center}
     #nfPops{left:12px;right:12px;width:auto;bottom:12px}
     .toast{bottom:calc(16px + env(safe-area-inset-bottom));max-width:calc(100vw - 32px)}
     .dp-pop{width:min(320px,calc(100vw - 24px))}
@@ -388,7 +391,7 @@
   img.cav{border-radius:50%;flex:none;display:block}
   .cv-who{display:flex;align-items:center;gap:12px}
   .avgrid{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-top:6px;max-height:280px;overflow-y:auto;padding:3px;overscroll-behavior:contain}
-  .avgrid button{padding:0;border:3px solid transparent;border-radius:50%;background:none;cursor:pointer;aspect-ratio:1;transition:transform .15s ease,border-color .15s ease}
+  .avgrid button{padding:0;border:3px solid transparent;border-radius:50%;background:none;cursor:pointer;aspect-ratio:1;transition:transform var(--t-hover),border-color var(--t-hover)}
   .avgrid button img{width:100%;height:100%;border-radius:50%;display:block}
   .avgrid button.on{border-color:var(--ink)}
   .avgrid button:hover{transform:scale(1.06)}
@@ -433,7 +436,7 @@
   .rl-main .muted{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .rl-date{font-size:12px!important}
   .tipbox{position:fixed;z-index:9999;pointer-events:none;background:var(--text);color:var(--card);font-size:12px;font-weight:500;padding:5px 9px;border-radius:8px;
-    white-space:nowrap;opacity:0;transform:translateY(2px);transition:opacity .12s ease,transform .12s ease;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+    white-space:nowrap;opacity:0;transform:translateY(2px);transition:opacity var(--t-hover),transform var(--t-hover);box-shadow:0 4px 14px rgba(0,0,0,.18)}
   .tipbox.on{opacity:1;transform:none}
   @media(hover:none){.tipbox{display:none}}
   @media(max-width:760px){
@@ -463,8 +466,8 @@
   .toast-undo{display:flex;align-items:center;gap:14px}
   .toast-undo button{all:unset;cursor:pointer;font-weight:700;color:var(--cyan)}
   @media(max-width:760px){.rq-tbl .rq-act{flex-wrap:wrap}}
-  .sw{all:unset;box-sizing:border-box;position:relative;width:40px;height:24px;border-radius:999px;background:var(--line2);cursor:pointer;flex:none;transition:background .18s ease}
-  .sw .sw-k{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .18s ease}
+  .sw{all:unset;box-sizing:border-box;position:relative;width:40px;height:24px;border-radius:999px;background:var(--line2);cursor:pointer;flex:none;transition:background-color var(--t-hover)}
+  .sw .sw-k{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform var(--t-hover)}
   .sw.on{background:#34C759} .sw.on .sw-k{transform:translateX(16px)}
   .sw:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
   .st-acts{align-items:center;gap:8px}
@@ -712,7 +715,7 @@
   .gl-bar{margin-top:12px}
   .gl-bl{display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:7px} .gl-bl b{font-variant-numeric:tabular-nums}
   .gl-track{height:8px;border-radius:980px;background:var(--line);overflow:hidden}
-  .gl-track i{display:block;height:100%;border-radius:980px;background:var(--muted);transition:width .6s ease}
+  .gl-track i{display:block;height:100%;border-radius:980px;background:var(--muted)}
   .gl-track i.on{background:var(--text)}
   .gl-fb{display:flex;align-items:center;gap:28px}
   .gl-gauge{width:190px;flex:none;overflow:visible}
@@ -724,7 +727,7 @@
   @media(max-width:900px){.gl-grid{grid-template-columns:1fr;gap:26px}}
   @media(max-width:480px){.gl-fb{flex-direction:column;align-items:stretch;gap:16px}.gl-gauge{align-self:center}}
   /* click-to-copy text */
-  .cp:has(> .copy-src){cursor:copy;border-radius:6px;transition:background .15s ease,color .15s ease}
+  .cp:has(> .copy-src){cursor:copy;border-radius:6px;transition:background-color var(--t-hover),color var(--t-hover)}
   .cp:has(> .copy-src):hover{background:var(--panel2)}
   .cp.cp-done{background:rgba(48,209,88,.16)!important}
   /* Order ID tag (OID-00001) */
@@ -756,20 +759,20 @@
   .ol-more{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:4px}
   /* Product picker (New Order) */
   .pp{position:relative}
-  .pp-btn{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px 0 8px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--text);font:inherit;font-size:14px;text-align:left;cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease}
+  .pp-btn{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px 0 8px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--text);font:inherit;font-size:14px;text-align:left;cursor:pointer;transition:border-color var(--t-hover)}
   .pp-btn:hover{border-color:var(--line3)}
   .pp-btn:focus{outline:none} .pp-btn:focus-visible,.pp.open .pp-btn{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,113,227,.14)}
   .pp-bl{flex:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .pp-ph{flex:1;color:var(--muted)}
-  .pp-chev{display:flex;color:var(--muted);transform:rotate(180deg);transition:transform 280ms cubic-bezier(.22,1,.36,1)} .pp-chev svg{width:14px;height:14px}
+  .pp-chev{display:flex;color:var(--muted);transform:rotate(180deg);transition:transform var(--t-hover)} .pp-chev svg{width:14px;height:14px}
   .pp.open .pp-chev{transform:rotate(0deg)}
   .pp-ic-other{display:flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;width:28px;height:28px;border-radius:8px;background:#16161a;border:1px solid rgba(255,255,255,.08);color:#AEAEB2} .pp-ic-other svg{width:15px;height:15px}
   .pl-line{display:inline-flex;align-items:center;gap:8px} .pl-stack{display:flex;flex:none} .pl-stack .bicon+.bicon{margin-left:-9px;box-shadow:0 0 0 2px var(--card)}
   .pp-panel{position:fixed;z-index:1000;display:flex;flex-direction:column;overflow:hidden;background:#1C1C1E;color:#F5F5F7;border:1px solid rgba(255,255,255,.09);border-radius:14px;
     box-shadow:0 18px 48px rgba(0,0,0,.38),0 4px 12px rgba(0,0,0,.22);opacity:0;transform:translateY(-8px) scale(.96);
-    transition:opacity 200ms cubic-bezier(.22,1,.36,1),transform 200ms cubic-bezier(.22,1,.36,1);will-change:transform,opacity}
+    transition:opacity var(--t-hover),transform var(--t-hover);will-change:transform,opacity}
   .pp-panel.up{transform:translateY(8px) scale(.96)}
-  .pp-panel.in{opacity:1;transform:none;transition-duration:280ms}
-  .pp-panel.out{opacity:0;transform:translateY(-8px) scale(.96);transition-duration:200ms;pointer-events:none}
+  .pp-panel.in{opacity:1;transform:none}
+  .pp-panel.out{opacity:0;transform:scale(.97);pointer-events:none}
   .pp-panel.up.out{transform:translateY(8px) scale(.96)}
   .pp-search{position:relative;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.08);flex:none}
   .pp-search>svg{width:15px;height:15px;color:#8E8E93;flex:none}
@@ -780,10 +783,10 @@
   .pp-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 6px 6px;scroll-behavior:smooth}
   .pp-group+.pp-group{border-top:1px solid rgba(255,255,255,.07);margin-top:4px}
   .pp-gh{padding:10px 8px 5px;font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#8E8E93}
-  .pp-opt{display:flex;align-items:center;gap:10px;padding:8px;border-radius:9px;font-size:14px;cursor:pointer;transition:background-color .15s ease}
+  .pp-opt{display:flex;align-items:center;gap:10px;padding:8px;border-radius:9px;font-size:14px;cursor:pointer;transition:background-color var(--t-hover)}
   .pp-opt.act{background:rgba(255,255,255,.07)}
   .pp-opt.on{background:rgba(255,255,255,.11)}
-  .pp-name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:transform .18s cubic-bezier(.22,1,.36,1)}
+  .pp-name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:transform var(--t-hover)}
   .pp-opt:hover .pp-name{transform:translateX(2px)}
   .pp-opt.on .pp-name{font-weight:500}
   .pp-ck{display:flex;width:16px;color:#F5F5F7;flex:none} .pp-ck svg{width:15px;height:15px}
@@ -800,7 +803,7 @@
   .oline.ol-open .ol-reveal{animation:olIn .28s ease both}
   .ol-flag{margin-left:8px;font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;vertical-align:1px}
   .ol-durs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-  .ol-durs button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:500;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+  .ol-durs button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:500;cursor:pointer;transition:background-color var(--t-hover),color var(--t-hover),border-color var(--t-hover)}
   .ol-durs button:hover{border-color:var(--muted)}
   .ol-durs button.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
   .ol-durs .ol-days{width:90px;padding:6px 10px}
@@ -835,27 +838,25 @@
   .cd-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .cd-search{position:relative;flex:1 1 240px;min-width:200px;display:flex;align-items:center;height:var(--cd-h);margin:0;cursor:text}
   .cd-search > svg{position:absolute;left:12px;width:16px;height:16px;color:var(--muted);pointer-events:none}
-  .cd-search input{width:100%;height:100%;margin:0;padding:0 34px 0 36px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--text);font:inherit;font-size:13px;box-shadow:none;transition:border-color .15s ease,background-color .15s ease}
+  .cd-search input{width:100%;height:100%;margin:0;padding:0 34px 0 36px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--text);font:inherit;font-size:13px;box-shadow:none;transition:border-color var(--t-hover),background-color var(--t-hover)}
   .cd-search input::placeholder{color:var(--muted)}
   .cd-search input::-webkit-search-cancel-button{display:none}
   .cd-search input:hover{border-color:var(--line3)}
   .cd-search input:focus{outline:none;border-color:var(--text);box-shadow:none}
-  .cd-clear{position:absolute;right:6px;width:24px;height:24px;display:none;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;padding:0;transition:background-color .15s ease,color .15s ease}
+  .cd-clear{position:absolute;right:6px;width:24px;height:24px;display:none;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;padding:0;transition:background-color var(--t-hover),color var(--t-hover)}
   .cd-clear svg{width:14px;height:14px} .cd-clear:hover{background:var(--panel2);color:var(--text)}
   .cd-search.has .cd-clear{display:inline-flex}
   .cd-seg{position:relative;display:inline-flex;align-items:stretch;height:var(--cd-h);padding:3px;box-sizing:border-box;gap:0;background:var(--panel2);border:1px solid var(--line);border-radius:10px;flex:none}
-  .cd-seg-ind{position:absolute;top:3px;bottom:3px;left:0;width:0;border-radius:7px;background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.05);
-    transition:transform 280ms cubic-bezier(.22,1,.36,1),width 280ms cubic-bezier(.22,1,.36,1);will-change:transform}
+  .cd-seg-ind{position:absolute;top:3px;bottom:3px;left:0;width:0;border-radius:7px;background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.05);transform-origin:0 0;will-change:transform}
   :root[data-theme=dark] .cd-seg{background:#141415;border-color:#2C2C2E}
   :root[data-theme=dark] .cd-seg-ind{background:#3A3A3C;box-shadow:0 1px 2px rgba(0,0,0,.45)}
-  .cd-seg-opt{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;padding:0 13px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;transition:color .2s ease}
-  .cd-seg-opt .n{font-size:12px;font-weight:500;color:var(--muted);opacity:.8;font-variant-numeric:tabular-nums;transition:color .2s ease}
+  .cd-seg-opt{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;padding:0 13px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;transition:color var(--t-hover)}
+  .cd-seg-opt .n{font-size:12px;font-weight:500;color:var(--muted);opacity:.8;font-variant-numeric:tabular-nums;transition:color var(--t-hover)}
   .cd-seg-opt:hover{color:var(--text)}
   .cd-seg-opt.on{color:var(--text)} .cd-seg-opt.on .n{color:var(--text);opacity:.7}
   .cd-seg-opt:focus{outline:none} .cd-seg-opt:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
   .cd-month,.cd-add,.cd-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;font:inherit;font-weight:500;cursor:pointer;white-space:nowrap;
-    transition:background-color .15s ease,border-color .15s ease,color .15s ease,transform .12s ease}
-  .cd-month:active,.cd-add:active,.cd-btn:active,.cd-ib:active{transform:scale(.97)}
+    transition:background-color var(--t-hover),border-color var(--t-hover),color var(--t-hover),transform var(--t-hover)}
   .cd-month{height:var(--cd-h);padding:0 13px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--muted);font-size:13px}
   .cd-month svg{width:15px;height:15px}
   .cd-month:hover{color:var(--text);border-color:var(--line3)}
@@ -876,7 +877,7 @@
   .cd-tbl{width:100%;min-width:1000px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:13px}
   .cd-tbl th{height:40px;padding:0 12px;background:var(--panel2);color:var(--muted);font-size:12px;font-weight:500;text-align:left;vertical-align:middle;white-space:nowrap;border-bottom:1px solid var(--line)}
   :root[data-theme=dark] .cd-tbl th{background:#161617}
-  .cd-tbl td{height:68px;padding:12px 12px;vertical-align:middle;border-bottom:1px solid var(--line);transition:background-color .15s ease}
+  .cd-tbl td{height:68px;padding:12px 12px;vertical-align:middle;border-bottom:1px solid var(--line);transition:background-color var(--t-hover)}
   .cd-tbl tbody tr:last-child td{border-bottom:0}
   .cd-tbl .c{text-align:center} .cd-tbl .r{text-align:right}
   .cd-tbl tbody tr.cd-tr:hover td{background:var(--hover)}
@@ -900,7 +901,7 @@
   .cd-dash{color:var(--muted)}
   .cd-ct{display:inline-flex;align-items:center;justify-content:center;gap:4px}
   .cd-ib{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;text-decoration:none;
-    transition:background-color .15s ease,color .15s ease,transform .12s ease}
+    transition:background-color var(--t-hover),color var(--t-hover),transform var(--t-hover)}
   .cd-ib .ct-ico,.cd-ib svg{width:16px;height:16px}
   .cd-ib.wa{background:rgba(37,211,102,.12);color:#1DA851}
   .cd-ib.wa:hover{background:rgba(37,211,102,.2);text-decoration:none}
@@ -946,13 +947,14 @@
     .cd-foot{flex-direction:column;gap:2px}
   }
   /* Invoices: status segmented control */
-  .inv-seg{display:inline-flex;align-items:stretch;align-self:stretch;gap:2px;min-height:42px;padding:3px;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line2);border-radius:12px;flex:none;max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .inv-seg{position:relative;display:inline-flex;align-items:stretch;align-self:stretch;gap:2px;min-height:42px;padding:3px;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line2);border-radius:12px;flex:none;max-width:100%;overflow-x:auto;scrollbar-width:none}
   .inv-seg::-webkit-scrollbar{display:none}
-  .inv-seg-opt{display:inline-flex;align-items:center;gap:7px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:400;white-space:nowrap;cursor:pointer;transition:background-color .18s ease,color .18s ease,box-shadow .18s ease}
+  .inv-seg-ind{position:absolute;left:0;top:0;border-radius:9px;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.04);transform-origin:0 0;will-change:transform;pointer-events:none}
+  :root[data-theme=dark] .inv-seg-ind{background:#3A3A3C;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+  .inv-seg-opt{position:relative;z-index:1;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:400;white-space:nowrap;cursor:pointer;transition:background-color var(--t-hover),color var(--t-hover)}
   .inv-seg-opt:hover{color:var(--text);background:var(--hover)}
-  .inv-seg-opt.on{background:var(--card);color:var(--text);font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.04)}
-  :root[data-theme=dark] .inv-seg-opt:hover{background:rgba(255,255,255,.05)}
-  :root[data-theme=dark] .inv-seg-opt.on{background:#3A3A3C;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+  .inv-seg-opt.on,.inv-seg-opt.on:hover{background:transparent;color:var(--text);font-weight:500}
+  :root[data-theme=dark] .inv-seg-opt:not(.on):hover{background:rgba(255,255,255,.05)}
   .inv-seg-opt:focus{outline:none}
   .inv-seg-opt:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .inv-dot{width:7px;height:7px;border-radius:50%;flex:none;opacity:.85}
@@ -965,18 +967,16 @@
   /* Filter dropdown (fdrop) */
   .fdrop{position:relative;display:inline-flex;flex:none;align-self:stretch;min-height:42px}
   .fdrop .fd-native{position:absolute!important;inset:0;opacity:0;pointer-events:none;width:100%!important;min-width:0!important}
-  .fd-btn{display:inline-flex;align-items:center;gap:8px;min-width:150px;width:100%;padding:0 12px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left;transition:border-color .15s ease,box-shadow .15s ease}
+  .fd-btn{display:inline-flex;align-items:center;gap:8px;min-width:150px;width:100%;padding:0 12px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left;transition:border-color var(--t-hover)}
   .fd-btn:hover{border-color:var(--line3)}
   .fd-btn:focus{outline:none} .fd-btn:focus-visible,.fdrop.open .fd-btn{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,113,227,.14)}
   .fd-ico,.fd-chev{display:flex;color:var(--muted);flex:none} .fd-ico svg{width:15px;height:15px} .fd-chev svg{width:14px;height:14px}
   .fd-lbl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .fd-chev{margin-left:4px;transform:rotate(180deg);transition:transform .18s ease} .fdrop.open .fd-chev{transform:none}
+  .fd-chev{margin-left:4px;transform:rotate(180deg);transition:transform var(--t-hover)} .fdrop.open .fd-chev{transform:none}
   .fd-n{font-size:11px;font-weight:600;color:var(--muted);background:var(--panel2);border-radius:980px;padding:1px 7px;flex:none}
-  .fd-menu{position:fixed;z-index:300;max-height:320px;overflow:auto;overscroll-behavior:contain;padding:5px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-pop);animation:fdIn .14s ease-out}
-  .fd-menu.fd-up{animation-name:fdInUp}
-  @keyframes fdInUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-  @keyframes fdIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-  .fd-opt{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;white-space:nowrap;cursor:pointer;transition:background-color .12s ease}
+  .fd-menu{position:fixed;z-index:300;max-height:320px;overflow:auto;overscroll-behavior:contain;padding:5px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-pop);transform-origin:top center;animation:popIn var(--t-pop) both}
+  .fd-menu.fd-up{transform-origin:bottom center}
+  .fd-opt{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;white-space:nowrap;cursor:pointer;transition:background-color var(--t-hover)}
   .fd-opt:hover,.fd-opt:focus{outline:none;background:var(--panel2)}
   .fd-opt.on{background:var(--panel2);font-weight:500}
   .fd-t{flex:1}
@@ -999,39 +999,6 @@
   @media (max-width:600px){ .filters .fdrop,.row > .fdrop{flex:1 1 100%;width:100%} }
   @media (prefers-reduced-motion:reduce){.fd-menu{animation:none}.fd-chev{transition:none}}
   /* ---------- Spatial zoom between tabs (View Transition) ---------- */
-  :root.vt-tab::view-transition{pointer-events:none}
-  :root.vt-tab::view-transition-old(root){display:none}
-  :root.vt-tab::view-transition-new(root){animation:none}
-  :root.vt-tab::view-transition-group(orbix-page){animation:none}
-  :root.vt-tab::view-transition-image-pair(orbix-page){isolation:auto}
-  :root.vt-tab::view-transition-old(orbix-page){animation:zoOut 1500ms cubic-bezier(.65,0,.35,1) both;transform-origin:50% var(--zo-old,50%);mix-blend-mode:normal}
-  :root.vt-tab::view-transition-new(orbix-page){animation:zoIn 1500ms cubic-bezier(.65,0,.35,1) both;transform-origin:50% var(--zo-new,50%);mix-blend-mode:normal}
-  @keyframes zoOut{from{opacity:1;transform:none}55%{opacity:0}to{opacity:0;transform:scale(1.035)}}
-  @keyframes zoIn{from{opacity:0;transform:translateY(7px) scale(.93)}25%{opacity:0}to{opacity:1;transform:none}}
-  /* ---------- Container morph: row / card <-> detail window (View Transition) ---------- */
-  :root.vt-morph::view-transition{pointer-events:none}
-  :root.vt-morph::view-transition-old(root),:root.vt-morph::view-transition-new(root){animation-duration:1500ms;animation-timing-function:cubic-bezier(.65,0,.35,1)}
-  :root.vt-morph::view-transition-group(orbix-morph){animation-duration:1500ms;animation-timing-function:cubic-bezier(.65,0,.35,1)}
-  :root.vt-morph::view-transition-image-pair(orbix-morph){overflow:hidden;background:var(--card);animation:mrShape 1500ms cubic-bezier(.65,0,.35,1) both}
-  :root.vt-morph.vt-back::view-transition-image-pair(orbix-morph){animation-name:mrShapeBack}
-  :root.vt-morph::view-transition-old(orbix-morph),:root.vt-morph::view-transition-new(orbix-morph){width:100%;height:100%;object-fit:none;object-position:left top}
-  :root.vt-morph::view-transition-old(orbix-morph){animation:mrFadeOut 900ms cubic-bezier(.65,0,.35,1) both}
-  :root.vt-morph::view-transition-new(orbix-morph){animation:mrFadeIn 700ms cubic-bezier(.65,0,.35,1) 200ms both}
-  :root.vt-morph.vt-back::view-transition-old(orbix-morph){animation-duration:700ms;animation-delay:0ms}
-  :root.vt-morph.vt-back::view-transition-new(orbix-morph){animation-delay:500ms;animation-duration:900ms}
-  @keyframes mrShape{from{border-radius:var(--mr-a,12px);box-shadow:0 0 0 rgba(0,0,0,0)}to{border-radius:var(--mr-b,22px);box-shadow:0 24px 60px rgba(0,0,0,.28)}}
-  @keyframes mrShapeBack{from{border-radius:var(--mr-b,22px);box-shadow:0 24px 60px rgba(0,0,0,.28)}to{border-radius:var(--mr-a,12px);box-shadow:0 0 0 rgba(0,0,0,0)}}
-  @keyframes mrFadeOut{to{opacity:0}}
-  @keyframes mrFadeIn{from{opacity:0}to{opacity:1}}
-  /* the window that morphs skips its own pop-up animation; its details fade up after the container lands */
-  .modal.morph-in,.modal.morph-in > .card{animation:none}
-  .modal.morph-in > .card > *{animation:mrReveal 900ms cubic-bezier(.65,0,.35,1) 600ms both}
-  .modal-out.morph-out,.modal-out.morph-out > .card{animation:none}
-  @keyframes mrReveal{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-  @media (prefers-reduced-motion:reduce){
-    .modal.morph-in > .card > *{animation:none}
-    :root.vt-tab::view-transition-old(orbix-page),:root.vt-tab::view-transition-new(orbix-page){animation:none}
-  }
   @media (prefers-reduced-motion:reduce){
     .cd-seg-ind,.cd-seg-opt,.cd-month,.cd-add,.cd-btn,.cd-ib,.cd-tbl td,.cd-search input{transition:none}
     .cd-month:active,.cd-add:active,.cd-btn:active,.cd-ib:active{transform:none}
@@ -1055,7 +1022,7 @@
 .pay-dot.ok{background:#30D158}.pay-dot.bad{background:#FF453A}
 /* Live Sales feed: Order Updates Live column, Pending Live filter, order source picker (3.60) */
 .live-cell{display:inline-flex;align-items:center;gap:8px}
-.live-btn,.live-pill{font:inherit;font-size:12px;font-weight:600;line-height:1;padding:7px 11px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,border-color .15s}
+.live-btn,.live-pill{font:inherit;font-size:12px;font-weight:600;line-height:1;padding:7px 11px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:background-color var(--t-hover),color var(--t-hover),border-color var(--t-hover)}
 .live-btn{background:transparent;color:var(--muted,#71717a);border:1px solid var(--line,#e4e4e7)}
 .live-btn:hover:not(:disabled){color:var(--text,#18181b);border-color:var(--line3,#a1a1aa)}
 .live-btn:disabled{opacity:.45;cursor:not-allowed}
@@ -1122,7 +1089,7 @@
 .cd-name.has-demo{display:flex;align-items:center;min-width:0}.cd-name.has-demo .cd-nm{overflow:hidden;text-overflow:ellipsis;min-width:0}.cd-name.has-demo .demo-tag{flex:none}
 @media (max-width:720px){.demo-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.demo-head{flex-direction:column;gap:8px}}
 /* Order window: click-to-copy CID / phone with an icon that turns into a green check */
-.cpv{position:relative;display:inline-flex;align-items:center;gap:6px;margin:-3px -7px -3px 0;padding:4px 7px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;line-height:1.35;text-align:left;cursor:pointer;transition:background-color .15s ease,color .15s ease}
+.cpv{position:relative;display:inline-flex;align-items:center;gap:6px;margin:-3px -7px -3px 0;padding:4px 7px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;line-height:1.35;text-align:left;cursor:pointer;transition:background-color var(--t-hover),color var(--t-hover)}
 .cpv.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--muted)}
 .cpv>span:first-child{white-space:nowrap}
 .cpv:hover,.cpv:focus-visible,.cpv.done{background:color-mix(in srgb,var(--text) 10%,transparent);color:var(--text)}
@@ -1139,4 +1106,28 @@
 .live-btn.live-removed{color:#d93025;border-color:rgba(217,48,37,.35);border-style:dashed}
 :root[data-theme=dark] .live-btn.live-removed{color:#ff6b61;border-color:rgba(255,107,97,.4)}
 .live-wait{font-size:12px;color:var(--muted,#71717a);white-space:nowrap}
+/* ===== Speed (3.78) =====
+   - Table cells and cards are contained, so hovering or changing one does not lay out the rest. Browsers ignore containment on <tr>, so it sits on the cells.
+   - Long Overview sections off screen are not laid out until scrolled near. */
+.stat,.product,.cd-tbl td,.req-tbl td{contain:layout style}
+#ovUnpaid,#ovSoon,#ovExpired{content-visibility:auto;contain-intrinsic-size:auto 480px}
+/* the page never shifts sideways when its scrollbar comes and goes */
+html{scrollbar-gutter:stable;scrollbar-color:var(--line2) transparent}
+*{scrollbar-width:thin}
+.tabs,.inv-seg{scrollbar-width:none}
+/* selected pills cross-fade */
+.seg button,.seg button.on{transition:background-color var(--t-hover),color var(--t-hover),opacity var(--t-hover),transform var(--t-hover)}
+/* follow-up "more" menu opens and closes softly */
+.fu-more::details-content{opacity:0;transition:opacity var(--t-out),content-visibility 180ms allow-discrete}
+.fu-more[open]::details-content{opacity:1}
+/* loading placeholders */
+.sk{position:relative;display:block;height:12px;border-radius:6px;background:var(--panel2);overflow:hidden}
+.stat .sk{background:var(--line)}
+.sk::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);transform:translateX(-100%);animation:skMove 1.4s ease-in-out infinite}
+:root[data-theme=dark] .sk::after{background:linear-gradient(90deg,transparent,rgba(255,255,255,.07),transparent)}
+@keyframes skMove{to{transform:translateX(100%)}}
+.sk-v{width:45%;height:26px;margin-top:12px}.sk-h{width:180px;height:18px;margin-bottom:18px}
+.sk-row{display:flex;align-items:center;gap:16px;height:60px;border-top:1px solid var(--line)}
+.sk-av{width:36px;height:36px;border-radius:50%;flex:none}.sk-end{width:72px;height:28px;border-radius:999px;margin-left:auto}
+@media (prefers-reduced-motion:reduce){.sk::after{display:none}}
 </style>

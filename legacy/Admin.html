@@ -114,29 +114,44 @@
 </script>
 <?!= include('Shared') ?>
 <script>
-  /* ---------------- motion (Apple-style, transform / opacity only) ----------------
-   * Pop-ups and toasts fade out instead of vanishing. A closing pop-up is renamed to .modal-out first,
+  /* ---------------- motion (transform / opacity only; timings in AdminTheme.html: --t-hover, --t-pop) ----------------
+   * Windows, menus, calendars and toasts fade out instead of vanishing. A closing window is renamed to .modal-out first,
    * so code that looks for the open '.modal' never finds the one that is leaving. */
+  const MOTION_OFF = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const OUT_MS = 180;
+  /** A menu element that is opened again while it is still fading out: cancel the exit */
+  let popBack;
   (function(){
-    const calm = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const orig = Element.prototype.remove;
+    const orig = Element.prototype.remove, OUT = { modal: '', toast: 'toast-out', 'fd-menu': 'pop-out', 'dp-pop': 'pop-out' };
     Element.prototype.remove = function(){
-      const cl = this.classList;
-      if (!cl || calm() || this._leaving || !this.isConnected || !(cl.contains('modal') || cl.contains('toast'))) return orig.call(this);
-      if (cl.contains('modal') && window.morphClose && morphClose(this, () => orig.call(this))) return;
-      this._leaving = true;
-      if (cl.contains('modal')) cl.replace('modal', 'modal-out'); else cl.add('toast-out');
-      setTimeout(() => orig.call(this), 200);
+      const cl = this.classList, kind = cl && Object.keys(OUT).find(k => cl.contains(k));
+      if (!kind || MOTION_OFF() || this._leaving || !this.isConnected) return orig.call(this);
+      if (this.contains(document.activeElement)) document.activeElement.blur();
+      if (kind === 'modal') cl.replace('modal', 'modal-out'); else cl.add(OUT[kind]);
+      this.removeAttribute('data-for');                    // a leaving date popover no longer counts as open
+      this._leaving = setTimeout(() => orig.call(this), OUT_MS);
     };
+    popBack = el => { clearTimeout(el._leaving); el._leaving = 0; el.classList.remove('pop-out'); };
   })();
+  /** Moves a sliding pill to its new place. Size changes at once and the move is played back with transform only (no layout per frame). */
+  function slideInd(ind, x, y, w, h, instant){
+    const a = ind.isConnected && !instant && !MOTION_OFF() ? ind.getBoundingClientRect() : null;
+    ind.getAnimations().forEach(k => k.cancel());
+    ind.style.width = w + 'px'; if (h) ind.style.height = h + 'px';
+    const to = `translate(${x}px, ${y}px)`; ind.style.transform = to;
+    if (!a || !a.width) return;
+    const b = ind.getBoundingClientRect();
+    if (!b.width || (Math.abs(a.left - b.left) < 1 && Math.abs(a.width - b.width) < 1)) return;
+    ind.animate([{ transform: `translate(${x + a.left - b.left}px, ${y + a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})` }, { transform: to }],
+      { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+  }
+  /** Search boxes: the list follows 160 ms after the last key, so typing never waits for it */
+  const debounce = (fn, ms = 160) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   /* sliding pill behind the active tab */
   function tabInd(instant){
     const bar = $('.tabs'), on = $('.tab.on'); if (!bar || !on || !bar.offsetParent) return;
     let ind = $('.tab-ind', bar); if (!ind) { ind = document.createElement('span'); ind.className = 'tab-ind'; bar.prepend(ind); instant = true; }
-    if (instant) ind.classList.add('no-anim');
-    ind.style.width = on.offsetWidth + 'px'; ind.style.height = on.offsetHeight + 'px';
-    ind.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
-    if (instant) { void ind.offsetWidth; ind.classList.toggle('no-anim', false); }
+    slideInd(ind, on.offsetLeft, on.offsetTop, on.offsetWidth, on.offsetHeight, instant);
     bar.classList.add('has-ind');
   }
   window.addEventListener('resize', () => tabInd(true));
@@ -453,129 +468,117 @@
 
   $$('.tab').forEach(t => t.onclick = () => go(t.dataset.tab));
   function go(tab){
-    const from = $('#app > section:not(.hidden)'), to = $('#tab-' + tab);
-    const swap = () => {
-      TAB = tab;
-      if (PEND.has(tab)) RENDER[tab]();
-      $$('#app > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    };
-    /* tab bar + sliding pill update live (outside the transition snapshot) */
+    const to = $('#tab-' + tab), changed = to && to.classList.contains('hidden');
     $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     tabInd();
     const bar = $('.tabs'), on = $('.tab.on');                // phones: keep the active tab in view in the swipeable bar
     if (bar && on && bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
-    spatialZoom(from, to, swap);
-  }
-  /* ---------- Spatial zoom between tabs: outgoing page grows to 1.035 and fades, incoming rises from 0.93 / 7px.
-     View Transition API where supported (both pages on screen together, no blank frame); WAAPI fallback. ---------- */
-  const MOTION_OFF = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const ZOOM_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';   /* 1.5s page transitions (user, Dec 21) */
-  let ZOOM_VT = null;
-  function spatialZoom(from, to, swap){
-    if (!from || !to || from === to || MOTION_OFF()) return swap();
-    const root = document.documentElement, mid = innerHeight / 2;
-    if (document.startViewTransition && !root.classList.contains('vt-morph')) {
-      if (ZOOM_VT) ZOOM_VT.skipTransition();
-      $$('#app > section').forEach(s => s.style.viewTransitionName = '');
-      root.style.setProperty('--zo-old', Math.round(mid - from.getBoundingClientRect().top) + 'px');
-      from.style.viewTransitionName = 'orbix-page';
-      root.classList.add('vt-tab');
-      const vt = ZOOM_VT = document.startViewTransition(() => {
-        from.style.viewTransitionName = '';
-        swap();
-        root.style.setProperty('--zo-new', Math.round(mid - to.getBoundingClientRect().top) + 'px');
-        to.style.viewTransitionName = 'orbix-page';
-      });
-      vt.ready.catch(() => {});
-    vt.finished.finally(() => { to.style.viewTransitionName = ''; if (ZOOM_VT === vt) { ZOOM_VT = null; root.classList.remove('vt-tab'); } });
-      return;
+    TAB = tab;
+    if (!D) skeleton(tab); else if (PEND.has(tab)) RENDER[tab]();
+    $$('#app > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tab));
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (changed && !MOTION_OFF()) {
+      to.getAnimations().forEach(a => a.cancel());
+      to.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
     }
-    swap();
-    to.getAnimations().forEach(a => a.cancel());
-    to.style.transformOrigin = `50% ${Math.round(mid - to.getBoundingClientRect().top)}px`;
-    to.animate([{ opacity: 0, transform: 'translateY(7px) scale(0.93)' }, { opacity: 1, transform: 'none' }], { duration: 1500, easing: ZOOM_EASE });
   }
-
-  /* ---------- Shared-element container morph: the clicked row / card grows into the detail window and
-     shrinks back into it on close (View Transition API; plain pop-up animation where unsupported). ---------- */
-  let MORPH_CLICK = null, MORPH_VT = null;
-  const MORPH_BOX = 'tr, .rl-row, .fu-card, .fc-card, .acc-card, .oline, .cv-card';
-  document.addEventListener('click', e => {
-    const b = e.target.closest && e.target.closest('button, a, [role=button]');
-    if (!b || b.closest('.modal-out')) { MORPH_CLICK = null; return; }
-    const attr = [...b.attributes].find(a => /^data-(?!tip|close|k$|pk$)/.test(a.name) && a.value);
-    MORPH_CLICK = { el: b, t: performance.now(), sel: attr ? `[${attr.name}="${CSS.escape(attr.value)}"]` : '' };
-  }, true);
-  const morphBoxOf = b => { const box = b.closest(MORPH_BOX); return box && !box.closest('.tabs') ? box : b; };
-  const visibleBox = el => { if (!el || !el.isConnected || !el.offsetParent) return false; const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
-  function morphSource(){
-    const c = MORPH_CLICK; MORPH_CLICK = null;
-    if (!c || performance.now() - c.t > 900 || !c.el.isConnected) return null;
-    const box = morphBoxOf(c.el); return visibleBox(box) ? { box, sel: c.sel, inModal: !!c.el.closest('.modal') } : null;
-  }
-  function findSource(src){
-    if (src.box.isConnected && visibleBox(src.box) && !src.box.closest('.modal-out')) return src.box;
-    if (!src.sel) return null;
-    const b = [...document.querySelectorAll(src.sel)].find(x => !x.closest('.modal, .modal-out') && x.offsetParent);
-    const box = b && morphBoxOf(b); return visibleBox(box) ? box : null;
-  }
-  const morphRadius = el => Math.min(24, parseFloat(getComputedStyle(el).borderTopLeftRadius) || (el.tagName === 'TR' ? 10 : 12));   // pill buttons (999px) would morph as an oval
+  /* Windows open from the point that was clicked (transform-origin only; the 200 ms scale + fade is in AdminTheme.html) */
+  let CLICK_AT = null;
+  document.addEventListener('click', e => { CLICK_AT = e.detail ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; }, true);
   const baseModal = modal;
   modal = function(html){
-    const src = !MOTION_OFF() && document.startViewTransition ? morphSource() : null;
-    if (!src || src.inModal) return baseModal(html);
-    const root = document.documentElement;
-    if (MORPH_VT) MORPH_VT.skipTransition();
-    if (ZOOM_VT) ZOOM_VT.skipTransition();
-    const m = baseModal(html), card = m.firstElementChild;
-    m.classList.add('morph-in'); m.style.visibility = 'hidden';       // old snapshot = page without the window
-    m._morph = src;
-    root.style.setProperty('--mr-a', morphRadius(src.box) + 'px');
-    root.style.setProperty('--mr-b', getComputedStyle(card).borderTopLeftRadius);
-    src.box.style.viewTransitionName = 'orbix-morph';
-    root.classList.add('vt-morph'); root.classList.remove('vt-back');
-    const vt = MORPH_VT = document.startViewTransition(() => {
-      src.box.style.viewTransitionName = '';
-      m.style.visibility = '';
-      card.style.viewTransitionName = 'orbix-morph';
-    });
-    vt.ready.catch(() => {});
-    vt.finished.finally(() => { card.style.viewTransitionName = ''; if (MORPH_VT === vt) { MORPH_VT = null; root.classList.remove('vt-morph', 'vt-back'); } });
+    const m = baseModal(html), c = CLICK_AT;
+    if (c && performance.now() - c.t < 900) m.firstElementChild.style.transformOrigin = `calc(50% + ${Math.round(c.x - innerWidth / 2)}px) ${Math.round(c.y - 30)}px`;
     return m;
   };
-  /* called by the remove() patch; returns false to fall back to the normal fade-out */
-  window.morphClose = function(m, reallyRemove){
-    const src = m._morph; if (!src || !document.startViewTransition) return false;
-    const box = findSource(src), card = m.firstElementChild; if (!box || !card) return false;
-    const root = document.documentElement;
-    if (MORPH_VT) MORPH_VT.skipTransition();
-    if (ZOOM_VT) ZOOM_VT.skipTransition();
-    m._leaving = true; m.classList.replace('modal', 'modal-out'); m.classList.add('morph-out');
-    root.style.setProperty('--mr-a', morphRadius(box) + 'px');
-    root.style.setProperty('--mr-b', getComputedStyle(card).borderTopLeftRadius);
-    card.style.viewTransitionName = 'orbix-morph';
-    root.classList.add('vt-morph', 'vt-back');
-    const vt = MORPH_VT = document.startViewTransition(() => {
-      reallyRemove();
-      box.style.viewTransitionName = 'orbix-morph';
+
+  /* ---------- Loading placeholders: shown only while there is nothing to show yet. A refresh keeps the current rows on screen. ---------- */
+  const skLines = n => Array.from({ length: n }, (_, i) => `<div class="sk-row"><span class="sk sk-av"></span><span class="sk" style="width:${[26, 32, 22, 29][i % 4]}%"></span><span class="sk" style="width:${[30, 24, 34, 27][i % 4]}%"></span><span class="sk sk-end"></span></div>`).join('');
+  const skCards = n => `<div class="grid g5" style="margin-bottom:14px">${'<div class="stat"><span class="sk" style="width:60%"></span><span class="sk sk-v"></span></div>'.repeat(n)}</div>`;
+  const skBox = html => `<div class="sk-wrap" role="status" aria-label="Loading">${html}</div>`;
+  const skCard = n => `<div class="card"><span class="sk sk-h"></span>${skLines(n)}</div>`;
+  function skeleton(tab){ const s = $('#tab-' + tab); if (s && !s.firstElementChild) s.innerHTML = skBox((tab === 'overview' ? skCards(10) : '') + skCard(tab === 'overview' ? 4 : 8)); }
+
+  /* ---------- Table rows: only what changed is touched ----------
+     Rows are matched by key and reused when their HTML is the same, and new rows get their handlers from bind([tr, ...]).
+     Long lists draw ROWS_FIRST rows and add ROWS_MORE at a time ahead of the scroll, so filtering and scrolling cost the same with 50 or 5,000 rows. */
+  const ROWS_FIRST = 60, ROWS_MORE = 20;
+  const rowsIO = window.IntersectionObserver && new IntersectionObserver(es => es.forEach(e => {
+    const b = e.target.parentNode; if (e.isIntersecting && b && b._rows) { rowsIO.unobserve(e.target); moreRows(b); }
+  }), { rootMargin: '1500px 0px' });
+  /** opts: { key(item), html(item), bind(newRows), empty } · reset = a filter changed, start again from the top rows */
+  function setRows(body, list, opts, reset){
+    const o = body._rows; body._rows = { list, opts, n: o && !reset ? o.n : ROWS_FIRST, map: (o && o.map) || new Map() };
+    if (reset) pinCols(body.closest('table'), false);
+    drawRows(body);
+  }
+  /** Row HTML for comparing: logo gradients get a new id number on every draw, which is not a change */
+  const rowSig = h => h.replace(/(\bid="|url\(#|href="#)([\w.-]+?)-\d+(?=[")])/g, '$1$2');
+  function drawRows(body){
+    const { list, opts, n, map } = body._rows, next = new Map(), fresh = [], show = rowsIO ? list.slice(0, n) : list;
+    if (!show.length) { body.innerHTML = opts.empty; body._rows.map = next; return; }
+    const tpl = document.createElement('template'), rows = show.map((x, i) => {
+      let k = String(opts.key(x)); if (next.has(k)) k += '#' + i;
+      const html = opts.html(x), sig = rowSig(html), old = map.get(k), row = old && old.sig === sig && old.tr.parentNode === body ? old : { html, sig, tr: null };
+      next.set(k, row); if (!row.tr) fresh.push(row); return row;
     });
-    vt.ready.catch(() => {});
-    vt.finished.finally(() => { box.style.viewTransitionName = ''; if (MORPH_VT === vt) { MORPH_VT = null; root.classList.remove('vt-morph', 'vt-back'); } });
-    return true;
-  };
+    if (fresh.length) { tpl.innerHTML = fresh.map(r => r.html).join(''); [...tpl.content.children].forEach((tr, i) => { fresh[i].tr = tr; }); }
+    let at = body.firstElementChild;
+    const keep = new Set(rows.map(r => r.tr));
+    while (at && !keep.has(at)) { const x = at.nextElementSibling; at.remove(); at = x; }
+    rows.forEach(r => {
+      if (r.tr === at) { do { const x = at.nextElementSibling; if (at !== r.tr) at.remove(); at = x; } while (at && !keep.has(at)); }
+      else body.insertBefore(r.tr, at);
+    });
+    while (at) { const x = at.nextElementSibling; if (!keep.has(at)) at.remove(); at = x; }
+    body._rows.map = next;
+    if (fresh.length) opts.bind(fresh.map(r => r.tr));
+    if (rowsIO && list.length > show.length) rowsIO.observe(body.lastElementChild);
+  }
+  /** Columns keep their width while more rows load. Released on a new filter, a resize, or when a new row needs more room. */
+  function pinCols(table, on){
+    if (!on) { if (table._pin) { table._pin = false; table.style.tableLayout = table.style.minWidth = ''; $$('thead th', table).forEach(h => { h.style.width = ''; }); } return; }
+    if (table._pin || !table.offsetWidth || getComputedStyle(table).tableLayout === 'fixed') return;
+    const w = table.getBoundingClientRect().width, ths = $$('thead th', table), ws = ths.map(h => h.getBoundingClientRect().width);
+    ths.forEach((h, i) => { h.style.width = ws[i] / w * 100 + '%'; }); table.style.minWidth = w + 'px'; table.style.tableLayout = 'fixed'; table._pin = true;
+  }
+  addEventListener('resize', () => $$('#app table').forEach(t => pinCols(t, false)));
+  /** Adds the next rows at the end; the rows already there are not touched */
+  function moreRows(body){
+    const o = body._rows, add = o.list.slice(o.n, o.n + ROWS_MORE); if (!add.length) return;
+    const tpl = document.createElement('template'), html = add.map(o.opts.html); tpl.innerHTML = html.join('');
+    const trs = [...tpl.content.children];
+    add.forEach((x, i) => { let k = String(o.opts.key(x)); if (o.map.has(k)) k += '#' + (o.n + i); o.map.set(k, { sig: rowSig(html[i]), tr: trs[i] }); });
+    const table = body.closest('table'); pinCols(table, true);
+    o.n += ROWS_MORE; body.append(...trs); o.opts.bind(trs);
+    if (table._pin && trs.some(tr => [...tr.children].some(td => td.scrollWidth > td.clientWidth + 1))) pinCols(table, false);
+    if (o.list.length > o.n) rowsIO.observe(body.lastElementChild);
+  }
+  /** Selects one button of a .seg group; returns a function that puts the old choice back */
+  function segPick(b){ const was = $('.on', b.parentNode), set = x => [...b.parentNode.children].forEach(y => y.classList.toggle('on', y === x)); set(b); return () => set(was); }
+  /** Elements matching sel inside a selector string or a list of rows */
+  const inScope = (scope, sel) => typeof scope === 'string' ? $$(scope + ' ' + sel) : scope.flatMap(el => $$(sel, el));
+  /** Lower-case search text of a record, built once per record (records are replaced on every refresh) */
+  const HAY = new WeakMap();
+  const hay = (r, make) => { let h = HAY.get(r); if (h === undefined) HAY.set(r, h = make().join(' ').toLowerCase()); return h; };
 
   async function load(){
+    if (!D) skeleton(TAB);
     try { D = await api('adminDashboard'); renderAll(); }
-    catch (e) { toast(errMsg(e)); }
+    catch (e) {
+      toast(errMsg(e));
+      const sk = !D && $$('#app .sk-wrap');
+      if (sk) sk.forEach(x => { x.outerHTML = `<div class="card"><p style="margin:0 0 12px">Could not load your data. ${esc(errMsg(e))}</p><button type="button" class="btn sm" data-retry>Try again</button></div>`; });
+      $$('#app [data-retry]').forEach(b => b.onclick = () => { $$('#app > section').forEach(s => { if ($('[data-retry]', s)) s.innerHTML = ''; }); load(); });
+    }
   }
   function renderAll(){
     $('#foot').innerHTML = footerLine();
     const nNew = D.requests.filter(r => r.status === 'Processing').length;
     $('#reqCount').innerHTML = nNew ? `<span class="badge b-Unpaid">${nNew}</span>` : '';
     tabInd(true);
-    /* Smooth frames: draw the tab on screen now, the hidden tabs one per task afterwards (no single long freeze).
-       go() draws a still-pending tab before showing it. */
+    /* Smooth frames: draw the tab on screen now, the hidden tabs one at a time while the browser is idle.
+       go() draws a still-pending tab before showing it. Report and Settings ask the server for more, so they wait until opened. */
     Object.keys(RENDER).forEach(t => PEND.add(t));
     if (RENDER[TAB]) RENDER[TAB]();
     pumpRender();
@@ -586,8 +589,12 @@
   const PEND = new Set(); let pumping = false;
   function pumpRender(){
     if (pumping) return; pumping = true;
-    const step = () => { const t = PEND.values().next().value; if (t === undefined) { pumping = false; return; } RENDER[t](); setTimeout(() => { warm(t); setTimeout(step, 0); }, 0); };
-    setTimeout(step, 0);
+    const idle = window.requestIdleCallback ? f => requestIdleCallback(f) : f => setTimeout(f, 60);
+    const step = () => {
+      const t = [...PEND].find(x => x !== 'reports' && x !== 'settings'); if (t === undefined) { pumping = false; return; }
+      RENDER[t](); idle(() => { warm(t); idle(step); });
+    };
+    idle(step);
   }
   /* lay a hidden tab out once, invisibly, while nothing is happening: the first real visit then skips the slow
      first-time text layout (about 100 ms on a mid-range phone) */
@@ -609,7 +616,14 @@
   });
   const allServices = extra => [...new Set([...(D ? D.products.map(p => p.name) : []), ...CFG.services, ...(extra ? [extra] : [])])];
 
-  const custOf = cid => D.customers.find(c => c.cid === cid) || { cid, name: '?' };
+  let CUST_BY = new Map(), CUST_SRC = null, CUST_LEN = -1;
+  const custOf = cid => {
+    if (D.customers !== CUST_SRC || D.customers.length !== CUST_LEN) {
+      CUST_BY = new Map(); CUST_SRC = D.customers; CUST_LEN = CUST_SRC.length;
+      CUST_SRC.forEach(c => { if (!CUST_BY.has(c.cid)) CUST_BY.set(c.cid, c); });
+    }
+    return CUST_BY.get(cid) || { cid, name: '?' };
+  };
   /* Demo data (Settings → Demo data): rows flagged isDemo, or anything that belongs to a demo customer. Admin only, never on the store. */
   const isDemoRow = x => !!x && (x.isDemo === 'true' || (!!x.cid && /^CID-(DEMO|COMP)\d{2}$/.test(x.cid) && D.customers.some(c => c.cid === x.cid && c.isDemo === 'true')));
   const demoTag = x => isDemoRow(x) ? '<span class="demo-tag" title="Demo data. Settings → Demo data → Clear demo data removes it.">DEMO</span>' : '';
@@ -985,7 +999,7 @@
     const moneyPct = (a, b) => (b > 0 ? Math.round(Math.max(0, a || 0) / b * 100) : 0) + '%';
     const salesChange = !s.lastMonthSales ? (s.monthSales ? 'New' : '0%')
       : ((d => (d > 0 ? '▲ ' : d < 0 ? '▼ ' : '') + Math.abs(d) + '%')(Math.round(((s.monthSales || 0) - s.lastMonthSales) / s.lastMonthSales * 100)));
-    $('#tab-overview').innerHTML = `
+    const ovHtml = `
       <div class="grid g5" style="margin-bottom:14px">
         <div class="stat click" onclick="go('customers')"><div class="k">Total customers</div><div class="v">${s.totalCustomers ?? D.customers.length}</div><div class="sub">everyone registered</div></div>
         <div class="stat click" onclick="go('customers')"><div class="k">Active customers</div><div class="v">${s.activeSubs ?? s.customers ?? 0}</div><div class="sub">bought in the last ${CFG.activeDays || 40} days</div></div>
@@ -1033,6 +1047,8 @@
 
       ${ovExpired}
 `;
+    const ovEl = $('#tab-overview'); if (ovEl._html === ovHtml && ovEl.firstElementChild) return;   // nothing changed since the last refresh
+    ovEl._html = ovHtml; ovEl.innerHTML = ovHtml;
     const sdg = $('#sendDigest'); if (sdg) sdg.onclick = e => busy(e.currentTarget, async () => {
       try { await api('adminSendDigest'); toast('Digest sent to your email'); } catch (err) { toast(errMsg(err)); }
     });
@@ -1074,18 +1090,18 @@
 
   /* shared row-button handlers */
   function bindCommon(scope){
-    $$(scope + ' [data-remind]').forEach(b => b.onclick = () => busy(b, async () => {
+    inScope(scope, '[data-remind]').forEach(b => b.onclick = () => busy(b, async () => {
       try { await api('adminSendReminder', b.dataset.remind); toast('Reminder email sent'); await load(); } catch (e) { toast(errMsg(e)); }
     }));
-    $$(scope + ' [data-renew]').forEach(b => b.onclick = () => startRenew(b.dataset.renew));
-    $$(scope + ' [data-mail]').forEach(b => b.onclick = () => emailModal(b.dataset.mail, b.dataset.subj, b.dataset.msg));
-    $$(scope + ' [data-rmail]').forEach(b => b.onclick = () => busy(b, async () => {
+    inScope(scope, '[data-renew]').forEach(b => b.onclick = () => startRenew(b.dataset.renew));
+    inScope(scope, '[data-mail]').forEach(b => b.onclick = () => emailModal(b.dataset.mail, b.dataset.subj, b.dataset.msg));
+    inScope(scope, '[data-rmail]').forEach(b => b.onclick = () => busy(b, async () => {
       try { const id = b.dataset.rmail, d = await api('adminRenewalDraft', id); emailModal(d.cid, d.subject, d.text, d.whatsapp, () => markSent(id, 'Email')); } catch (e) { toast(errMsg(e)); }
     }));
-    $$(scope + ' [data-rwa]').forEach(b => b.onclick = () => busy(b, async () => {
+    inScope(scope, '[data-rwa]').forEach(b => b.onclick = () => busy(b, async () => {
       try { const d = await api('adminRenewalDraft', b.dataset.rwa); window.open(waUrl(d.phone, d.whatsapp), '_blank'); } catch (e) { toast(errMsg(e)); }
     }));
-    $$(scope + ' [data-view]').forEach(b => b.onclick = () => openInvoice(b.dataset.view));
+    inScope(scope, '[data-view]').forEach(b => b.onclick = () => openInvoice(b.dataset.view));
   }
 
   /** Compose an email from your Gmail to a customer */
@@ -1271,7 +1287,7 @@
     box.classList.add('cp-done'); setTimeout(() => box.classList.remove('cp-done'), 700);
   }, true);
   function bindCopy(scope){
-    $$(scope + ' [data-copy]').forEach(b => b.onclick = e => {
+    inScope(scope, '[data-copy]').forEach(b => b.onclick = e => {
       e.stopPropagation();
       const t = b.dataset.copy;
       (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied: ' + t), () => {
@@ -1318,7 +1334,7 @@
     const q = ($('#custQ')?.value || '').trim().toLowerCase(), inDates = dateTest(CUST_D);
     return D.customers.filter(c => (CUST_F === 'all' || (CUST_F === 'active' ? isActiveCust(c) : !isActiveCust(c))) &&
       inDates(c.lastPurchase) &&
-      (!q || [c.cid, c.name, c.repName, c.whatsapp, c.messenger, c.email, c.emails].join(' ').toLowerCase().includes(q)))
+      (!q || hay(c, () => [c.cid, c.name, c.repName, c.whatsapp, c.messenger, c.email, c.emails]).includes(q)))
       .sort((a, b) => lastAct(b).localeCompare(lastAct(a)) || String(b.registeredAt).localeCompare(String(a.registeredAt)));
   }
   function custRow(c){
@@ -1337,14 +1353,12 @@
         <button type="button" class="cd-btn inv" data-bill="${esc(c.cid)}" aria-label="Create invoice for ${esc(c.name)}">Invoice</button>
         <button type="button" class="cd-btn view" data-cview="${esc(c.cid)}" data-tip="View customer" aria-label="View customer ${esc(c.name)}">${ICON_EYE}</button></div></td></tr>`;
   }
-  /** Moves the segmented control's pill under the chosen option (position + width animate in CSS) */
+  /** Moves the segmented control's pill under the chosen option */
   function cdSegInd(instant){
     const seg = $('#custSeg'), on = seg && seg.querySelector('.cd-seg-opt.on'), ind = seg && seg.querySelector('.cd-seg-ind'); if (!on || !ind || !on.offsetWidth) return;
-    if (instant) ind.style.transition = 'none';
-    ind.style.width = on.offsetWidth + 'px'; ind.style.transform = `translateX(${on.offsetLeft}px)`;
-    if (instant) { ind.offsetWidth; ind.style.transition = ''; }
+    slideInd(ind, on.offsetLeft, 0, on.offsetWidth, 0, instant);
   }
-  /** Redraw counts, rows, info line and footer for the current filters */
+  /** Redraw counts, rows, info line and footer for the current filters. fade: true / false = a filter changed, null = data refresh */
   function custUpdate(fade){
     const list = custFiltered(), total = D.customers.length;
     const counts = { all: total, active: D.customers.filter(isActiveCust).length, inactive: D.customers.filter(c => !isActiveCust(c)).length };
@@ -1352,11 +1366,12 @@
     $('#custN').textContent = `${list.length} customer${list.length === 1 ? '' : 's'}`;
     $('#custShow').textContent = `Showing ${list.length} of ${total} customer${total === 1 ? '' : 's'}`;
     const body = $('#custBody');
-    body.innerHTML = list.map(custRow).join('') || `<tr class="cd-empty"><td colspan="7">${D.customers.length ? 'No customers match these filters.' : 'No customers yet.'}</td></tr>`;
-    if (fade && !MOTION_OFF()) body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
-    bindCopy('#custBody');
+    setRows(body, list, { key: c => c.cid, html: custRow, bind: bindCopy,
+      empty: `<tr class="cd-empty"><td colspan="7">${D.customers.length ? 'No customers match these filters.' : 'No customers yet.'}</td></tr>` }, fade !== null);
+    if (fade && !MOTION_OFF()) body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
   }
   function renderCustomers(){
+    if ($('#custBody')) return custUpdate(null);          // toolbar is drawn once; a refresh only updates rows and counts
     const q = $('#custQ')?.value || '';
     $('#tab-customers').innerHTML = `
       <div class="cd" role="region" aria-label="Customer directory">
@@ -1395,7 +1410,8 @@
     };
     bindDate(CUST_DP);
     const qi = $('#custQ'), lab = qi.closest('.cd-search');
-    qi.oninput = () => { lab.classList.toggle('has', !!qi.value); custUpdate(false); };
+    const search = debounce(() => custUpdate(false));
+    qi.oninput = () => { lab.classList.toggle('has', !!qi.value); search(); };
     qi.onkeydown = e => { if (e.key === 'Escape' && qi.value) { e.preventDefault(); $('#custClear').click(); } };
     $('#custClear').onclick = e => { e.preventDefault(); qi.value = ''; lab.classList.remove('has'); custUpdate(true); qi.focus(); };
     $('#addCust').onclick = () => customerModal();
@@ -2010,7 +2026,7 @@
         else if (ch.tagName === 'OPTION') html += opt(ch);
       });
       menu.innerHTML = html || '<div class="fd-empty">No options</div>';
-      menu.dataset.theme = ''; document.body.appendChild(menu);
+      popBack(menu); menu.dataset.theme = ''; document.body.appendChild(menu);
       wrap.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
       place(); FD_OPEN = close;
       document.addEventListener('pointerdown', onDoc, true); addEventListener('scroll', onScroll, true); addEventListener('resize', place);
@@ -2462,11 +2478,44 @@
   /* ---------------- INVOICES ---------------- */
   let INV_ST = '';   // invoice status filter: '' = all
   const INV_STATUSES = [['', 'All status'], ['Unpaid', 'Unpaid'], ['Partial', 'Partial'], ['Paid', 'Paid']];
+  /** The toolbar is drawn once; search, status and refreshes only touch rows and totals */
   function renderInvoices(){
+    if ($('#invRows')) return invUpdate(true);
+    $('#tab-invoices').innerHTML = `
+      <div id="rnWrap"></div>
+      <div class="card">
+        <div class="row" style="margin-bottom:12px">
+          <input id="invQ" placeholder="Search OID, invoice, CID, name, service…" style="max-width:320px">
+          <div id="invSt" class="inv-seg" role="radiogroup" aria-label="Invoice status"><span class="inv-seg-ind" aria-hidden="true"></span>${INV_STATUSES.map(([v, l]) => `<button type="button" role="radio" class="inv-seg-opt" data-st="${v}">${v ? `<span class="inv-dot st-${v.toLowerCase()}" aria-hidden="true"></span>` : ''}<span>${l}</span></button>`).join('')}</div>
+          <span class="muted" id="invSum"></span>
+        </div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="hide-sm">Items</th><th class="hide-sm">Method</th><th>Total</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody id="invRows"></tbody></table></div>
+      </div>`;
+    $('#invQ').oninput = debounce(() => invUpdate());
+    const seg = $('#invSt'), segBtns = [...seg.querySelectorAll('.inv-seg-opt')];
+    const mark = instant => {
+      segBtns.forEach(b => { const on = b.dataset.st === INV_ST; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+      const on = seg.querySelector('.on'); if (on && on.offsetWidth) slideInd(seg.querySelector('.inv-seg-ind'), on.offsetLeft, on.offsetTop, on.offsetWidth, on.offsetHeight, instant);
+    };
+    const pickSt = v => { if (v === INV_ST) return; INV_ST = v; mark(); invUpdate(); segBtns.find(b => b.dataset.st === v)?.focus(); };
+    segBtns.forEach(b => b.onclick = () => pickSt(b.dataset.st));
+    seg.onkeydown = e => {
+      const i = segBtns.indexOf(document.activeElement); if (i < 0) return;
+      const n = segBtns.length, k = e.key;
+      const j = k === 'ArrowRight' || k === 'ArrowDown' ? (i + 1) % n : k === 'ArrowLeft' || k === 'ArrowUp' ? (i - 1 + n) % n : k === 'Home' ? 0 : k === 'End' ? n - 1 : -1;
+      if (j < 0) return; e.preventDefault(); pickSt(segBtns[j].dataset.st);
+    };
+    mark(true); if (window.ResizeObserver) new ResizeObserver(() => mark(true)).observe(seg);
+    invUpdate();
+  }
+  const invRow = b => `<tr><td class="mono nowrap">${esc(b.invoiceId)}${b.orderId ? `<div>${oidTag(b.orderId, 'sm')}</div>` : ''}<div class="muted">${esc(String(b.date).slice(0,10))}</div></td>
+          <td><b>${esc(b.name)}</b>${demoTag(b)}<div class="muted mono">${esc(b.cid)}</div></td>
+          <td class="hide-sm" style="max-width:280px"><div class="pl-cell">${invLogos(b)}<div>${esc(b.itemsText)}</div></div></td><td class="hide-sm">${methodBadge(b.method)}</td>
+          <td>${money(b.total)}<div class="muted" style="font-size:11px">profit ${money(b.profit)}</div></td><td>${money(b.due)}</td><td>${badge(b.status)}</td>
+          <td class="right"><button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" title="View" aria-label="View">${ICON_EYE}</button></td></tr>`;
+  function invUpdate(refresh){
     const q = ($('#invQ')?.value || '').toLowerCase(), st = INV_ST;
-    const segFocus = !!document.activeElement?.closest?.('#invSt');
-    const list = D.invoices.filter(b => (!st || b.status === st) && (!q || [b.invoiceId, b.orderId, b.cid, b.name, b.itemsText].join(' ').toLowerCase().includes(q)));
-    const keepFocus = document.activeElement?.id === 'invQ';
+    const list = D.invoices.filter(b => (!st || b.status === st) && (!q || hay(b, () => [b.invoiceId, b.orderId, b.cid, b.name, b.itemsText]).includes(q)));
     // Renewal invoices: opened by a reminder, not a sale yet (never in the totals above or in reports)
     const rn = st === 'Paid' || st === 'Partial' ? [] : (D.renewals || []).filter(r => !q || [r.renewalNo, r.cid, r.name, r.plan].join(' ').toLowerCase().includes(q));
     const rnCard = rn.length ? `<div class="card rn-card" id="rnCard">
@@ -2480,37 +2529,9 @@
           <td class="right"><div class="row rn-acts"><button type="button" class="btn ghost sm" data-copy="${esc(r.url)}">Copy link</button>
             <a class="btn ghost sm icon-only" target="_blank" rel="noopener" href="${esc(r.url)}" title="Open the customer's page" aria-label="Open the customer's page">${ICON_EYE}</a>
             <button type="button" class="btn sm" data-paid="${esc(r.subId)}">Mark paid</button></div></td></tr>`).join('')}</tbody></table></div></div>` : '';
-    $('#tab-invoices').innerHTML = `
-      ${rnCard}
-      <div class="card">
-        <div class="row" style="margin-bottom:12px">
-          <input id="invQ" placeholder="Search OID, invoice, CID, name, service…" value="${esc(q)}" style="max-width:320px">
-          <div id="invSt" class="inv-seg" role="radiogroup" aria-label="Invoice status">${INV_STATUSES.map(([v, l]) => `<button type="button" role="radio" class="inv-seg-opt${st === v ? ' on' : ''}" data-st="${v}" aria-checked="${st === v}" tabindex="${st === v ? 0 : -1}">${v ? `<span class="inv-dot st-${v.toLowerCase()}" aria-hidden="true"></span>` : ''}<span>${l}</span></button>`).join('')}</div>
-          <span class="muted">${list.length} invoice(s) · due ${money(list.reduce((s, b) => s + b.due, 0))}</span>
-        </div>
-        <div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="hide-sm">Items</th><th class="hide-sm">Method</th><th>Total</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>
-        ${list.map(b => `<tr><td class="mono nowrap">${esc(b.invoiceId)}${b.orderId ? `<div>${oidTag(b.orderId, 'sm')}</div>` : ''}<div class="muted">${esc(String(b.date).slice(0,10))}</div></td>
-          <td><b>${esc(b.name)}</b>${demoTag(b)}<div class="muted mono">${esc(b.cid)}</div></td>
-          <td class="hide-sm" style="max-width:280px"><div class="pl-cell">${invLogos(b)}<div>${esc(b.itemsText)}</div></div></td><td class="hide-sm">${methodBadge(b.method)}</td>
-          <td>${money(b.total)}<div class="muted" style="font-size:11px">profit ${money(b.profit)}</div></td><td>${money(b.due)}</td><td>${badge(b.status)}</td>
-          <td class="right"><button class="btn ghost sm icon-only" data-view="${esc(b.invoiceId)}" title="View" aria-label="View">${ICON_EYE}</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No invoices.</td></tr>'}
-        </tbody></table></div>
-      </div>`;
-    $('#invQ').oninput = renderInvoices;
-    $$('#rnCard [data-paid]').forEach(b => b.onclick = () => startRenew(b.dataset.paid, true));
-    bindCopy('#rnCard');
-    const seg = $('#invSt'), segBtns = [...seg.querySelectorAll('.inv-seg-opt')];
-    const pickSt = v => { if (v === INV_ST) return; INV_ST = v; renderInvoices(); $('#invSt .inv-seg-opt.on')?.focus(); };
-    segBtns.forEach(b => b.onclick = () => pickSt(b.dataset.st));
-    seg.onkeydown = e => {
-      const i = segBtns.indexOf(document.activeElement); if (i < 0) return;
-      const n = segBtns.length, k = e.key;
-      const j = k === 'ArrowRight' || k === 'ArrowDown' ? (i + 1) % n : k === 'ArrowLeft' || k === 'ArrowUp' ? (i - 1 + n) % n : k === 'Home' ? 0 : k === 'End' ? n - 1 : -1;
-      if (j < 0) return; e.preventDefault(); pickSt(segBtns[j].dataset.st);
-    };
-    if (segFocus) $('#invSt .inv-seg-opt.on')?.focus();
-    if (keepFocus) { const i = $('#invQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
-    bindCommon('#tab-invoices');
+    const rnEl = $('#rnWrap'); if (rnEl._html !== rnCard) { rnEl._html = rnCard; rnEl.innerHTML = rnCard; $$('#rnCard [data-paid]').forEach(b => b.onclick = () => startRenew(b.dataset.paid, true)); bindCopy('#rnCard'); }
+    $('#invSum').textContent = `${list.length} invoice(s) · due ${money(list.reduce((s, b) => s + b.due, 0))}`;
+    setRows($('#invRows'), list, { key: b => b.invoiceId, html: invRow, bind: bindCommon, empty: '<tr><td colspan="8" class="muted">No invoices.</td></tr>' }, !refresh);
   }
 
   function openInvoice(id){
@@ -2573,21 +2594,7 @@
   const subBadge = s => { const k = subCat(s); return `<span class="badge sb-${k}">${SUB_CAT_LABEL[k]}</span>`; };
   const subNum = s => Number(String(s.subId || '').replace(/\D/g, '')) || 0;
   function subMatch(s, f){ return f === 'all' || subCat(s) === f; }
-  function renderSubs(){
-    const q = ($('#subQ')?.value || '').toLowerCase();
-    const list = D.subscriptions.filter(s => subMatch(s, SUB_F) &&
-      (!q || [s.subId, s.cid, s.name, s.service, s.plan].join(' ').toLowerCase().includes(q)))
-      .sort((a, b) => subNum(b) - subNum(a) || String(b.startDate).localeCompare(String(a.startDate)));   // latest added first
-    const keepFocus = document.activeElement?.id === 'subQ';
-    $('#tab-subs').innerHTML = `
-      <div class="card">
-        <div class="row" style="margin-bottom:10px">
-          <input id="subQ" placeholder="Search name, CID, plan…" value="${esc(q)}" style="width:240px">
-          <select id="subF" aria-label="Status" style="width:auto;min-width:210px">${SUB_FILTERS.map(([v, l]) => `<option value="${v}" ${SUB_F === v ? 'selected' : ''}>${l} (${D.subscriptions.filter(s => subMatch(s, v)).length})</option>`).join('')}</select>
-          <span class="muted">${list.length} subscription(s)</span>
-        </div>
-        <div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Plan</th><th>Expiry</th><th>Status</th><th class="hide-sm">Last reminder</th><th></th></tr></thead><tbody>
-        ${list.map(s => { const c = custOf(s.cid); return `<tr>
+  const subRow = s => { const c = custOf(s.cid); return `<tr>
           <td><b>${esc(s.name)}</b>${demoTag(s)}<div class="muted mono">${esc(s.cid)}</div></td>
           <td>${svcCell(s.service, s.plan, `<div class="muted">${money(s.price)}</div>`)}</td>
           <td>${esc(s.expiryDate)}<div class="muted">${s.daysLeft == null ? '' : s.daysLeft >= 0 ? s.daysLeft + ' day(s) left' : 'expired ' + (-s.daysLeft) + ' day(s) ago'}</div></td>
@@ -2600,17 +2607,39 @@
               <button class="btn sm" data-renew="${esc(s.subId)}">Renew</button>
               <button class="btn ghost sm" data-cancel="${esc(s.subId)}">Cancel</button>`
             : `<button class="btn ghost sm" data-reactivate="${esc(s.subId)}">Reactivate</button>`}
-          </div></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No subscriptions here.</td></tr>'}
-        </tbody></table></div>
+          </div></td></tr>`; };
+  /** The toolbar is drawn once; search, status and refreshes only touch rows and counts */
+  function renderSubs(){
+    if (!$('#subRows')) {
+      $('#tab-subs').innerHTML = `
+      <div class="card">
+        <div class="row" style="margin-bottom:10px">
+          <input id="subQ" placeholder="Search name, CID, plan…" style="width:240px">
+          <select id="subF" aria-label="Status" style="width:auto;min-width:210px">${SUB_FILTERS.map(([v, l]) => `<option value="${v}" ${SUB_F === v ? 'selected' : ''}>${l} (0)</option>`).join('')}</select>
+          <span class="muted" id="subN"></span>
+        </div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Plan</th><th>Expiry</th><th>Status</th><th class="hide-sm">Last reminder</th><th></th></tr></thead><tbody id="subRows"></tbody></table></div>
       </div>`;
-    $('#subF').onchange = e => { SUB_F = e.target.value; renderSubs(); }; fdrop($('#subF'));
-    $('#subQ').oninput = renderSubs;
-    if (keepFocus) { const i = $('#subQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
-    bindCommon('#tab-subs');
-    $$('#tab-subs [data-sview]').forEach(b => b.onclick = () => subView(b.dataset.sview));
+      $('#subF').onchange = e => { SUB_F = e.target.value; subUpdate(); }; fdrop($('#subF'));
+      $('#subQ').oninput = debounce(() => subUpdate());
+    }
+    [...$('#subF').options].forEach((o, i) => { const [v, l] = SUB_FILTERS[i], t = `${l} (${D.subscriptions.filter(s => subMatch(s, v)).length})`; if (o.textContent !== t) o.textContent = t; });
+    subUpdate(true);
+  }
+  function subUpdate(refresh){
+    const q = ($('#subQ')?.value || '').toLowerCase();
+    const list = D.subscriptions.filter(s => subMatch(s, SUB_F) &&
+      (!q || hay(s, () => [s.subId, s.cid, s.name, s.service, s.plan]).includes(q)))
+      .sort((a, b) => subNum(b) - subNum(a) || String(b.startDate).localeCompare(String(a.startDate)));   // latest added first
+    $('#subN').textContent = `${list.length} subscription(s)`;
+    setRows($('#subRows'), list, { key: s => s.subId, html: subRow, bind: bindSubRows, empty: '<tr><td colspan="6" class="muted">No subscriptions here.</td></tr>' }, !refresh);
+  }
+  function bindSubRows(rows){
+    bindCommon(rows);
+    inScope(rows, '[data-sview]').forEach(b => b.onclick = () => subView(b.dataset.sview));
     const setSt = (id, st, btn) => busy(btn, () => api('adminSetSubStatus', id, st).then(load, e => toast(errMsg(e))));
-    $$('#tab-subs [data-cancel]').forEach(b => b.onclick = () => confirm('Cancel this subscription? Reminders will stop.') && setSt(b.dataset.cancel, 'Cancelled', b));
-    $$('#tab-subs [data-reactivate]').forEach(b => b.onclick = () => setSt(b.dataset.reactivate, 'Active', b));
+    inScope(rows, '[data-cancel]').forEach(b => b.onclick = () => confirm('Cancel this subscription? Reminders will stop.') && setSt(b.dataset.cancel, 'Cancelled', b));
+    inScope(rows, '[data-reactivate]').forEach(b => b.onclick = () => setSt(b.dataset.reactivate, 'Active', b));
   }
 
   /** Full details of one subscription */
@@ -2742,7 +2771,8 @@
         <div class="scroll"><table class="tbl rm-tbl"><thead><tr><th>Mail address</th><th>Status</th><th>Assigned client</th><th>1-month period</th><th class="right">Actions</th></tr></thead>
           <tbody id="mailRows"></tbody></table></div>
       </div>`;
-    $('#mailQ').oninput = e => { MAIL_Q = e.target.value; renderMailRows(); };
+    const search = debounce(renderMailRows);
+    $('#mailQ').oninput = e => { MAIL_Q = e.target.value; search(); };
     $('#mailF').onchange = e => { MAIL_F = e.target.value; renderMailRows(); }; fdrop($('#mailF'));
     $('#addMail').onclick = () => mailModal();
     renderMailRows();
@@ -2976,7 +3006,7 @@
     return busy(btn, () => api('adminSetLiveFeed', id, on).then(q => {
       const r = D.requests.find(x => x.requestId === id); if (r) Object.assign(r, { liveFeedApproved: q.liveFeedApproved, livePublishedAt: q.livePublishedAt, channel: q.channel || r.channel });
       toast(on ? (r && r.orderId || id) + ' is on Live Orders' : (r && r.orderId || id) + ' removed from Live Orders (the order is kept)');
-      if ($('#reqRows')) renderReqRows();
+      if ($('#reqRows')) renderReqRows(true);
       if (after) after(r);
     }, e => toast(errMsg(e))));
   }
@@ -3138,7 +3168,10 @@
   function renderRequests(){
     const prods = [...new Set([...D.products.map(p => p.name), ...D.requests.map(r => r.product)].filter(Boolean))].sort();
     if (REQ_P && !prods.includes(REQ_P)) REQ_P = '';
-    $('#tab-requests').innerHTML = `
+    const tabEl = $('#tab-requests'), sig = prods.join('|');
+    if ($('#reqRows') && tabEl._prods === sig) return renderReqRows(true);   // refresh: same toolbar, only rows and counts
+    tabEl._prods = sig;
+    tabEl.innerHTML = `
       <div class="card">
         <div class="row between" style="margin-bottom:10px">
           <h3 style="margin:0">Order Updates</h3>
@@ -3157,7 +3190,8 @@
         <div class="scroll"><table class="tbl req-tbl"><thead><tr><th class="oid-col">Order</th><th>Customer</th><th>Product / plan</th><th class="right">Price</th><th>Status</th><th>Live Feed</th><th class="right">Actions</th></tr></thead>
         <tbody id="reqRows"></tbody></table></div>
       </div>`;
-    $('#reqQ').oninput = e => { REQ_Q = e.target.value; renderReqRows(); };
+    const search = debounce(() => renderReqRows());
+    $('#reqQ').oninput = e => { REQ_Q = e.target.value; search(); };
     $('#reqS').onchange = e => { REQ_F = e.target.value; renderReqRows(); };
     $('#reqP').onchange = e => { REQ_P = e.target.value; renderReqRows(); };
     fdrop($('#reqS')); fdrop($('#reqP'), { icon: 'cube', dots: false, logos: true });
@@ -3181,17 +3215,17 @@
     $('#newReq').onclick = () => requestModal();
     renderReqRows();
   }
-  function renderReqRows(){
+  function renderReqRows(refresh){
     const q = REQ_Q.trim().toLowerCase(), qs = squash(REQ_Q);
     const inDates = dateTest(REQ_D);
     const list = D.requests.filter(r =>
       (!REQ_LIVE || liveState(r) === REQ_LIVE) && (REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
       (!REQ_T || isCoOrder(r) === (REQ_T === 'Company')) && inDates(r.date) &&
-      (!q || [r.orderId, r.cid, r.name, r.requestId, r.accountEmail].join(' ').toLowerCase().includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
+      (!q || hay(r, () => [r.orderId, r.cid, r.name, r.requestId, r.accountEmail]).includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_T || REQ_LIVE || dateOn(REQ_D) || REQ_F === 'Done'));
     // Clean rows: order, customer, product / plan, price, status, View + one main action. Emails, CID, payment, Email live in View.
-    $('#reqRows').innerHTML = list.map(r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
+    const reqRow = r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
           <td><div class="row req-who">${isCompanyReq(r) ? `<b>${esc(r.name)}</b><span class="tag-co-sm">Company</span>` : isVendor(r) ? `<b>${esc(r.accountEmail)}</b><span class="tag-co-sm">Vendor</span>` : `<b>${esc(r.name)}</b>${isCoOrder(r) ? '<span class="tag-co-sm">Company</span>' : ''}`}${demoTag(r)}</div></td>
           <td>${isCompanyReq(r) ? svcCell(r.product || 'Claude').replace(/<b>[^<]*<\/b>/, () => `<b>${esc(coLabel(r))}</b>`) : isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : svcCell(r.product, r.plan)}</td>
@@ -3200,12 +3234,16 @@
           <td class="nowrap"><div class="live-cell">${liveAllowed(r) ? `<span class="ch-mini" title="Order source: ${esc(reqChannel(r))}">${chIcon(reqChannel(r))}</span>` : ''}${liveBtn(r)}</div></td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${reqMainAct(r)}
             <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View details" aria-label="View details">${ICON_EYE}</button>
-          </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">${REQ_LIVE && REQ_F === 'Processing' ? 'The feed filter covers paid orders. Set Status to Done or All.' : REQ_LIVE ? 'No orders in this feed state.' : 'No requests match.' + (D.requests.length ? ' Try <b>Clear filters</b>.' : '')}</td></tr>`;
-    $$('#reqRows [data-live]').forEach(b => b.onclick = () => setLive(b.dataset.live, b.dataset.on === '1', b));
-    $$('#reqRows [data-reqinv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.reqinv); if (r) reqInvoice(r); });
-    $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
-    $$('#reqRows [data-openinv]').forEach(b => b.onclick = () => openInvoice(b.dataset.openinv));
-    $$('#reqRows [data-geninv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.geninv); if (r) companyInvoice(r); });
+          </div></td></tr>`;
+    const empty = `<tr><td colspan="7" class="muted">${REQ_LIVE && REQ_F === 'Processing' ? 'The feed filter covers paid orders. Set Status to Done or All.' : REQ_LIVE ? 'No orders in this feed state.' : 'No requests match.' + (D.requests.length ? ' Try <b>Clear filters</b>.' : '')}</td></tr>`;
+    setRows($('#reqRows'), list, { key: r => r.requestId, html: reqRow, bind: bindReqRows, empty }, !refresh);
+  }
+  function bindReqRows(rows){
+    inScope(rows, '[data-live]').forEach(b => b.onclick = () => setLive(b.dataset.live, b.dataset.on === '1', b));
+    inScope(rows, '[data-reqinv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.reqinv); if (r) reqInvoice(r); });
+    inScope(rows, '[data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
+    inScope(rows, '[data-openinv]').forEach(b => b.onclick = () => openInvoice(b.dataset.openinv));
+    inScope(rows, '[data-geninv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.geninv); if (r) companyInvoice(r); });
   }
   /** One main action per row: open its invoice, else make one (company → companyInvoice, others while Processing) */
   const reqMainAct = r => r.invoiceId ? invTag(r)
@@ -3274,8 +3312,9 @@
     bindLiveBox(m, r);
     $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
       if (b.dataset.st === r.status) return;
+      const back = segPick(b);                       // the pill moves at once, and back if saving fails
       busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast((r.orderId || r.requestId) + ' → ' + b.dataset.st); await load(); },
-        e => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }));
+        e => { back(); $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }));
     });
     $('#rvDel', m).onclick = e => {
       if (!confirm('Remove request ' + r.requestId + '? This cannot be undone.')) return;
@@ -3286,7 +3325,7 @@
   /** Order source + Live Sales toggle inside the order window */
   function bindLiveBox(m, r){
     if (!$('#rvCh', m)) return;
-    bindChSeg($('#rvCh', m), ch => api('adminSetOrderChannel', r.requestId, ch).then(() => { r.channel = ch; toast('Order source: ' + ch); if ($('#reqRows')) renderReqRows(); }, e => toast(errMsg(e))));
+    bindChSeg($('#rvCh', m), ch => api('adminSetOrderChannel', r.requestId, ch).then(() => { r.channel = ch; toast('Order source: ' + ch); if ($('#reqRows')) renderReqRows(true); }, e => toast(errMsg(e))));
     const wire = () => $$('#rvLive [data-live]', m).forEach(b => b.onclick = () => setLive(r.requestId, b.dataset.on === '1', b, x => { if (x) { $('#rvLive', m).innerHTML = liveBtn(x); wire(); } }));
     wire();
   }
@@ -3340,8 +3379,9 @@
     bindLiveBox(m, r);
     $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
       if (b.dataset.st === r.status) return;
+      const back = segPick(b);                       // the pill moves at once, and back if saving fails
       busy(b, () => api('adminUpdateRequest', r.requestId, b.dataset.st).then(async () => { m.remove(); toast((r.orderId || r.requestId) + ' → ' + b.dataset.st); await load(); },
-        e => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }));
+        e => { back(); $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }));
     });
     $('#rvDel', m).onclick = e => {
       if (!confirm('Remove request ' + r.requestId + '? This cannot be undone.')) return;
@@ -3494,7 +3534,7 @@
           ${window.orbix && window.orbix.savePdf ? '<button class="btn ghost sm" id="repPdf">Save PDF</button>' : ''}
         </div>
       </div>
-      <div id="repBody"><div class="muted">Loading report…</div></div>
+      <div id="repBody">${skBox(skCards(5) + skCard(4))}</div>
       <div class="grid g2" style="margin-top:14px">
         <div class="card"><h3>Last 12 months</h3>
           <table class="tbl"><thead><tr><th>Month</th><th>Net sales</th><th>Net profit</th></tr></thead><tbody>
@@ -3635,7 +3675,7 @@
   }
   async function renderSettings(){
     const el = $('#tab-settings');
-    if (!TEAM) { el.innerHTML = '<div class="muted">Loading settings…</div>'; await loadTeam(); }
+    if (!TEAM) { el.innerHTML = skBox(skCard(6)); await loadTeam(); }
     const me = TEAM?.me || { id: ADMIN, name: ADMIN, role: 'Admin' }, isMain = me.role === 'Main';
     const ct = TEAM?.contact || { defaults: {} }, st = TEAM?.settings || {};
     const dis = isMain ? '' : 'disabled';
