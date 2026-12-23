@@ -323,7 +323,7 @@ const Nav = memo(function Nav({ onLink, live, me, onMyOrders, onLogin, onLogout,
         <a className="brand" href="#top" onClick={onLink('')} aria-label="Orbix home"><span className="brandlogo" role="img" aria-label="Orbix" /></a>
         <nav className="nav-links" aria-label="Main">
           <a href="#products" onClick={onLink('#products')}>Products</a>
-          {live && <a href="#live" className="nav-live" onClick={onLink('#live')}><span className="lv-dot sm" aria-hidden="true" />Live</a>}
+          {live && <a href="#live" className="nav-live" onClick={onLink('#live')}><span className="lv-dot sm" aria-hidden="true" />Live Orders</a>}
           <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
           <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
         </nav>

@@ -637,7 +637,8 @@
     .lv-more:hover{background:var(--hover)} .lv-more:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
     .lv-new{animation:lvIn .6s cubic-bezier(.2,.8,.2,1) both}
     @keyframes lvIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
-    .nav-live{display:inline-flex;align-items:center}
+    .nav-links a.nav-live{display:inline-flex;align-items:center;padding:6px 12px;margin:0 -6px;border:1px solid var(--line);border-radius:10px;opacity:1;font-weight:600}
+    .nav-links a.nav-live:hover{border-color:var(--line2)}
     @media(prefers-reduced-motion:reduce){.lv-dot::after{animation:none}.lv-new{animation:none}}
     @media(max-width:640px){.lv-sec{padding:64px 0 24px}.lv-head{padding:22px 18px 18px}.lv-row{padding:14px 18px;gap:12px}h2.h.lv-h{font-size:32px}.lv-time{font-size:12px}.lv-row{flex-wrap:wrap;row-gap:10px}.lv-end{flex-direction:row;align-items:center;width:100%;padding-left:48px;gap:10px}.lv-done{font-size:11.5px}.lv-sub{font-size:14px}.lv-stats{font-size:14px;flex-direction:column;align-items:flex-start;gap:4px}.lv-stats .lv-sep{display:none}.lv-row .bicon{width:36px;height:36px}}
   </style>

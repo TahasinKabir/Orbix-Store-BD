@@ -165,7 +165,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.76';
+const SERVER_VERSION = '3.77';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -705,12 +705,14 @@ function adminDashboard(token) {
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
   try { assignMissingOrderIds_(); } catch (e) { log_('system', 'ORDER_ID_FAIL', e.message); }
   try { applyProductCatalog_(); } catch (e) { log_('system', 'CATALOG_FAIL', e.message); }
+  try { withLock_(syncLiveFeed_); } catch (e) { log_('system', 'LIVE_SYNC_FAIL', e.message); }
   const today = todayStr_();
   const customers = readRows_(SHEETS.CUSTOMERS);
   const pendingDelete = unconvertedCustomers_(customers);
   // Newest first by date (then id), so real orders never sit under demo rows (INV-DEMO-… sorts above INV-0… as text)
   const newest = function (k) { return function (a, b) { return String(b.date).localeCompare(String(a.date)) || String(b[k]).localeCompare(String(a[k])); }; };
   const invoices = readRows_(SHEETS.BILLS).map(adminInvoice_).sort(newest('invoiceId'));
+  const billIdx = {}; invoices.forEach(function (b) { billIdx[b.invoiceId] = b; });
   const payments = readRows_(SHEETS.PAYMENTS).map(function (p) { p.amount = num_(p.amount); return p; });
   const custBy = {}, cats = productCats_();
   customers.forEach(function (c) { custBy[c.cid] = c; });
@@ -770,6 +772,7 @@ function adminDashboard(token) {
     renewals: renewalsView_(),
     products: productStats_(readRows_(SHEETS.PRODUCTS).map(productView_).sort(function (a, b) { return a.sort - b.sort; }), invoices),
     requests: requestRows.map(function (r) {
+      r.livePaid = livePaid_(r, billIdx);   // paid → may go on the Live Orders feed
       ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(newest('requestId')),
     expenses: expenses.sort(byDesc_('date')),
     readyMails: readyMailsView_(today),
@@ -1487,6 +1490,7 @@ function adminCreateRequest(token, r) {
 
 /** Runs every day (trigger): emails customers, then emails you the digest. */
 function dailyJob() {
+  try { withLock_(syncLiveFeed_); } catch (e) { log_('system', 'LIVE_SYNC_FAIL', e.message); }
   try { purgeRenewalInvoices_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { purgeUnconvertedCustomers_(); } catch (e) { log_('system', 'AUTO_DELETE_FAIL', e.message); }
   try { assignMissingAvatars_(); } catch (e) { log_('system', 'AVATAR_FAIL', e.message); }
@@ -2784,7 +2788,8 @@ function adminUpdateRequest(token, id, status) {
   const admin = requireAdmin_(token);
   if (['Processing', 'Done'].indexOf(status) < 0) throw new Error('Status must be Processing or Done.');
   const patch = { status: status, handledBy: admin };
-  if (status !== 'Done') { patch.liveFeedApproved = ''; patch.livePublishedAt = ''; }   // only delivered orders stay on the Live Sales feed
+  const cur = findBy_(SHEETS.REQUESTS, 'requestId', String(id)) || {};
+  if (status !== 'Done' && cur.liveFeedApproved === 'true') { patch.liveFeedApproved = ''; patch.livePublishedAt = ''; }   // re-added by syncLiveFeed_ once Done and paid; a removed order stays removed
   updateRow_(SHEETS.REQUESTS, id, patch);
   return true;
 }
@@ -2800,15 +2805,53 @@ function orderChannel_(v) {
   const c = String(v || '').trim().toLowerCase();
   return ORDER_CHANNELS_.filter(function (x) { return x.toLowerCase() === c; })[0] || 'WhatsApp';
 }
-/** Approve (on = true) or hide (on = false) an order on the public Live Sales feed. Only Done orders can go live. */
+/* Live Orders (3.76): a paid order goes on the public feed by itself. liveFeedApproved is
+ *   'true'    = on the feed
+ *   'removed' = the admin took it off; it stays off until the admin adds it back
+ *   'old'     = already paid when auto-publishing started (left off; the admin can add it)
+ *   ''        = not on the feed yet (not paid)
+ * Paid = the same rule as Purchase history (purchaseHistory_): the order's invoice is Paid; an order with no invoice counts when
+ * it is Done, not Cancelled and not marked Unpaid. Demo rows are left as they are.
+ * Runs on every admin panel load (the panel reloads after each payment / invoice / status change) and in dailyJob. */
+function livePaid_(r, billsById) {
+  if (!r || String(r.accountType) === 'Vendor') return false;
+  if (r.invoiceId) { const b = billsById[r.invoiceId]; return !!b && b.status === 'Paid'; }
+  return reqStatus_(r.status) === 'Done' && r.status !== 'Cancelled' && r.paymentStatus !== 'Unpaid';
+}
+function syncLiveFeed_() {
+  // First run: every order that is already paid is marked 'old' (paid before auto-publishing started), so the back catalogue
+  // is never published in bulk. The admin can still add any of them by hand.
+  const first = !getProp_('LIVE_AUTO_FROM');
+  const bills = {};
+  readRows_(SHEETS.BILLS).forEach(function (b) { bills[b.invoiceId] = b; });
+  let on = 0, off = 0, old = 0;
+  readRows_(SHEETS.REQUESTS).forEach(function (r) {
+    if (String(r.isDemo) === 'true' || r.liveFeedApproved === 'removed') return;
+    const paid = livePaid_(r, bills);
+    if (r.liveFeedApproved === 'true' && !paid) {            // payment reversed, invoice deleted / unpaid, order cancelled
+      updateRow_(SHEETS.REQUESTS, r.requestId, { liveFeedApproved: '', livePublishedAt: '' }); off++;
+    } else if (!r.liveFeedApproved && paid) {
+      if (first) { updateRow_(SHEETS.REQUESTS, r.requestId, { liveFeedApproved: 'old' }); old++; return; }
+      const patch = { liveFeedApproved: 'true', livePublishedAt: new Date().toISOString() };
+      if (!r.channel) patch.channel = r.handledBy && /Created by /.test(r.note || '') ? 'WhatsApp' : 'Website';
+      updateRow_(SHEETS.REQUESTS, r.requestId, patch); on++;
+    }
+  });
+  if (first) PropertiesService.getScriptProperties().setProperty('LIVE_AUTO_FROM', new Date().toISOString());
+  if (on || off || old) log_('system', 'LIVE_SYNC', on + ' added, ' + off + ' taken off' + (old ? ', ' + old + ' older paid orders left for the admin' : ''));
+  return { on: on, off: off, old: old };
+}
+/** Add (on = true) or remove (on = false) an order on the public Live Orders feed. Removing only hides it (the order is kept)
+ *  and it stays off until added back. Only paid orders can be added. */
 function adminSetLiveFeed(token, id, on) {
   const admin = requireAdmin_(token);
   id = String(id || '');
   return withLock_(function () {
     const r = findBy_(SHEETS.REQUESTS, 'requestId', id) || fail_('Order ' + id + ' not found.');
-    if (String(r.accountType) === 'Vendor') throw new Error('Vendor requests cannot go on the Live Sales feed.');
-    if (on && reqStatus_(r.status) !== 'Done') throw new Error('Mark the order Done before approving it for the Live Sales feed.');
-    const patch = on ? { liveFeedApproved: 'true', livePublishedAt: new Date().toISOString() } : { liveFeedApproved: '', livePublishedAt: '' };
+    if (String(r.accountType) === 'Vendor') throw new Error('Vendor requests cannot go on the Live Orders feed.');
+    const bills = {}; if (r.invoiceId) { const b = findBy_(SHEETS.BILLS, 'invoiceId', r.invoiceId); if (b) bills[b.invoiceId] = b; }
+    if (on && !livePaid_(r, bills) && String(r.isDemo) !== 'true') throw new Error('Only paid orders can go on the Live Orders feed. Record the full payment first.');
+    const patch = on ? { liveFeedApproved: 'true', livePublishedAt: new Date().toISOString() } : { liveFeedApproved: 'removed', livePublishedAt: '' };
     if (!r.channel) patch.channel = r.handledBy && /Created by /.test(r.note || '') ? 'WhatsApp' : 'Website';
     updateRow_(SHEETS.REQUESTS, id, patch);
     log_(admin, on ? 'LIVE_APPROVE' : 'LIVE_HIDE', (r.orderId || id) + ' · ' + r.name + ' · ' + r.product);

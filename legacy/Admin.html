@@ -1833,7 +1833,7 @@
           <div class="field"><label>Payment method</label>
             <div class="seg seg-2" id="iPm">${CFG.methods.map(x => `<button type="button" data-pm="${esc(x.name)}" class="${INV.method === x.name ? 'on' : ''}">${pmLogo(x.name)}${esc(pmLabel(x.name))}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ''}</button>`).join('')}</div></div>
           <div id="iWarn">${invWarn(INV.method)}</div>
-          ${INV.requestId ? '' : `<div class="field"><label>Order source <span class="muted" style="font-weight:400">· for the Live Sales feed</span></label>${chSeg('iCh', INV.channel || 'WhatsApp')}</div>`}
+          ${INV.requestId ? '' : `<div class="field"><label>Order source <span class="muted" style="font-weight:400">· for the Live Orders feed</span></label>${chSeg('iCh', INV.channel || 'WhatsApp')}</div>`}
           <div class="field"><label>Discount (%)</label><div class="suffix-wrap"><input id="iDisc" type="number" min="0" max="100" step="0.01" value="${esc(INV.discountPct || '')}" placeholder="0"><span class="suffix">%</span></div></div>
           <label>Payment status</label>
           <div class="seg" id="iPay">
@@ -1932,8 +1932,10 @@
   /* ---------- Filter dropdown: custom menu over a hidden native <select> (change events + .value keep working) ---------- */
   const FD_DOTS = { all: 'grey', '': 'grey', Unpaid: 'red', Partial: 'amber', Paid: 'green', Processing: 'amber', Done: 'green',
     Available: 'green', Assigned: 'blue', Expired: 'red', Pending: 'amber', Approved: 'green', Hidden: 'grey',
-    active: 'green', expiring: 'amber', notrenewed: 'red', actexp: 'blue', inactive: 'grey' };
+    active: 'green', expiring: 'amber', notrenewed: 'red', actexp: 'blue', inactive: 'grey', onfeed: 'green', removed: 'red', notyet: 'amber' };
   const FD_ICO = {
+    /* Heroicons "signal" (MIT): Live Orders feed filter */
+    live: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.348 14.652a3.75 3.75 0 0 1 0-5.304m5.304 0a3.75 3.75 0 0 1 0 5.304m-7.425 2.121a6.75 6.75 0 0 1 0-9.546m9.546 0a6.75 6.75 0 0 1 0 9.546M5.106 18.894c-3.808-3.807-3.808-9.98 0-13.788m13.788 0c3.808 3.807 3.808 9.98 0 13.788M12 12h.008v.008H12V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z"/></svg>',
     group: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"/></svg>',
     /* Lucide "Building2" (ISC), same as the store's Company Account page */
     building: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12h4M10 8h4M14 21v-3a2 2 0 0 0-4 0v3M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/></svg>',
@@ -2944,7 +2946,7 @@
   }
 
   /* ---------------- REQUESTS (from customer website and admin) ---------------- */
-  let REQ_F = 'Processing', REQ_P = '', REQ_Q = '', REQ_LIVE = false, REQ_T = '', REQ_D = { key: 'all', from: '', to: '' };
+  let REQ_F = 'Processing', REQ_P = '', REQ_Q = '', REQ_LIVE = '', REQ_T = '', REQ_D = { key: 'all', from: '', to: '' };
   let REQ_F_BACK = '';   // status to go back to when Pending Live is switched off
   /* ---- Live Sales feed (store #live) + Order Source ----
      An order shows on the public store only after Approve Live. Only Done orders can be approved; vendor rows never. */
@@ -2957,17 +2959,23 @@
     `<button type="button" role="radio" aria-checked="${c === val}" data-ch="${c}" class="${c === val ? 'on' : ''}">${chIcon(c)}${c}</button>`).join('')}</div>`;
   const bindChSeg = (root, onPick) => $$('[data-ch]', root).forEach(b => b.onclick = () => {
     $$('[data-ch]', root).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); onPick(b.dataset.ch); });
+  /* Live Orders (3.76): a paid order goes on the store feed by itself. The admin can remove any order (it stays off until added back);
+     paid orders from before auto-publishing started can be added by hand. liveFeedApproved: 'true' | 'removed' | '' */
   const isLive = r => r.liveFeedApproved === 'true';
+  const isRemoved = r => r.liveFeedApproved === 'removed';
   const liveAllowed = r => r && r.accountType !== 'Vendor';
-  const pendingLive = r => liveAllowed(r) && r.status === 'Done' && !isLive(r);
-  /** Approve Live (muted) / Live ✓ (green). Disabled until the order is Done. */
+  const liveState = r => !liveAllowed(r) ? '' : isLive(r) ? 'onfeed' : isRemoved(r) ? 'removed' : r.livePaid ? 'notyet' : '';
+  const LIVE_FILTERS = [['', 'All feed states'], ['onfeed', 'On Live Orders'], ['removed', 'Removed from feed'], ['notyet', 'Paid, not on feed']];
+  /** Live ✓ (green, click = remove) · Removed (click = add back) · + Add (paid, not on feed) · Not paid (waits for payment) */
   const liveBtn = r => !liveAllowed(r) ? '<span class="muted">—</span>'
-    : isLive(r) ? `<button type="button" class="live-pill" data-live="${esc(r.requestId)}" data-on="0" title="On the store's Live Sales feed. Click to hide it.">Live ✓</button>`
-    : `<button type="button" class="live-btn" data-live="${esc(r.requestId)}" data-on="1" ${r.status === 'Done' ? 'title="Show this sale on the store Live Sales feed (name, product and source only)"' : 'disabled title="Mark the order Done first"'}>Approve Live</button>`;
+    : isLive(r) ? `<button type="button" class="live-pill" data-live="${esc(r.requestId)}" data-on="0" title="On the store's Live Orders feed. Click to remove it (the order is kept).">Live ✓</button>`
+    : isRemoved(r) ? `<button type="button" class="live-btn live-removed" data-live="${esc(r.requestId)}" data-on="1" title="You removed this from the Live Orders feed. Click to add it back.">Removed</button>`
+    : r.livePaid || isDemoRow(r) ? `<button type="button" class="live-btn" data-live="${esc(r.requestId)}" data-on="1" title="Paid before auto-publishing started. Click to add it to the Live Orders feed.">+ Add to feed</button>`
+    : `<span class="live-wait" title="Goes on the Live Orders feed by itself once it is paid in full">Not paid yet</span>`;
   function setLive(id, on, btn, after){
     return busy(btn, () => api('adminSetLiveFeed', id, on).then(q => {
       const r = D.requests.find(x => x.requestId === id); if (r) Object.assign(r, { liveFeedApproved: q.liveFeedApproved, livePublishedAt: q.livePublishedAt, channel: q.channel || r.channel });
-      toast(on ? (r && r.orderId || id) + ' is live on the store' : (r && r.orderId || id) + ' hidden from the store');
+      toast(on ? (r && r.orderId || id) + ' is on Live Orders' : (r && r.orderId || id) + ' removed from Live Orders (the order is kept)');
       if ($('#reqRows')) renderReqRows();
       if (after) after(r);
     }, e => toast(errMsg(e))));
@@ -3142,7 +3150,7 @@
           <select id="reqP" aria-label="Product"><option value="">All products</option>${prods.map(p => `<option ${REQ_P === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
           <select id="reqT" aria-label="Customer type">${[['', 'All types'], ['Personal', 'Personal'], ['Company', 'Company']].map(([v, l]) => `<option value="${v}" ${REQ_T === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <div class="fdrop rd-drop"><button type="button" class="fd-btn" id="reqD" aria-haspopup="dialog" aria-expanded="false"><span class="fd-ico">${DP_ICON}</span><span class="fd-lbl"></span><span class="fd-chev">${FD_ICO.chev}</span></button></div>
-          <button type="button" class="live-filter" id="reqLive" aria-pressed="${REQ_LIVE}"><span class="live-dot" aria-hidden="true"></span>Pending Live <b id="reqLiveN"></b></button>
+          <select id="reqLive" aria-label="Live Orders feed">${LIVE_FILTERS.map(([v, l]) => `<option value="${v}" ${REQ_LIVE === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <button class="btn ghost sm hidden" id="reqClear">Clear filters</button>
           <span class="muted" id="reqCountTxt"></span>
         </div>
@@ -3157,15 +3165,17 @@
     bindDate(REQ_DP);
     const setStatus = v => { REQ_F = v; $('#reqS').value = v; };
     // Every filter must match. Only Done orders can be pending, so switching this on moves Status off Processing.
-    $('#reqLive').onclick = () => {
-      REQ_LIVE = !REQ_LIVE; $('#reqLive').setAttribute('aria-pressed', REQ_LIVE);
-      if (REQ_LIVE) { REQ_F_BACK = REQ_F === 'Processing' ? REQ_F : ''; if (REQ_F_BACK) setStatus('Done'); }
-      else { if (REQ_F_BACK && REQ_F === 'Done') setStatus(REQ_F_BACK); REQ_F_BACK = ''; }
+    // Feed filter: on the feed / removed / paid but not on it. Those are all paid (Done) orders, so it moves Status off Processing.
+    $('#reqLive').onchange = e => {
+      const was = REQ_LIVE; REQ_LIVE = e.target.value;
+      if (REQ_LIVE && !was) { REQ_F_BACK = REQ_F === 'Processing' ? REQ_F : ''; if (REQ_F_BACK) setStatus('all'); }
+      else if (!REQ_LIVE) { if (REQ_F_BACK && REQ_F === 'all') setStatus(REQ_F_BACK); REQ_F_BACK = ''; }
       renderReqRows();
     };
+    fdrop($('#reqLive'), { icon: 'live' });
     $('#reqClear').onclick = () => {
-      REQ_Q = ''; REQ_P = ''; REQ_T = ''; REQ_LIVE = false; REQ_F_BACK = ''; REQ_D = { key: 'all', from: '', to: '' };
-      setStatus('all'); $('#reqQ').value = ''; $('#reqP').value = ''; $('#reqT').value = ''; $('#reqLive').setAttribute('aria-pressed', false);
+      REQ_Q = ''; REQ_P = ''; REQ_T = ''; REQ_LIVE = ''; REQ_F_BACK = ''; REQ_D = { key: 'all', from: '', to: '' };
+      setStatus('all'); $('#reqQ').value = ''; $('#reqP').value = ''; $('#reqT').value = ''; $('#reqLive').value = '';
       syncDate(REQ_DP); renderReqRows();
     };
     $('#newReq').onclick = () => requestModal();
@@ -3175,13 +3185,11 @@
     const q = REQ_Q.trim().toLowerCase(), qs = squash(REQ_Q);
     const inDates = dateTest(REQ_D);
     const list = D.requests.filter(r =>
-      (!REQ_LIVE || pendingLive(r)) && (REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
+      (!REQ_LIVE || liveState(r) === REQ_LIVE) && (REQ_F === 'all' || r.status === REQ_F) && (!REQ_P || r.product === REQ_P) &&
       (!REQ_T || isCoOrder(r) === (REQ_T === 'Company')) && inDates(r.date) &&
       (!q || [r.orderId, r.cid, r.name, r.requestId, r.accountEmail].join(' ').toLowerCase().includes(q) || (qs && [r.orderId, r.cid, r.name, r.requestId].some(x => squash(x).includes(qs)))));
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_T || REQ_LIVE || dateOn(REQ_D) || REQ_F === 'Done'));
-    const nPend = D.requests.filter(pendingLive).length;
-    $('#reqLiveN').textContent = nPend || ''; $('#reqLive').classList.toggle('has', nPend > 0);
     // Clean rows: order, customer, product / plan, price, status, View + one main action. Emails, CID, payment, Email live in View.
     $('#reqRows').innerHTML = list.map(r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
@@ -3192,7 +3200,7 @@
           <td class="nowrap"><div class="live-cell">${liveAllowed(r) ? `<span class="ch-mini" title="Order source: ${esc(reqChannel(r))}">${chIcon(reqChannel(r))}</span>` : ''}${liveBtn(r)}</div></td>
           <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${reqMainAct(r)}
             <button class="btn ghost sm icon-only" data-rview="${esc(r.requestId)}" title="View details" aria-label="View details">${ICON_EYE}</button>
-          </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">${REQ_LIVE && REQ_F === 'Processing' ? 'Pending Live only covers Done orders. Set Status to Done or All.' : REQ_LIVE && !nPend ? 'Nothing waiting. Every Done order is already live.' : 'No requests match.' + (D.requests.length ? ' Try <b>Clear filters</b>.' : '')}</td></tr>`;
+          </div></td></tr>`).join('') || `<tr><td colspan="7" class="muted">${REQ_LIVE && REQ_F === 'Processing' ? 'The feed filter covers paid orders. Set Status to Done or All.' : REQ_LIVE ? 'No orders in this feed state.' : 'No requests match.' + (D.requests.length ? ' Try <b>Clear filters</b>.' : '')}</td></tr>`;
     $$('#reqRows [data-live]').forEach(b => b.onclick = () => setLive(b.dataset.live, b.dataset.on === '1', b));
     $$('#reqRows [data-reqinv]').forEach(b => b.onclick = () => { const r = D.requests.find(x => x.requestId === b.dataset.reqinv); if (r) reqInvoice(r); });
     $$('#reqRows [data-rview]').forEach(b => b.onclick = () => requestView(b.dataset.rview));
@@ -3241,7 +3249,7 @@
         <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>
       ${isVendor(r) && !isCompanyReq(r) ? '' : `<div class="grid g2 live-box">
         <div class="field"><label>Order source</label>${chSeg('rvCh', reqChannel(r))}</div>
-        <div class="field"><label>Live Sales feed <span class="muted" style="font-weight:400">· name, product and source only</span></label><div id="rvLive" class="live-cell">${liveBtn(r)}</div></div>
+        <div class="field"><label>Live Orders feed <span class="muted" style="font-weight:400">· first name + initial, product and source only</span></label><div id="rvLive" class="live-cell">${liveBtn(r)}</div></div>
       </div>`}
       <div class="row between" style="margin-top:14px">
         <button class="btn bad sm" id="rvDel">Remove</button>
@@ -3320,7 +3328,7 @@
         <div class="seg seg-2" id="rvSt">${['Processing', 'Done'].map(st => `<button type="button" data-st="${st}" class="${r.status === st ? 'on' : ''}">${st}</button>`).join('')}</div></div>
       ${isVendor(r) && !isCompanyReq(r) ? '' : `<div class="grid g2 live-box">
         <div class="field"><label>Order source</label>${chSeg('rvCh', reqChannel(r))}</div>
-        <div class="field"><label>Live Sales feed <span class="muted" style="font-weight:400">· name, product and source only</span></label><div id="rvLive" class="live-cell">${liveBtn(r)}</div></div>
+        <div class="field"><label>Live Orders feed <span class="muted" style="font-weight:400">· first name + initial, product and source only</span></label><div id="rvLive" class="live-cell">${liveBtn(r)}</div></div>
       </div>`}
       <div class="row between" style="margin-top:14px">
         <button class="btn bad sm" id="rvDel">Remove</button>
