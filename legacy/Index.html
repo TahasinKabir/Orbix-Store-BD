@@ -459,20 +459,36 @@
     .vendor-done{padding:18px 0 6px} .vendor-done h2{margin:8px 0 10px} .vendor-done .ask-primary{width:auto;padding:12px 24px}
     @media(max-width:560px){.card .acct-type{--lg-tab-width:calc((100vw - 82px) / 2)}}
 
-    /* Company portal (Claude only): 2 columns ~62/38, flat cards, 1px hairlines; stacks on phones */
+    /* Company portal: 2 columns ~62/38, flat cards, 1px hairlines; stacks on phones */
     .copage{max-width:1120px}
     html[data-theme="dark"] .copage .card{background:#141418;border-color:#27272A}
     .co-head .co-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .co-head h2{margin:0}
-    .claude-mark{flex:none}
-    .claude-only{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FBEEE8;color:#B4532F;border:1px solid rgba(217,119,87,.3)}
-    html[data-theme="dark"] .claude-only{background:#2C1A12;color:#E88B67}
+    .copage .vform .fs{padding-bottom:16px}
+    .co-badge{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--text)}
+    html[data-theme="dark"] .co-badge{background:#1F1F23;border-color:#2E2E33}
     .co-grid{display:grid;grid-template-columns:minmax(0,62fr) minmax(0,38fr);gap:24px;align-items:start}
     .co-find{display:flex;gap:8px} .co-find input{flex:1 1 auto;min-width:0}
     .co-card{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
     html[data-theme="dark"] .co-card{background:#09090B;border-color:#27272A}
     .co-ok{display:inline-flex;align-items:center;gap:5px;flex:none;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--ok-bg);color:var(--ok-fg)}
-    .co-locked .fs{opacity:.45} .co-locked .fs *{cursor:not-allowed}
-    .co-hint{margin:-4px 0 10px} .co-noinv{margin:12px 0 0}
+    .co-reveal{animation:coReveal .45s var(--ease-out)}
+    @keyframes coReveal{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+    @media(prefers-reduced-motion:reduce){.co-reveal{animation:none}}
+    /* Product Details card */
+    .co-det{margin:12px 0 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
+    html[data-theme="dark"] .co-det{background:#09090B;border-color:#27272A}
+    .cd-top{display:flex;align-items:center;gap:12px;padding:14px}
+    .cd-top .bicon{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line)} .cd-top .bicon svg{width:24px;height:24px}
+    .cd-name{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px} .cd-name b{font-size:17px;letter-spacing:-.01em;color:var(--text)}
+    .cd-tag{flex:none;padding:3px 10px;border-radius:999px;border:1px solid var(--line2);font-size:12px;font-weight:600;color:var(--text)}
+    .cd-rows{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:0;padding:12px 14px;border-top:1px solid var(--line)}
+    .cd-rows dt{font-size:13px;color:var(--muted)} .cd-rows dd{margin:2px 0 0;font-size:15px;font-weight:600;color:var(--text);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+    .co-det .pfeats{margin:0;padding:12px 14px;border-top:1px solid var(--line)}
+    .cd-total,.cd-ask{padding:12px 14px;border-top:1px solid var(--line)} .cd-ask p{margin:0 0 10px}
+    .cd-total{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .cd-sum{flex:none;display:flex;align-items:baseline;gap:8px} .cd-sum b{font-size:20px;color:var(--text);font-variant-numeric:tabular-nums}
+    html[data-theme="dark"] .cd-rows,html[data-theme="dark"] .co-det .pfeats,html[data-theme="dark"] .cd-total,html[data-theme="dark"] .cd-ask{border-color:#27272A}
+    .co-hint{margin:2px 0 10px} .co-noinv{margin:12px 0 0}
     .prevacc{border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden;position:sticky;top:90px}
     html[data-theme="dark"] .prevacc{background:#09090B;border-color:#27272A}
     .pa-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 16px 12px;border-bottom:1px solid var(--line)}

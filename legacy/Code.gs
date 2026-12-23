@@ -165,7 +165,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.71';
+const SERVER_VERSION = '3.72';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -2433,8 +2433,13 @@ function companyView_(c) {
   return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', history: companyHistory_(c),
     plans: companyPlans_(c).map(function (pl) { return { key: pl.key, name: pl.name, price: pl.price, perSeat: pl.perSeat, minSeats: pl.minSeats }; }),
     products: companyProducts_(c).map(function (p) {   // costs stay server-side
-      return { key: p.key, name: p.name, category: p.category || '', address: p.address,
-        plans: p.plans.map(function (pl) { return { key: pl.key, name: pl.name, price: pl.price, perSeat: pl.perSeat, minSeats: pl.minSeats }; }) };
+      return { key: p.key, name: p.name, category: p.category || '', image: p.image || '', address: p.address, companyPrices: !!p.companyPrices,
+        plans: p.plans.map(function (pl) {
+          const o = { key: pl.key, name: pl.name, type: pl.type || '', months: pl.months || 1, price: pl.ask ? 0 : pl.price, perSeat: pl.perSeat, minSeats: pl.minSeats };
+          if (pl.ask) o.ask = true;
+          if (pl.features && pl.features.length) o.features = Array.from(pl.features).map(String);
+          return o;
+        }) };
     }) };
 }
 /** Public: look a company up by CID or phone (Company tab on /signup) */
@@ -2467,6 +2472,7 @@ function submitCompanyRequest(f) {
   const prods = companyProducts_(c0);
   const prod = prods.filter(function (x) { return x.key === String(f.product || 'claude'); })[0] || fail_('Choose a product.');
   const plan = prod.plans.filter(function (pl) { return pl.key === String(f.plan || ''); })[0] || fail_('Choose a plan for ' + prod.name + '.');
+  if (plan.ask) throw new Error(prod.name + ' · ' + plan.label + ' has no fixed price. Ask us on WhatsApp for a quote.');
   const n = emails.length;
   if (plan.perSeat && n < plan.minSeats) throw new Error(plan.name + ' needs at least ' + plan.minSeats + ' seats. Add one email per seat.');
   const needAddr = prod.address;
@@ -2523,18 +2529,23 @@ function submitCompanyRequest(f) {
     plan: planText, label: label, total: q.total, count: n, entries: emails.map(entry), entry: entry(emails[0]) };
 }
 
-/** Products a company can order: Claude with the company plans first, then every catalog product with a fixed-price plan. */
+/**
+ * Products a company can order: Claude with the company plans first (companyPrices), then every other store product at its
+ * store price. A plan with no fixed price is listed with ask: true; it is quoted on WhatsApp and can't be submitted.
+ */
 function companyProducts_(c) {
   const rows = readRows_(SHEETS.PRODUCTS).map(productView_);
   const claude = rows.filter(function (p) { return /claude/i.test(p.name) && !/team/i.test(p.name); })[0];
-  const out = [{ key: 'claude', productId: claude ? claude.productId : '', name: 'Claude', category: claude ? claude.category : 'AI', address: true,
+  const out = [{ key: 'claude', productId: claude ? claude.productId : '', name: 'Claude', category: claude ? claude.category : 'AI', image: claude ? claude.image : '', address: true, companyPrices: true,
     plans: companyPlans_(c).map(function (pl) { return { key: pl.key, name: pl.name.replace(/^Claude /, ''), label: pl.name, price: pl.price, cost: pl.cost, perSeat: pl.perSeat, minSeats: pl.minSeats, months: 1 }; }) }];
   rows.filter(function (p) { return !/claude/i.test(p.name); }).sort(function (a, b) { return (num_(a.sort) - num_(b.sort)) || String(a.name).localeCompare(String(b.name)); })
     .forEach(function (p) {
-      const plans = p.plans.filter(function (pl) { return num_(pl.price) > 0 && !planIsCustom_(pl); }).map(function (pl) {
-        return { key: pl.name, name: pl.name, label: pl.name, price: round2_(num_(pl.price)), cost: round2_(num_(pl.cost)), perSeat: planPerSeat_(pl), minSeats: planMinQty_(pl), months: planMonths_(pl) };
+      const plans = p.plans.filter(function (pl) { return num_(pl.price) > 0 || planIsCustom_(pl); }).map(function (pl) {
+        return { key: pl.name, name: pl.name, label: pl.name, type: pl.type || '', price: round2_(num_(pl.price)), cost: round2_(num_(pl.cost)), perSeat: planPerSeat_(pl),
+          minSeats: planMinQty_(pl), months: planMonths_(pl), features: pl.features, ask: planIsCustom_(pl) };
       });
-      if (plans.length) out.push({ key: p.productId, productId: p.productId, name: p.name, category: p.category, address: needsAddress_(p.name), plans: plans });
+      if (!plans.length) plans.push({ key: 'ask', name: 'Price on request', label: 'Price on request', price: 0, cost: 0, minSeats: 1, months: 0, ask: true });
+      out.push({ key: p.productId, productId: p.productId, name: p.name, category: p.category, image: p.image, address: needsAddress_(p.name), plans: plans });
     });
   return out;
 }
