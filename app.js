@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { call, ALLOWED, file, CONFIG } = require('./lib/runtime');
-const { ensureSchema, withStore, getPool } = require('./lib/db');
+const { ensureSchema, withStore, readStore, getPool } = require('./lib/db');
 const { invoicePage, missingPage } = require('./lib/invoice-page');
 
 const app = express();
@@ -56,7 +56,7 @@ function render(page, config) {
 async function page(req, res, name) {
   try {
     await ensureSchema();
-    const { result } = await withStore(s => call(s, name === 'Index' ? 'getStoreConfig' : 'getConfig', []), baseUrl(req));
+    const { result } = await readStore(s => call(s, name === 'Index' ? 'getStoreConfig' : 'getConfig', []), baseUrl(req));
     res.set('Cache-Control', 'no-store').type('html').send(render(name, result));
   } catch (e) { console.error(e); res.status(500).type('text').send('Orbix could not start: ' + e.message); }
 }
@@ -107,6 +107,9 @@ async function limitVisitor(req, prefix) {
       expires_at = CASE WHEN a.expires_at > now() THEN a.expires_at ELSE EXCLUDED.expires_at END RETURNING value::int AS n`, [key, LIMIT_SEC]);
   if (rows[0].n > LIMIT_MAX) throw new Error('Too many tries. Please wait 10 minutes and try again.');
 }
+/* Store functions that only read: they run without the global lock (readStore in lib/db.js), so My Orders loads
+ * without queueing behind the catalog, the reviews or an admin save. */
+const READ_ONLY = new Set(['getConfig', 'getStoreConfig', 'getCatalog', 'getReviews', 'lookupCustomer']);
 app.post(['/api', '/exec'], async (req, res) => {
   let out;
   try {
@@ -119,7 +122,7 @@ app.post(['/api', '/exec'], async (req, res) => {
     await ensureSchema();
     if (LIMITED.has(fn)) await limitVisitor(req, 'RVL_');
     if (triesCode(fn, body.args)) await limitVisitor(req, 'RFL_');
-    const { result } = await withStore(s => call(s, fn, body.args), baseUrl(req));
+    const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => call(s, fn, body.args), baseUrl(req));
     out = { ok: true, result };
   } catch (e) {
     if (!(e && e.message === 'SESSION_EXPIRED')) console.error('[' + (req.body && req.body.fn || 'api') + '] ' + (e && e.message));

@@ -18,6 +18,17 @@
       var m = document.getElementById('themeColor'); if (m) m.content = t === 'dark' ? '#000000' : '#ffffff';
     })();
   </script>
+  <script>
+    /* Signed-in customer: ask for the account now, while the page's script is still downloading. store/src/main.jsx picks it up. */
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('orbix_customer') || 'null'); if (!s || !s.cid) return;
+        window.ORBIX_ACC = { cid: s.cid, res: fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: 'lookupCustomer', args: [s.cid, 'cid'] }) })
+          .then(function (r) { return r.json(); }).then(function (d) { if (!d || !d.ok) throw new Error('retry'); return d.result; }) };
+        window.ORBIX_ACC.res.catch(function () {});
+      } catch (e) {}
+    })();
+  </script>
   <?!= include('Styles') ?>
   <style>
     /* ===== Orbix store: flat, minimal (Apple / Uber style), light + dark. React + Glisse page.
@@ -115,7 +126,6 @@
     @keyframes fadeUp{to{opacity:1;transform:none}}
     @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
     .viewfade{animation:fadeIn 1.5s cubic-bezier(.65,0,.35,1)}
-    .tabfade{animation:fadeIn 1.5s cubic-bezier(.65,0,.35,1)}
     /* scroll reveal (set up by the page script; off with reduced motion) */
     html.rv-on [data-reveal]{opacity:0;transform:translateY(28px);transition:opacity .8s var(--ease-out) var(--rd,0ms),transform .8s var(--ease-out) var(--rd,0ms)}
     html.rv-on [data-reveal].in{opacity:1;transform:none}
@@ -171,7 +181,6 @@
     .pfoot .btn{width:100%} .pfoot .wide{margin-top:0}
     .dsheet{display:flex;flex-direction:column;gap:12px;padding:4px 4px 12px;max-width:560px;margin:0 auto;width:100%}
     .dsheet .dtext{margin:0;color:var(--text2);font-size:15px;line-height:1.55}
-    .acc-tabs{margin:4px 0 14px;--lg-tab-width:140px}
     .ask{font-size:14px;color:var(--muted);padding:12px 14px;border-radius:12px;border:1px dashed var(--line2)}
     .ask b{display:block;color:var(--text);font-weight:600}
     /* ask-for-price plans + per-seat plans (Claude Team) */
@@ -425,9 +434,9 @@
       .mrow .lg-button,.mrow .btn{flex:1 1 auto;white-space:nowrap}
       .stats3{gap:8px}.stats3 .stat{padding:14px}.stats3 .stat .k{font-size:12px;line-height:1.3}.stats3 .stat .v{font-size:24px}
       .acc-head .mrow{width:100%}.acc-who .av{width:44px;height:44px;font-size:17px;flex:none}.acc-name{font-size:20px}
-      .acc-tabs{--lg-tab-width:calc((100vw - 40px) / 3)}.acc-tabs .lg-tab-text{font-size:14px}.page{padding-top:28px}.sfoot .ftop{flex-direction:column}}
+      .page{padding-top:28px}.sfoot .ftop{flex-direction:column}}
     @media(max-width:350px){.nav-orders{display:none}}
-    @media(prefers-reduced-motion:reduce){.fade,.logo-in,.viewfade,.tabfade{animation:none;opacity:1;transform:none}.pcard,.btn,.portal .go svg,.rate button,.theme-btn{transition:none}}
+    @media(prefers-reduced-motion:reduce){.fade,.logo-in,.viewfade{animation:none;opacity:1;transform:none}.pcard,.btn,.portal .go svg,.rate button,.theme-btn{transition:none}}
 
     /* ===== customer login: navbar pill + profile menu, login modal, checkout identity (flat, 1px borders, no gradients) ===== */
     .pmenu{position:relative}
@@ -440,7 +449,9 @@
     .ppill-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .ppill-chev{flex:none;opacity:.6;transition:transform .2s} .ppill.on .ppill-chev{transform:rotate(180deg)}
     .pmenu-card{position:absolute;right:0;top:calc(100% + 8px);min-width:220px;padding:6px;border-radius:16px;background:var(--card);border:1px solid var(--line);
-      box-shadow:0 12px 32px rgba(0,0,0,.14);z-index:80;animation:pmIn .16s ease-out;transform-origin:top right}
+      box-shadow:0 12px 32px rgba(0,0,0,.14);z-index:80;animation:pmIn .16s var(--ease-out);transform-origin:top right}
+    .pmenu-card[data-state=closed]{animation:pmOut .16s var(--ease-out) forwards;pointer-events:none}
+    @keyframes pmOut{to{opacity:0;transform:scale(.96) translateY(-4px)}}
     @keyframes pmIn{from{opacity:0;transform:scale(.96) translateY(-4px)}to{opacity:1;transform:none}}
     .pmenu-who{display:flex;flex-direction:column;gap:2px;padding:10px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
     .pmenu-who b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pmenu-who .mono{font-size:12px;color:var(--muted)}
@@ -669,6 +680,77 @@
     .nav-links a.nav-live:hover{border-color:var(--line2)}
     @media(prefers-reduced-motion:reduce){.lv-dot::after{animation:none}.lv-new{animation:none}}
     @media(max-width:640px){.lv-sec{padding:64px 0 24px}.lv-head{padding:22px 18px 18px}.lv-row{padding:14px 18px;gap:12px}h2.h.lv-h{font-size:32px}.lv-time{font-size:12px}.lv-row{flex-wrap:wrap;row-gap:10px}.lv-end{flex-direction:row;align-items:center;width:100%;padding-left:48px;gap:10px}.lv-done{font-size:11.5px}.lv-sub{font-size:14px}.lv-stats{font-size:14px;flex-direction:column;align-items:flex-start;gap:4px}.lv-stats .lv-sep{display:none}.lv-row .bicon{width:36px;height:36px}}
+    /* ===== Customer profile (My Orders), pop-up windows and the light controls they use =====
+       Short timings (150-200ms) and only transform / opacity move; colours fade. Nothing here blurs what is behind it. */
+    html{scrollbar-gutter:stable;padding-right:0!important}   /* the scrollbar's space is always kept, so nothing shifts sideways when it comes or goes */
+    #root{display:flow-root} html{background-color:var(--bg);transition:background-color .16s ease-out} html.om-lock{overflow:hidden} html.om-dim{background-color:color-mix(in srgb,var(--bg) 30%,#000)}
+    .btn-l{transition:transform .15s var(--ease-out),background-color .15s var(--ease-out),opacity .15s var(--ease-out)}
+    .btn-l:active:not(:disabled){transform:scale(.98)}
+    .btn-l:focus-visible,.om-x:focus-visible,.pseg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .btn-spin{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:btnSpin .7s linear infinite}
+    @keyframes btnSpin{to{transform:rotate(1turn)}}
+    @media(hover:hover){.acc .btn-l:hover:not(:disabled),.acc .btn:hover{transform:translateY(-1px)} .acc .btn-l:active:not(:disabled),.acc .btn:active{transform:scale(.98)}}
+
+    .pseg{--seg-h:32px;position:relative;display:inline-grid;grid-template-columns:repeat(var(--seg-n),var(--seg-w,96px));height:var(--seg-h);border-radius:999px;background:var(--seg);user-select:none;-webkit-user-select:none}
+    .pseg-pill{position:absolute;left:0;top:0;height:100%;width:calc(100% / var(--seg-n));padding:2px;box-sizing:border-box;pointer-events:none;
+      transform:translateX(calc(100% * var(--seg-i)));transition:transform .2s cubic-bezier(.22,1,.36,1);will-change:transform}
+    .pseg-pill::before{content:"";display:block;height:100%;border-radius:999px;background:var(--lg-segment-thumb)}
+    .pseg button{all:unset;box-sizing:border-box;position:relative;display:flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;font-size:13px;color:var(--text);
+      touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    .pseg [aria-selected=true],.pseg [aria-checked=true]{font-weight:500}
+    .mform .pseg.lookup-by{align-self:flex-start}
+    .acc-tabs{--seg-h:40px;--seg-w:140px;margin:4px 0 14px}
+
+    .acc{--ease-snap:cubic-bezier(.22,1,.36,1)}
+    .accfade{animation:accIn .16s var(--ease-snap)}
+    .tabfade{animation:accIn .16s var(--ease-snap)}
+    @keyframes accIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+    .acc .stat,.acc .inv-row,.acc .acc-panel,.acc .acc-head{contain:layout style}
+    .acc .stat{border:1px solid transparent;padding:17px 19px;transition:background-color .15s var(--ease-snap),border-color .15s var(--ease-snap)}
+    .acc .inv-row{border:1px solid transparent;padding:13px 15px;transition:border-color .15s var(--ease-snap)}
+    .acc .tbl td{transition:background-color .15s var(--ease-snap)}
+    .acc .btn{transition:transform .15s var(--ease-snap),opacity .15s var(--ease-snap),background-color .15s var(--ease-snap),border-color .15s var(--ease-snap)}
+    .acc .av-btn img,.acc .av-edit{transition:transform .15s var(--ease-snap)}
+    @media(hover:hover){.acc .stat:hover{background:var(--hover);border-color:var(--line2)} .acc .inv-row:hover{border-color:var(--line2)} .acc .btn.line:hover{background:var(--hover)}
+      .acc .av-btn:hover:not(:disabled) .av-edit{transform:scale(1.12)}}
+    .acc .av-btn:active:not(:disabled) img{transform:scale(.96)}
+    .acc-err h3{margin-top:0} .acc-err .btn-l{margin-top:6px}
+
+    /* placeholders while the account loads */
+    html{--sk:#E8E8ED;--sk-hi:rgba(255,255,255,.55)} html[data-theme="dark"]{--sk:#2C2C2E;--sk-hi:rgba(255,255,255,.07)}
+    .sk{position:relative;display:inline-block;max-width:100%;border-radius:6px;background:var(--sk);overflow:hidden;vertical-align:middle}
+    .sk::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--sk-hi),transparent);transform:translateX(-100%);animation:skRun 1.3s linear infinite}
+    @keyframes skRun{to{transform:translateX(100%)}}
+    .acc .refcard{contain:layout style}
+    .acc .acc-tags .sk{padding:0;background:var(--sk)}
+    .sk-row{display:flex;align-items:center;gap:14px;padding:14px 8px;border-top:1px solid var(--line)} .sk-row>.sk{flex:none}
+    .sk-2{flex:1;min-width:0;display:grid;gap:8px}
+
+    .om{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;color:var(--text);overflow:hidden;overflow:clip;
+      --lg-control-size:32px;--lg-control-pad:14px;--lg-control-font:13px}
+    .om[data-size=lg]{--lg-control-size:40px;--lg-control-pad:16px;--lg-control-font:14px}
+    .om[open]{display:grid;place-items:center} .om::backdrop{background:none}
+    .om-scrim{position:absolute;inset:0;background:rgba(0,0,0,.7);animation:omFade .18s ease-out both}
+    .om-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;width:min(100% - 32px,520px);max-height:calc(100% - 64px);border-radius:16px;overflow:hidden;background:var(--card);
+      font-size:15px;line-height:1.4;box-shadow:0 12px 40px rgba(0,0,0,.3);will-change:transform,opacity;animation:omIn .2s cubic-bezier(.22,1,.36,1) both}
+    html[data-theme="dark"] .om-card{box-shadow:0 0 0 1px var(--line)}
+    .om[data-state=closed]{pointer-events:none}
+    .om[data-state=closed] .om-scrim{animation:omFadeOut .16s ease-out both} .om[data-state=closed] .om-card{animation:omOut .16s ease-out both}
+    @keyframes omFade{from{opacity:0}to{opacity:1}} @keyframes omFadeOut{from{opacity:1}to{opacity:0}}
+    @keyframes omIn{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+    @keyframes omOut{from{opacity:1;transform:none}to{opacity:0;transform:scale(.97)}}
+    .om-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:0 10px 0 20px}
+    .om-bar h2{margin:0;font-size:13px;font-weight:700;line-height:16px;color:var(--text)}
+    .om-x{all:unset;box-sizing:border-box;flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;cursor:pointer;color:var(--text);background:var(--seg);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out)}
+    .om-x:hover{opacity:.8} .om-x:active{transform:scale(.94)}
+    .om-body{flex:1 1 auto;min-height:0;padding:20px;overflow:auto;overscroll-behavior:contain}
+    .om-foot{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:0 20px 20px}
+
+    @media(max-width:560px){.acc-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.acc-tabs button{font-size:14px}.acc .stats3 .stat{padding:13px}
+      .sk-row>.sk:last-child,.sk-row .sk-2+.sk-2{display:none}}
+    @media(prefers-reduced-motion:reduce){.accfade,.tabfade,.om-scrim,.om-card,.sk::after,.pmenu-card[data-state=closed]{animation:none!important}
+      html,.pseg-pill,.btn-l,.acc .btn,.acc .stat,.acc .inv-row,.acc .tbl td,.acc .av-btn img,.acc .av-edit,.om-x{transition:none}
+      .acc .btn-l:hover:not(:disabled),.acc .btn:hover,.btn-l:active:not(:disabled),.acc .btn:active,.acc .av-btn:hover:not(:disabled) .av-edit{transform:none}}
   </style>
 </head>
 <body class="store">

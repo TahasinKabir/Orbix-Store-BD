@@ -7,10 +7,10 @@
  * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
  */
 /* global OCCUPATION_OPTIONS, CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, brandMark, productLogo, groupProducts, productMatch, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
-import { Button, Glass, Input, Modal, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
+import { Button, Glass, Input, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
 
 /* ------------------------------ helpers ------------------------------ */
 const BRAND = 'Orbix';
@@ -93,6 +93,81 @@ const Star = ({ on, size = 16 }) => (
   </svg>);
 const Stars = ({ n, size }) => <span className="stars" aria-label={`${n} of 5 stars`}>{[1, 2, 3, 4, 5].map(i => <Star key={i} on={i <= n} size={size} />)}</span>;
 
+/* ------------------------------ light controls ------------------------------
+ * Same look as the Glisse ones, but moved by CSS transform/opacity only. Glisse draws its rims and runs its springs from script
+ * on the main thread; these run on the compositor, so they stay smooth while the page is busy. Styles: "Customer profile" in
+ * Index.html. */
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Keeps something in the page for `ms` after it closes, so its closing animation can play. */
+function useLinger(open, ms) {
+  const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true);
+  useEffect(() => {
+    if (open || !shown) return;
+    const t = setTimeout(() => setShown(false), reducedMotion() ? 0 : ms);
+    return () => clearTimeout(t);
+  }, [open, shown, ms]);
+  return shown;
+}
+/** Plain button in the Glisse style */
+const Btn = ({ variant, size, loading, className = '', children, ...props }) =>
+  <button type="button" {...props} className={'lg-glass lg-button btn-l ' + className} data-variant={variant} data-size={size} disabled={loading || props.disabled} aria-busy={loading || undefined}>
+    {loading && <span className="btn-spin" aria-hidden="true" />}{children}</button>;
+/** Segmented control. The pill slides with translateX; arrow keys, Home and End move the choice.
+ *  tabs = id prefix when it switches panels (role tablist), else it is a radio group. */
+const Seg = memo(function Seg({ items, value, onValueChange, className = '', tabs, ...props }) {
+  const at = Math.max(0, items.findIndex(x => x.value === value));
+  const onKey = e => {
+    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    const k = (to + items.length) % items.length;
+    onValueChange(items[k].value); e.currentTarget.querySelectorAll('button')[k].focus();
+  };
+  return <div className={'pseg ' + className} role={tabs ? 'tablist' : 'radiogroup'} onKeyDown={onKey} style={{ '--seg-n': items.length, '--seg-i': at }} {...props}>
+    <span className="pseg-pill" aria-hidden="true" />
+    {items.map((x, i) => <button key={x.value} type="button" role={tabs ? 'tab' : 'radio'} tabIndex={i === at ? 0 : -1}
+      {...(tabs ? { id: tabs + '-tab-' + x.value, 'aria-controls': tabs + '-panel', 'aria-selected': i === at } : { 'aria-checked': i === at })}
+      onClick={() => onValueChange(x.value)}>{x.label}</button>)}
+  </div>;
+});
+/** Puts a class on <html> while at least one window needs it: om-lock stops the page scrolling, om-dim darkens the strip kept
+ *  for the scrollbar, which a dialog cannot cover. */
+const holds = {};
+const holdClass = c => { holds[c] = (holds[c] || 0) + 1; document.documentElement.classList.add(c);
+  return () => { if (!--holds[c]) document.documentElement.classList.remove(c); }; };
+/** Pop-up window: a native <dialog> (focus stays inside, Esc closes, focus goes back to the button that opened it) over a plain
+ *  dark backdrop. Opens and closes with a CSS fade + scale; its content stays until the closing animation is over. */
+function Modal({ open, onOpenChange, title, size, footer, children }) {
+  const id = useId(), ref = useRef(null);
+  const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true);
+  const now = useRef(null); now.current = { open, onOpenChange };
+  const ask = () => { if (now.current.open) now.current.onOpenChange(false); };
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const d = ref.current; if (!d.open) d.showModal();
+    return holdClass('om-lock');
+  }, [shown]);
+  useEffect(() => open ? holdClass('om-dim') : undefined, [open]);
+  useEffect(() => {
+    if (open || !shown) return;
+    const t = setTimeout(() => { if (ref.current && ref.current.open) ref.current.close(); setShown(false); }, reducedMotion() ? 0 : 160);
+    return () => clearTimeout(t);
+  }, [open, shown]);
+  if (!shown) return null;
+  return <dialog ref={ref} role="dialog" className="om" data-state={open ? 'open' : 'closed'} data-size={size} aria-labelledby={id}
+    onCancel={e => { if (e.target === ref.current) { e.preventDefault(); ask(); } }} onClose={e => { if (e.target === ref.current) ask(); }}>
+    <div className="om-scrim" onClick={ask} />
+    <div className="om-card">
+      <div className="om-bar"><h2 id={id}>{title}</h2><button type="button" className="om-x" aria-label="Close" onClick={ask}>
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg></button></div>
+      <div className="om-body">{children}</div>
+      {footer && <div className="om-foot">{footer}</div>}
+    </div>
+  </dialog>;
+}
+
 /* ------------------------------ scroll reveal ------------------------------
  * Apple-style: things fade and rise once as they come into view. One IntersectionObserver for the page,
  * opacity/transform only, no scroll listeners. Off for people who ask for reduced motion. */
@@ -131,8 +206,27 @@ const localPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d
 
 /* Direct links: /signup (or /new-user, /register), /login, /my-orders. The address follows the view so links can be shared. */
 const SIGNUP_PATH = /^\/(signup|new-user|register)\/?$/i;
-const pathView = () => SIGNUP_PATH.test(location.pathname) ? 'new' : 'home';
+const ORDERS_PATH = /^\/my-orders\/?$/i;
+const pathView = () => SIGNUP_PATH.test(location.pathname) ? 'new' : ORDERS_PATH.test(location.pathname) && readSession() ? 'account' : 'home';
 const VIEW_PATH = { new: '/signup', account: '/my-orders', home: '/' };
+
+/** A refreshed account keeps every row that didn't change as the same object, so only changed rows are drawn again. */
+const sameData = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+function mergeAcc(old, fresh) {
+  if (!old || !fresh || old.customer.cid !== fresh.customer.cid) return fresh;
+  const out = { ...fresh };
+  Object.keys(fresh).forEach(k => {
+    const a = old[k], b = fresh[k];
+    if (sameData(a, b)) out[k] = a;
+    else if (Array.isArray(a) && Array.isArray(b)) out[k] = b.map((x, i) => sameData(a[i], x) ? a[i] : a.find(y => sameData(y, x)) || x);
+  });
+  return out;
+}
+/** Index.html starts this request before the page's script has loaded (window.ORBIX_ACC); it is used once, then asked again. */
+function lookupByCid(cid) {
+  const early = window.ORBIX_ACC; window.ORBIX_ACC = null;
+  return early && early.cid === cid ? early.res.catch(() => run('lookupCustomer', cid, 'cid')) : run('lookupCustomer', cid, 'cid');
+}
 
 /* ------------------------------ app ------------------------------ */
 function App() {
@@ -143,6 +237,8 @@ function App() {
   const [sel, setSel] = useState({});                 // productId → chosen plan index
   const [view, setView] = useState(pathView);
   const [acc, setAcc] = useState(null);
+  const [accErr, setAccErr] = useState('');           // My Orders could not be loaded (shown with a Try again button)
+  const direct = useRef(view === 'account');          // opened straight on /my-orders: no page change to animate
   const [me, setMe] = useState(readSession);          // signed-in customer { cid, name, avatar } (persists in localStorage)
   const [myCid, setMyCid] = useState(() => (readSession() || {}).cid || '');
   const [reviews, setReviews] = useState({ count: 0, average: 0, items: [] });
@@ -164,13 +260,13 @@ function App() {
 
   /* Views. Links to #sections go back to the store first. */
   const goHome = useCallback((hash) => {
-    setView('home');
+    direct.current = false; setView('home');
     requestAnimationFrame(() => {
       const el = hash && hash.length > 1 ? document.querySelector(hash) : null;
       if (el) el.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }, []);
-  const showView = useCallback(v => { setView(v); window.scrollTo(0, 0); }, []);
+  const showView = useCallback(v => { direct.current = false; setView(v); window.scrollTo(0, 0); }, []);
   const accOpen = useRef(false); accOpen.current = !!acc;
   const meRef = useRef(me); meRef.current = me;
   const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setCidOpen(true); }, []);
@@ -185,8 +281,23 @@ function App() {
     setAcc(a); setMyCid(a.customer.cid); setMe(saveSession(a.customer));
     return a;
   }, []);
+  /* Load the signed-in customer. My Orders is already open with placeholders meanwhile. An answer that arrives after signing
+     out (or as someone else) is dropped. A customer that no longer exists is signed out. */
+  const loadAcc = useCallback(async cid => {
+    const mine = () => (readSession() || {}).cid === cid;
+    setAccErr('');
+    try {
+      const a = await lookupByCid(cid); if (!mine()) return;
+      setAcc(old => mergeAcc(old, a)); setMyCid(a.customer.cid); setMe(saveSession(a.customer));
+    } catch (e) {
+      if (!mine()) return;
+      if (!NOT_FOUND.test(errMsg(e))) return setAccErr(errMsg(e));
+      clearSession(); setMe(null); setAcc(null); setMyCid('');
+      if (viewRef.current === 'account') { goHome(''); openLogin('orders'); }
+    }
+  }, [goHome, openLogin]);
   const signOut = useCallback(() => {
-    clearSession(); setMe(null); setAcc(null); setMyCid('');
+    clearSession(); setMe(null); setAcc(null); setAccErr(''); setMyCid('');
     if (viewRef.current === 'account') goHome('');
     toast('Signed out');
   }, [goHome]);
@@ -194,36 +305,33 @@ function App() {
     if (loginThen === 'orders') showView('account');
     else toast('Welcome back, ' + (firstName(a.customer.name) || a.customer.cid));
   }, [loginThen, showView]);
-  const openMyOrders = useCallback(async () => {
-    if (accOpen.current) return showView('account');
+  const accErrRef = useRef(''); accErrRef.current = accErr;
+  const openMyOrders = useCallback(() => {
     if (!meRef.current) return openLogin('orders');
-    try { await signIn(meRef.current.cid, 'cid'); showView('account'); } catch (x) { openLogin('orders'); }
-  }, [showView, openLogin, signIn]);
+    if (viewRef.current !== 'account') showView('account'); else window.scrollTo(0, 0);
+    if (!accOpen.current && accErrRef.current) loadAcc(meRef.current.cid);   // else it is loaded, or on its way since the page opened
+  }, [showView, openLogin, loadAcc]);
 
   /* Keep the address in step with the view (back / forward work), and open /login and /my-orders links. */
   const firstNav = useRef(true);
   useEffect(() => {
     const want = VIEW_PATH[view] || '/';
     if (location.pathname !== want) {
-      const first = firstNav.current && /^\/(login|my-orders)\/?$/i.test(location.pathname);
+      const first = firstNav.current && (/^\/login\/?$/i.test(location.pathname) || ORDERS_PATH.test(location.pathname));
       if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + location.search);
     }
     firstNav.current = false;
   }, [view]);
   useEffect(() => {
-    const onPop = () => setView(v => { const w = pathView(); return w === 'home' && /^\/my-orders\/?$/i.test(location.pathname) && accOpen.current ? 'account' : w; });
+    const onPop = () => { direct.current = false; setView(pathView()); };
     window.addEventListener('popstate', onPop);
     if (/^\/login\/?$/i.test(location.pathname)) { history.replaceState(null, '', '/' + location.search); openLogin(); }
-    else if (/^\/my-orders\/?$/i.test(location.pathname)) { history.replaceState(null, '', '/' + location.search); openMyOrders(); }
+    else if (ORDERS_PATH.test(location.pathname) && !meRef.current) { history.replaceState(null, '', '/' + location.search); openMyOrders(); }
     return () => window.removeEventListener('popstate', onPop);
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* Stay signed in across reloads: re-fetch the account by its CID. A customer that no longer exists is signed out. */
-  useEffect(() => {
-    const s = readSession(); if (!s) return;
-    run('lookupCustomer', s.cid, 'cid').then(a => { setAcc(a); setMyCid(a.customer.cid); setMe(saveSession(a.customer)); },
-      e => { if (NOT_FOUND.test(errMsg(e))) { clearSession(); setMe(null); setMyCid(''); } });
-  }, []);
+  /* Stay signed in across reloads: re-fetch the account by its CID. */
+  useEffect(() => { const s = readSession(); if (s) loadAcc(s.cid); }, [loadAcc]);
 
 
   /* Live refresh: a tiny fingerprint every second; data is fetched again only when it changed. Paused while hidden. */
@@ -246,7 +354,7 @@ function App() {
         if (last.reviews !== null && v.reviews !== last.reviews) setReviews(await run('getReviews'));
         if (last.sales !== null && v.sales !== last.sales) { const d = await fetch('/api/live-sales', { cache: 'no-store' }).then(r => r.json()); if (d && d.ok) setSales(d); }
         const same = accRef.current && accRef.current.customer.cid === cid;
-        if (same && v.account && last.account !== null && v.account !== last.account) setAcc(await run('lookupCustomer', cid));
+        if (same && v.account && last.account !== null && v.account !== last.account) { const a = await run('lookupCustomer', cid, 'cid'); setAcc(x => x && x.customer.cid === cid ? mergeAcc(x, a) : x); }
         last = { products: v.products, reviews: v.reviews, sales: v.sales, account: same ? v.account : null };
       } catch (e) { /* offline for a moment: next second */ }
       finally { busyNow = false; }
@@ -259,6 +367,9 @@ function App() {
 
   const navLink = useCallback(hash => e => { e.preventDefault(); goHome(hash); }, [goHome]);
   const toProducts = useMemo(() => navLink('#products'), [navLink]);
+  const toStore = useMemo(() => navLink(''), [navLink]);
+  const onAvatar = useCallback(a => { setAcc(x => x && { ...x, customer: { ...x.customer, avatar: a } }); setMe(m => m && saveSession({ ...m, avatar: a })); }, []);
+  const retryAcc = useCallback(() => { if (meRef.current) loadAcc(meRef.current.cid); }, [loadAcc]);
 
   return (<>
     <Nav onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
@@ -274,10 +385,8 @@ function App() {
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
-    {view === 'account' && acc && <Account acc={acc} onBack={navLink('')} onShop={navLink('#products')}
-      onAvatar={a => { setAcc(x => x && { ...x, customer: { ...x.customer, avatar: a } }); setMe(m => m && saveSession({ ...m, avatar: a })); }}
-      onReview={() => setReviewOpen(true)}
-      onLogout={signOut} />}
+    {view === 'account' && me && <Account acc={acc} me={me} err={accErr} direct={direct.current} onRetry={retryAcc} onBack={toStore} onShop={toProducts}
+      onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} />}
     <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
     <AskFab cid={me ? me.cid : ''} />
     {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
@@ -348,6 +457,7 @@ function AskFab({ cid }) {
 /* Signed-in pill: avatar + first name, a small flat menu with My Orders and Log out. Esc / outside click closes it. */
 function ProfileMenu({ me, onMyOrders, onLogout }) {
   const [open, setOpen] = useState(false);
+  const shown = useLinger(open, 160);
   const box = useRef(null), btn = useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -372,7 +482,7 @@ function ProfileMenu({ me, onMyOrders, onLogout }) {
       <span className="ppill-t">{firstName(me.name) || me.cid}</span>
       <svg className="ppill-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{HI.chevDown.map((d, i) => <path key={i} d={d} />)}</svg>
     </button>
-    {open && <div className="pmenu-card" role="menu" aria-label="Account" onKeyDown={onMenuKey}>
+    {shown && <div className="pmenu-card" data-state={open ? 'open' : 'closed'} inert={!open} role="menu" aria-label="Account" onKeyDown={onMenuKey}>
       <div className="pmenu-who"><b>{me.name || 'Customer'}</b><span className="mono">{me.cid}</span></div>
       <button type="button" role="menuitem" onClick={pick(onMyOrders)}><Ico d={I.bag} size={18} />My Orders</button>
       <button type="button" role="menuitem" onClick={pick(onLogout)}><Ico d={I.logout} size={18} />Log out</button>
@@ -780,7 +890,8 @@ function ReferPill({ id, big }) {
   return <button type="button" className={'refpill' + (big ? ' big' : '') + (on ? ' on' : '')} onClick={() => copy(id)} aria-label={'Copy Refer ID ' + id}>
     <span className="mono">{id}</span><Ico d={on ? REF_I.check : REF_I.copy} size={big ? 18 : 14} sw={2} /><span className="refpill-ok" role="status">{on ? 'Copied!' : ''}</span></button>;
 }
-function ReferCard({ r }) {
+/** r = null while the account loads: same card, placeholders for the code and the numbers */
+const ReferCard = memo(function ReferCard({ r }) {
   const share = async () => {
     const text = `Use my Refer ID ${r.code} at checkout on ${BRAND} and get ${REF_PCT}% off your first online order.`;
     const url = CFG.siteUrl || location.origin;
@@ -791,14 +902,14 @@ function ReferCard({ r }) {
     <section className="card refcard" aria-labelledby="refT">
       <div className="refcard-l"><h3 id="refT"><Ico d={REF_I.gift} size={20} />Refer &amp; Earn</h3>
         <p className="muted">Friends get {REF_PCT}% off their first online order with your Refer ID. You get {REF_PCT}% off your next one after their order is paid.</p>
-        <div className="refcard-a"><ReferPill id={r.code} big /><Button onClick={share}><Ico d={REF_I.share} size={16} sw={2} />Share</Button></div></div>
+        <div className="refcard-a">{r ? <ReferPill id={r.code} big /> : <Sk w={136} h={52} r={12} />}<Btn disabled={!r} onClick={share}><Ico d={REF_I.share} size={16} sw={2} />Share</Btn></div></div>
       <dl className="refstats">
-        <div><dt>Successful referrals</dt><dd>{r.successful}</dd>{r.pending > 0 && <span className="muted small">{r.pending} waiting for payment</span>}</div>
-        <div><dt>{REF_PCT}% off next order</dt><dd className={r.rewards ? 'pos' : ''}>{r.rewards ? r.rewards + ' ready' : 'None yet'}</dd>
-          <span className="muted small">{r.rewards ? 'Use one per order at checkout' : 'Earn one for each friend who orders'}</span></div>
+        <div><dt>Successful referrals</dt><dd>{r ? r.successful : <Sk w={28} h={22} />}</dd>{r && r.pending > 0 && <span className="muted small">{r.pending} waiting for payment</span>}</div>
+        <div><dt>{REF_PCT}% off next order</dt><dd className={r && r.rewards ? 'pos' : ''}>{!r ? <Sk w={96} h={22} /> : r.rewards ? r.rewards + ' ready' : 'None yet'}</dd>
+          <span className="muted small">{r && r.rewards ? 'Use one per order at checkout' : 'Earn one for each friend who orders'}</span></div>
       </dl>
     </section>);
-}
+});
 /** Subtotal → referral discount → payment charge → final total */
 const RefBill = ({ price, discount, type, method, fee, total }) => <div className="refbill" aria-live="polite">
   <div><span>Subtotal</span><span>{money(price)}</span></div>
@@ -1111,7 +1222,7 @@ function ReviewModal({ open, onOpenChange, cid }) {
       {done ? <div className="mform center">
         <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
         <p>{done.updated ? 'Your review is updated.' : 'Your review is received.'} It will show on the store after a quick check by our team.</p>
-        <div className="mrow"><Button variant="filled" size="lg" onClick={() => onOpenChange(false)}>Done</Button></div>
+        <div className="mrow"><Btn variant="filled" size="lg" onClick={() => onOpenChange(false)}>Done</Btn></div>
       </div>
       : <form className="mform" onSubmit={submit} noValidate>
         <label className="flabel">Your rating</label>
@@ -1122,7 +1233,7 @@ function ReviewModal({ open, onOpenChange, cid }) {
           <span className="rate-word">{words[hover || rating]}</span>
         </div>
         <label className="flabel" htmlFor="revWho">Verify your purchase with</label>
-        <SegmentedControl className="lookup-by" aria-label="Verify with" value={by} onValueChange={pickBy} size="md"
+        <Seg className="lookup-by" aria-label="Verify with" value={by} onValueChange={pickBy}
           items={REVIEW_ORDER.map(value => ({ value, label: LOOKUP_BY[value].label }))} />
         <div className="co-find">{by === 'cid'
           ? <Input key="cid" id="revWho" ref={ref} data-cid="" aria-label={m.field} placeholder="e.g. CID-1042" defaultValue={cid} autoComplete="off" clearable={false}
@@ -1130,7 +1241,7 @@ function ReviewModal({ open, onOpenChange, cid }) {
           : <Input key={by} id="revWho" ref={ref} aria-label={m.field} placeholder={by === 'email' ? 'e.g. you@example.com' : 'e.g. 017XXXXXXXX'} clearable={false}
               type={by === 'email' ? 'email' : 'tel'} inputMode={by === 'email' ? 'email' : 'tel'} autoComplete={by === 'email' ? 'email' : 'tel'}
               onInput={edited} onKeyDown={whoKey} aria-invalid={!!whoErr} aria-describedby="revWhoMsg" />}
-          <Button type="button" size="lg" loading={checking} disabled={!!ver} onClick={() => verify(readWho(), by)}>Verify</Button></div>
+          <Btn type="button" size="lg" loading={checking} disabled={!!ver} onClick={() => verify(readWho(), by)}>Verify</Btn></div>
         <div id="revWhoMsg" className="rev-hint" aria-live="polite">{ver ? <span className="co-ok"><Ico d={I.check} size={14} sw={2.2} />Verified buyer</span>
           : checking ? <span className="muted small">Checking your purchases…</span>
           : whoErr ? <Msg err={whoErr} />
@@ -1142,8 +1253,8 @@ function ReviewModal({ open, onOpenChange, cid }) {
           placeholder="How was ordering, activation and support?" />
         <div className="muted small right">{comment.length}/400</div>
         <div id="revErr" aria-live="polite"><Msg err={err} /></div>
-        <div className="mrow"><Button type="button" size="lg" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button type="submit" variant="filled" size="lg" loading={busyNow}>Post review</Button></div>
+        <div className="mrow"><Btn type="button" size="lg" onClick={() => onOpenChange(false)}>Cancel</Btn>
+          <Btn type="submit" variant="filled" size="lg" loading={busyNow}>Post review</Btn></div>
         <p className="muted small center">Only verified Orbix customers can post. Only your first name and last initial are shown — never your CID, phone, or email.</p>
       </form>}
     </Modal>);
@@ -1444,89 +1555,144 @@ function CompanyForm() {
 /* ------------------------------ account ------------------------------ */
 /** Short list of finished purchases. The server sends only paid or approved orders (purchaseHistory_ in Code.gs). */
 const niceDate = d => { const x = new Date(String(d || '') + 'T00:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
-function HistoryModal({ open, onOpenChange, list }) {
-  const dur = it => /\d+\s*(day|month|year)/i.test(it.plan) ? '' : it.days ? it.days + (it.days === 1 ? ' day' : ' days') : it.months ? durText(it.months) : '';
+const itemDur = it => /\d+\s*(day|month|year)/i.test(it.plan) ? '' : it.days ? it.days + (it.days === 1 ? ' day' : ' days') : it.months ? durText(it.months) : '';
+const HistoryRow = memo(function HistoryRow({ o }) {
+  return <div className="ph-row">
+    <div className="ph-main">
+      {o.items.map((it, k) => <div className="ph-item pl-cell" key={k}><ProductLogo name={it.product} size={28} /><div><b>{it.product}</b>{it.plan && <span className="muted"> · {it.plan}</span>}
+        <div className="muted small ph-dur">{[itemDur(it), it.startDate && it.expiryDate ? niceDate(it.startDate) + ' – ' + niceDate(it.expiryDate) : ''].filter(Boolean).join(' · ')}</div></div></div>)}
+      <div className="muted small">Ordered {niceDate(o.date)}{o.orderId && <> · <span className="mono">{o.orderId}</span></>}</div>
+    </div>
+    <div className="ph-side">{o.amount != null && <b>{money(o.amount)}</b>}<Html html={`<span class="badge b-${o.state === 'Paid' ? 'Paid' : 'Done'}">${esc(o.state)}</span>`} /></div>
+  </div>;
+});
+const HistoryModal = memo(function HistoryModal({ open, onOpenChange, list }) {
   return (
     <Modal open={open} onOpenChange={onOpenChange} title="Purchase history" size="lg"
-      footer={<Button size="lg" onClick={() => onOpenChange(false)}>Close</Button>}>
+      footer={<Btn size="lg" onClick={() => onOpenChange(false)}>Close</Btn>}>
       <div className="phist">
-        {list.length ? list.map(o => <div className="ph-row" key={o.id}>
-          <div className="ph-main">
-            {o.items.map((it, k) => <div className="ph-item pl-cell" key={k}><ProductLogo name={it.product} size={28} /><div><b>{it.product}</b>{it.plan && <span className="muted"> · {it.plan}</span>}
-              <div className="muted small ph-dur">{[dur(it), it.startDate && it.expiryDate ? niceDate(it.startDate) + ' – ' + niceDate(it.expiryDate) : ''].filter(Boolean).join(' · ')}</div></div></div>)}
-            <div className="muted small">Ordered {niceDate(o.date)}{o.orderId && <> · <span className="mono">{o.orderId}</span></>}</div>
-          </div>
-          <div className="ph-side">{o.amount != null && <b>{money(o.amount)}</b>}<Html html={`<span class="badge b-${o.state === 'Paid' ? 'Paid' : 'Done'}">${esc(o.state)}</span>`} /></div>
-        </div>) : <p className="muted">No completed purchases yet. Orders show here once they are paid or approved.</p>}
+        {list.length ? list.map(o => <HistoryRow key={o.id} o={o} />)
+          : <p className="muted">No completed purchases yet. Orders show here once they are paid or approved.</p>}
       </div>
     </Modal>);
-}
+});
+const AvatarModal = memo(function AvatarModal({ open, onOpenChange, c, onAvatar }) {
+  const [sel, setSel] = useState(''); const [busyNow, setBusy] = useState(false); const [err, setErr] = useState('');
+  useEffect(() => { if (open) { setSel(c.avatar); setErr(''); } }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => { setBusy(true); setErr(''); try { const r = await run('setCustomerAvatar', c.cid, sel); onAvatar(r.avatar); onOpenChange(false); toast('Avatar updated'); } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); } };
+  return <Modal open={open} onOpenChange={onOpenChange} title="Choose your avatar" size="md"
+    footer={<><Btn size="lg" onClick={() => onOpenChange(false)}>Cancel</Btn><Btn variant="filled" size="lg" loading={busyNow} onClick={save}>Save</Btn></>}>
+    <AvatarGrid gender={c.gender} value={sel} onPick={setSel} /><Msg err={err} />
+  </Modal>;
+});
 
-function Account({ acc, onBack, onShop, onReview, onLogout, onAvatar }) {
-  const { customer: c, purchases, subscriptions: subs, requests, summary: s } = acc;
+/* My Orders. Each block is memoized and gets only the data it draws, so switching a tab, opening a window or a live refresh
+ * draws only what changed. While the account loads, the same blocks show placeholders of the same size (.sk). */
+const Sk = ({ w, h = 14, r }) => <span className="sk" aria-hidden="true" style={{ width: w, height: h, borderRadius: r }} />;
+const NONE = [];
+const daysText = x => x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago';
+
+const RefTag = ({ type }) => type ? <span className="reftag"><Ico d={REF_I.gift} size={12} sw={2} />{REF_PCT}% {type === 'reward' ? 'referral reward' : 'referral discount'}</span> : null;
+
+const AccHead = memo(function AccHead({ c, refId, me, onShop, onReview, onLogout, onAvatar, history }) {
+  const [avOpen, setAvOpen] = useState(false), [histOpen, setHistOpen] = useState(false);
+  const src = avatarSrc(c || me);
+  return <div className="card acc-head">
+    <div className="acc-who">{src
+        ? <button type="button" className="av av-btn" disabled={!c} onClick={() => setAvOpen(true)} title="Change avatar" aria-label="Change avatar">
+            <img src={src} alt="" /><span className="av-edit"><Ico d={I.pencil} size={12} sw={2} /></span></button>
+        : <span className="av">{initials((c || me).name)}</span>}
+      <div><div className="muted small">Welcome back</div><div className="acc-name">{(c || me).name || <Sk w={170} h={20} />}</div>
+        <div className="muted"><span className="mono">{(c || me).cid}</span> · {c ? <>Member since {c.registeredAt} {c.status && c.status !== 'Active' && <Html html={badge(c.status)} />}</> : <>Member since <Sk w={92} /></>}</div>
+        {c ? refId && <div className="refline"><span className="muted">Refer ID:</span> <ReferPill id={refId} /></div>
+          : <div className="refline"><Sk w={140} h={27} r={8} /></div>}
+        {c ? (c.gender || c.occupation) && <div className="acc-tags">{c.gender && <span>{c.gender}</span>}{c.occupation && <span>{c.occupation}</span>}</div>
+          : <div className="acc-tags"><Sk w={58} h={24} r={999} /><Sk w={96} h={24} r={999} /></div>}</div></div>
+    <div className="mrow"><Btn variant="filled" onClick={onShop}>Order a product</Btn><Btn disabled={!c} onClick={() => setHistOpen(true)}>Purchase history</Btn><Btn onClick={onReview}>Write a review</Btn><Btn onClick={onLogout}>Log out</Btn></div>
+    {c && <><HistoryModal open={histOpen} onOpenChange={setHistOpen} list={history} />
+      <AvatarModal open={avOpen} onOpenChange={setAvOpen} c={c} onAvatar={onAvatar} /></>}
+  </div>;
+});
+
+const StatCard = memo(function StatCard({ k, v, warn }) {
+  return <div className="stat"><div className="k">{k}</div><div className="v" style={warn ? { color: 'var(--amber)' } : undefined}>{v == null ? <Sk w={28} h={22} /> : v}</div></div>;
+});
+
+const SubRow = memo(function SubRow({ x, cid }) {
+  return <tr><td><ProductCell name={x.service} plan={x.plan} /></td>
+    <td className="hide-sm">{x.startDate || '—'}</td><td><b>{x.expiryDate}</b><div className="muted">{daysText(x)}</div></td>
+    <td><Html html={badge(x.state)} /></td>
+    <td className="right">{!['Renewed', 'Cancelled'].includes(x.state) && <a className="btn line sm" target="_blank" rel="noopener"
+      href={wa(`Hi ${BRAND}, I want to renew ${x.service}${x.plan ? ' (' + x.plan + ')' : ''}. My CID is ${cid}.`)}>Renew</a>}</td></tr>;
+});
+const SubsPanel = memo(function SubsPanel({ subs, cid }) {
+  return <><h3>My subscriptions</h3>
+    {!subs.length ? <p className="muted">No subscriptions yet.</p>
+      : <div className="scroll"><table className="tbl"><thead><tr><th>Service</th><th className="hide-sm">Started</th><th>Expiry date</th><th>Status</th><th /></tr></thead><tbody>
+        {subs.map((x, i) => <SubRow key={i} x={x} cid={cid} />)}</tbody></table></div>}</>;
+});
+
+const InvRow = memo(function InvRow({ i, cid }) {
+  return <div className="inv-row">
+    <div><div className="mono b">{i.id}</div>{i.oid && <div className="mono muted small">{i.oid}</div>}<div className="muted small">{i.date}</div></div>
+    <div className="inv-items">{i.items.map((p, k) => <div key={k} className="pl-inv"><ProductLogo name={p.service} size={22} /><span><b>{p.service}</b>{p.plan && <span className="muted"> · {p.plan}</span>}{p.expiryDate && <span className="muted small"> · until {p.expiryDate}</span>}</span></div>)}
+      <RefTag type={i.items[0].promoType} /></div>
+    <div className="mrow"><Html html={badge(i.status)} /><a className="btn line sm" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, please send me invoice ${i.id}${i.oid ? ' (' + i.oid + ')' : ''}. My CID is ${cid}.`)}>Get PDF</a></div>
+  </div>;
+});
+const InvPanel = memo(function InvPanel({ list, cid }) {
+  return <><h3>My invoices</h3>
+    {list.length ? <div className="inv-list">{list.map(i => <InvRow key={i.id} i={i} cid={cid} />)}</div> : <p className="muted">No invoices yet.</p>}</>;
+});
+
+const ReqRow = memo(function ReqRow({ r }) {
+  return <tr><td className="mono">{r.orderId || r.requestId}</td><td><ProductCell name={r.product} plan={r.plan}><RefTag type={r.promoType} /></ProductCell></td>
+    <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>;
+});
+const ReqPanel = memo(function ReqPanel({ list, onShop }) {
+  return <><h3>My product requests</h3>
+    {!list.length ? <p className="muted">No requests yet. <a href="#products" onClick={onShop}>Browse products</a></p>
+      : <div className="scroll"><table className="tbl"><thead><tr><th>Order ID</th><th>Product / plan</th><th className="hide-sm">Date</th><th>Status</th></tr></thead><tbody>
+        {list.map(r => <ReqRow key={r.requestId} r={r} />)}</tbody></table></div>}</>;
+});
+
+const SkPanel = ({ title }) => <><h3>{title}</h3><div className="sk-list">{[0, 1].map(i => <div className="sk-row" key={i}>
+  <Sk w={28} h={28} r={8} /><span className="sk-2"><Sk w="58%" /><Sk w="38%" h={11} /></span><span className="sk-2"><Sk w="52%" /><Sk w="34%" h={11} /></span><Sk w={64} h={24} r={6} /><Sk w={66} h={34} r={999} /></div>)}</div></>;
+
+const ACC_TABS = [{ value: 'subs', label: 'Plans', title: 'My subscriptions' }, { value: 'inv', label: 'Invoices', title: 'My invoices' }, { value: 'req', label: 'Requests', title: 'My product requests' }];
+const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, onShop, onReview, onLogout, onAvatar }) {
   const [tab, setTab] = useState('subs');
-  const [avOpen, setAvOpen] = useState(false); const [avSel, setAvSel] = useState(''); const [avBusy, setAvBusy] = useState(false); const [avErr, setAvErr] = useState('');
-  const [histOpen, setHistOpen] = useState(false);
-  const canPick = true;
-  const saveAv = async () => { setAvBusy(true); setAvErr(''); try { const r = await run('setCustomerAvatar', c.cid, avSel); onAvatar(r.avatar); setAvOpen(false); toast('Avatar updated'); } catch (x) { setAvErr(errMsg(x)); } finally { setAvBusy(false); } };
-  const invs = {};
-  purchases.forEach(p => { const i = invs[p.invoiceId] = invs[p.invoiceId] || { id: p.invoiceId, oid: p.orderId, date: p.date, status: p.paymentStatus, items: [] }; i.items.push(p); });
-  const invList = Object.values(invs).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
-  const left = x => x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago';
+  const [enter] = useState(direct ? 'accfade' : 'viewfade');   // the 1.5s page transition plays between pages, not on a direct open
+  const c = acc && acc.customer, purchases = acc ? acc.purchases : NONE, s = acc ? acc.summary : {};
+  const kept = useRef({});                                    // last invoice objects, so an unchanged invoice row isn't drawn again
+  const invList = useMemo(() => {
+    const invs = {};
+    purchases.forEach(p => { const i = invs[p.invoiceId] = invs[p.invoiceId] || { id: p.invoiceId, oid: p.orderId, date: p.date, status: p.paymentStatus, items: [] }; i.items.push(p); });
+    Object.keys(invs).forEach(k => { if (sameData(kept.current[k], invs[k])) invs[k] = kept.current[k]; });
+    kept.current = invs;
+    return Object.values(invs).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+  }, [purchases]);
   return (
-    <main className="shell page widepage viewfade">
+    <main className={'shell page widepage acc ' + enter} aria-busy={!acc && !err}>
       <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
-      <div className="card acc-head">
-        <div className="acc-who">{avatarSrc(c)
-            ? <button type="button" className="av av-btn" disabled={!canPick} onClick={() => { setAvSel(c.avatar); setAvErr(''); setAvOpen(true); }} title={canPick ? 'Change avatar' : ''} aria-label="Change avatar">
-                <img src={avatarSrc(c)} alt="" />{canPick && <span className="av-edit"><Ico d={I.pencil} size={12} sw={2} /></span>}</button>
-            : <span className="av">{initials(c.name)}</span>}
-          <div><div className="muted small">Welcome back</div><div className="acc-name">{c.name}</div>
-            <div className="muted"><span className="mono">{c.cid}</span> · Member since {c.registeredAt} {c.status && c.status !== 'Active' && <Html html={badge(c.status)} />}</div>
-            {acc.referral && <div className="refline"><span className="muted">Refer ID:</span> <ReferPill id={acc.referral.code} /></div>}
-            {(c.gender || c.occupation) && <div className="acc-tags">{c.gender && <span>{c.gender}</span>}{c.occupation && <span>{c.occupation}</span>}</div>}</div></div>
-        <div className="mrow"><Button variant="filled" onClick={onShop}>Order a product</Button><Button onClick={() => setHistOpen(true)}>Purchase history</Button><Button onClick={onReview}>Write a review</Button><Button onClick={onLogout}>Log out</Button></div>
-      </div>
+      <AccHead c={c} refId={acc && acc.referral ? acc.referral.code : ''} me={me} history={acc && acc.history || NONE} onShop={onShop} onReview={onReview} onLogout={onLogout} onAvatar={onAvatar} />
+      {!acc && err ? <div className="card acc-err" role="alert"><h3>Your orders didn't load</h3><p className="muted">{err}</p><Btn size="lg" onClick={onRetry}>Try again</Btn></div> : <>
       <div className="stats3">
-        <div className="stat"><div className="k">Active subscriptions</div><div className="v">{s.active}</div></div>
-        <div className="stat"><div className="k">Expiring soon</div><div className="v" style={{ color: s.expiring ? 'var(--amber)' : 'inherit' }}>{s.expiring}</div></div>
-        <div className="stat"><div className="k">Invoices</div><div className="v">{invList.length}</div></div>
+        <StatCard k="Active subscriptions" v={s.active} />
+        <StatCard k="Expiring soon" v={s.expiring} warn={!!s.expiring} />
+        <StatCard k="Invoices" v={acc ? invList.length : null} />
       </div>
-      {acc.referral && <ReferCard r={acc.referral} />}
-      <SegmentedControl className="acc-tabs" aria-label="Account sections" value={tab} onValueChange={setTab} size="lg"
-        items={[{ value: 'subs', label: 'Plans' }, { value: 'inv', label: 'Invoices' }, { value: 'req', label: 'Requests' }]} />
-      {tab === 'subs' && <div className="card tabfade">
-        <h3>My subscriptions</h3>
-        {subs.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Service</th><th className="hide-sm">Started</th><th>Expiry date</th><th>Status</th><th /></tr></thead><tbody>
-          {subs.map((x, i) => <tr key={i}><td><ProductCell name={x.service} plan={x.plan} /></td>
-            <td className="hide-sm">{x.startDate || '—'}</td><td><b>{x.expiryDate}</b><div className="muted">{left(x)}</div></td>
-            <td><Html html={badge(x.state)} /></td>
-            <td className="right">{!['Renewed', 'Cancelled'].includes(x.state) && <a className="btn line sm" target="_blank" rel="noopener"
-              href={wa(`Hi ${BRAND}, I want to renew ${x.service}${x.plan ? ' (' + x.plan + ')' : ''}. My CID is ${c.cid}.`)}>Renew</a>}</td></tr>)}
-        </tbody></table></div> : <p className="muted">No subscriptions yet.</p>}
-      </div>}
-      {tab === 'inv' && <div className="card tabfade">
-        <h3>My invoices</h3>
-        {invList.length ? <div className="inv-list">{invList.map(i => <div className="inv-row" key={i.id}>
-          <div><div className="mono b">{i.id}</div>{i.oid && <div className="mono muted small">{i.oid}</div>}<div className="muted small">{i.date}</div></div>
-          <div className="inv-items">{i.items.map((p, k) => <div key={k} className="pl-inv"><ProductLogo name={p.service} size={22} /><span><b>{p.service}</b>{p.plan && <span className="muted"> · {p.plan}</span>}{p.expiryDate && <span className="muted small"> · until {p.expiryDate}</span>}</span></div>)}
-            {i.items[0].promoType && <span className="reftag"><Ico d={REF_I.gift} size={12} sw={2} />{REF_PCT}% {i.items[0].promoType === 'reward' ? 'referral reward' : 'referral discount'}</span>}</div>
-          <div className="mrow"><Html html={badge(i.status)} /><a className="btn line sm" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, please send me invoice ${i.id}${i.oid ? ' (' + i.oid + ')' : ''}. My CID is ${c.cid}.`)}>Get PDF</a></div>
-        </div>)}</div> : <p className="muted">No invoices yet.</p>}
-      </div>}
-      {tab === 'req' && <div className="card tabfade">
-        <h3>My product requests</h3>
-        {requests.length ? <div className="scroll"><table className="tbl"><thead><tr><th>Order ID</th><th>Product / plan</th><th className="hide-sm">Date</th><th>Status</th></tr></thead><tbody>
-          {requests.map(r => <tr key={r.requestId}><td className="mono">{r.orderId || r.requestId}</td><td><ProductCell name={r.product} plan={r.plan}>{r.promoType && <span className="reftag"><Ico d={REF_I.gift} size={12} sw={2} />{REF_PCT}% {r.promoType === 'reward' ? 'referral reward' : 'referral discount'}</span>}</ProductCell></td>
-            <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>)}
-        </tbody></table></div> : <p className="muted">No requests yet. <a href="#products" onClick={onShop}>Browse products</a></p>}
-      </div>}
-      <HistoryModal open={histOpen} onOpenChange={setHistOpen} list={acc.history || []} />
-      <Modal open={avOpen} onOpenChange={setAvOpen} title="Choose your avatar" size="md"
-        footer={<><Button size="lg" onClick={() => setAvOpen(false)}>Cancel</Button><Button variant="filled" size="lg" loading={avBusy} onClick={saveAv}>Save</Button></>}>
-        {canPick && <AvatarGrid gender={c.gender} value={avSel} onPick={setAvSel} />}<Msg err={avErr} />
-      </Modal>
+      {(!acc || acc.referral) && <ReferCard r={acc && acc.referral} />}
+      <Seg className="acc-tabs" tabs="acc" aria-label="Account sections" value={tab} onValueChange={setTab} items={ACC_TABS} />
+      <div className="card acc-panel" id="acc-panel" role="tabpanel" aria-labelledby={'acc-tab-' + tab}>
+        <div key={tab + (acc ? '' : '-sk')} className="tabfade">
+          {!acc ? <SkPanel title={ACC_TABS.find(x => x.value === tab).title} />
+            : tab === 'subs' ? <SubsPanel subs={acc.subscriptions} cid={c.cid} />
+            : tab === 'inv' ? <InvPanel list={invList} cid={c.cid} />
+            : <ReqPanel list={acc.requests} onShop={onShop} />}
+        </div>
+      </div></>}
     </main>);
-}
+});
 
 createRoot(document.getElementById('root')).render(<App />);
