@@ -851,7 +851,8 @@
   .cd-month{height:var(--cd-h);padding:0 13px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--muted);font-size:13px}
   .cd-month svg{width:15px;height:15px}
   .cd-month:hover{color:var(--text);border-color:var(--line3)}
-  .cd-month.on{color:var(--text);border-color:var(--text);background:var(--panel2)}
+  .cd-dd{display:inline-flex;flex:none} .cd-dd.open .fd-chev{transform:none} .cd-month .fd-chev{margin-left:0} .cd-month .fd-chev svg{width:13px;height:13px}
+  .cd-dd.fd-set .cd-month,.cd-dd.open .cd-month{color:var(--text);border-color:var(--text);background:var(--panel2)}
   .cd-add{height:var(--cd-h);margin-left:auto;padding:0 15px 0 12px;border:1px solid var(--ink);border-radius:10px;background:var(--ink);color:var(--on-ink);font-size:13px}
   .cd-add svg{width:15px;height:15px}
   .cd-add:hover{opacity:.88}
@@ -932,7 +933,7 @@
   @media (max-width:600px){
     .cd{padding:14px;border-radius:16px}
     .cd-seg{flex:1 1 100%} .cd-seg-opt{flex:1 1 0;justify-content:center;padding:0 8px}
-    .cd-month{flex:1 1 0} .cd-add{flex:1 1 0;margin-left:0}
+    .cd-dd{flex:1 1 0} .cd-month{flex:1} .cd-month .fd-lbl{flex:0 1 auto} .cd-add{flex:1 1 0;margin-left:0}
     .cd-tbl{min-width:900px}
     .cd-foot{flex-direction:column;gap:2px}
   }
@@ -1066,6 +1067,7 @@
 .rd-f{display:grid;gap:5px;font-size:12px;font-weight:500;color:var(--muted)}
 .rd-f .dp-input{gap:6px;padding:8px;min-height:38px;font-size:12.5px;white-space:nowrap}
 .rd-f .fd-ph{color:var(--muted)}
+.rd-apply{grid-column:1/-1;justify-content:center;margin-top:2px}
 .rd-drop .fd-btn{min-width:136px}
 @media (max-width:600px){
   .req-filters .fdrop{flex:1 1 140px;width:auto}
