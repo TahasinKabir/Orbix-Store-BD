@@ -98,7 +98,7 @@
     .btn.sm{padding:7px 14px;font-size:13px} .btn.lg{padding:12px 24px;font-size:16px}
 
     /* floating Liquid Glass nav */
-    #root{min-height:100vh}
+    #root{min-height:100vh;overflow-x:clip}   /* the hero carousel's outer cards run past the screen edge: no sideways scrolling */
     .navwrap{position:sticky;top:12px;z-index:60;padding:0 16px;margin-top:12px;pointer-events:none}
     .navwrap .nav{pointer-events:auto;max-width:1120px;margin:0 auto;height:60px;border-radius:999px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 10px 0 24px}
     .brand{display:flex;align-items:center;text-decoration:none!important}
@@ -153,18 +153,64 @@
     .segs{--lg-tab-width:100px}
     .seglabel{display:inline-flex;align-items:baseline;gap:6px} .seglabel small{font-size:12px;color:var(--muted);font-weight:500}
     .searchf{flex:0 1 320px}
-    .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}
-    .pcard{background:var(--card);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:16px;transition:transform .3s var(--ease);contain:content}
-    .pcard:hover{transform:translateY(-3px)}
-    .pcard .ph{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:14px;align-items:center;border-radius:12px}
-    .pcard .ph:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-    .pcard .ph > span:last-child{display:flex;flex-direction:column;gap:1px}
-    .pcard .ph:hover .pname{text-decoration:underline;text-underline-offset:3px}
-    .pcard .bicon{width:48px;height:48px;border-radius:13px}
-    .pcard .bicon svg{width:26px;height:26px}
-    .pcard .pname{font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.25;color:var(--text)}
-    .pcard .catx{font-size:13px;color:var(--muted)}
-    .pcard .pdesc{color:var(--muted);font-size:14px;line-height:1.5;min-height:42px}
+    .pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+    @media(max-width:1039px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:699px){.pgrid{grid-template-columns:minmax(0,420px);justify-content:center}}
+    @media(min-width:1560px){#products .shell{max-width:1484px}.pgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    /* Product cards (store/src/product-card.jsx). Dark in both themes. --pc-* colours come from store/src/product-brands.js.
+       Hover and plan changes only fade ready-drawn layers (opacity) or move things (transform), so nothing is repainted. */
+    .pcard{position:relative;display:flex;flex-direction:column;background:#151515;color:#F4F4F5;border-radius:20px;overflow:hidden;contain:content;color-scheme:dark;transition:transform .28s ease-out}
+    .pcard::before,.pcard::after{content:"";position:absolute;inset:0;z-index:3;border-radius:inherit;border:1px solid #303030;pointer-events:none}
+    .pcard::after{border-color:#5A5A5F;opacity:0;transition:opacity .28s ease-out}
+    /* cover: its text and logo scale with the card (cqw = 1% of the cover's width), so they keep their distance at any size */
+    .pc-cover{container-type:inline-size;position:relative;z-index:0;overflow:hidden;cursor:pointer;aspect-ratio:1.9;background:linear-gradient(to top,#151515,transparent 26%),radial-gradient(115% 150% at 94% 0%,var(--pc-glow) 0%,var(--pc-mid) 50%,var(--pc-end) 88%)}
+    .pc-cover::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(85% 95% at 94% 0%,var(--pc-glow),transparent 75%);opacity:0;transition:opacity .28s ease-out}
+    .pc-tile{position:absolute;left:5.8cqw;top:6cqw}
+    .pc-tile .bicon{width:clamp(38px,12.4cqw,46px);height:clamp(38px,12.4cqw,46px);border-radius:12px;background:#090909;border-color:rgba(255,255,255,.06)}
+    .pc-tile .bicon,.pc-mark .bicon{margin:0}
+    .pc-tile .bicon svg{width:60%;height:60%}
+    .pc-name,.pc-tag,.pc-cat{position:absolute;left:5.8cqw;max-width:64cqw;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .pc-name{bottom:16.6cqw;font-size:clamp(20px,7cqw,27px);line-height:1.2;font-weight:700;letter-spacing:-.015em;color:#fff}
+    .pc-tag{bottom:11.2cqw;font-size:clamp(11px,3.55cqw,13px);line-height:1.35;color:#F4F4F5}
+    .pc-cat{bottom:5.6cqw;font-size:clamp(9.5px,2.95cqw,11px);line-height:1.35;letter-spacing:.03em;text-transform:uppercase;color:#C4C4CA}
+    .pc-mark{position:absolute;z-index:-1;top:47%;right:var(--pc-logo-x);width:var(--pc-logo);height:var(--pc-logo);margin-top:calc(var(--pc-logo) / -2);opacity:var(--pc-logo-op);transform:rotate(var(--pc-tilt));transition:transform .28s ease-out}
+    .pc-mark .bicon{width:100%;height:100%;border:0;border-radius:0;background:none;overflow:visible} .pc-mark .bicon svg{width:100%;height:100%}
+    .pc-mark .bicon.img img{border-radius:22%}
+    .pc-body{flex:1;display:flex;flex-direction:column;padding:14px 16px 16px}
+    .pc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+    .pc-head h4{margin:0;font-size:11.5px;font-weight:500;letter-spacing:.03em;text-transform:uppercase;color:#A1A1AA}
+    @media(max-width:350px){.pc-head h4{font-size:10.5px;letter-spacing:0}}
+    .pc-details,.pc-more{all:unset;box-sizing:border-box;cursor:pointer;border-radius:8px;font-size:12px;color:#A1A1AA;transition:opacity .15s ease}
+    .pc-details{padding:5px 8px;margin-right:-8px} .pc-more{align-self:center;margin-top:8px;padding:6px 12px;font-weight:500}
+    .pc-plans{display:grid;gap:10px}
+    .pc-plan{position:relative;z-index:0;display:flex;align-items:center;gap:10px;margin:0;padding:12px 14px;border-radius:12px;border:1px solid #303030;background:#191919;color:#F4F4F5;cursor:pointer}
+    .pc-plan::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:inherit;border:1px solid var(--pc-plan-line);background:var(--pc-plan);opacity:0;transition:opacity .18s ease-out}
+    .pc-plan:has(input:checked)::before{opacity:1}
+    .pc-plan input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;padding:0;opacity:0;cursor:pointer}
+    .pc-plan-l{flex:1;min-width:0} .pc-plan-l b{display:block;font-size:14px;line-height:1.35;font-weight:600;overflow-wrap:anywhere}
+    .pc-plan-l small{display:block;margin-top:2px;font-size:12px;line-height:1.35;color:#A9A9B1}
+    .pc-plan-p{flex:none;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums} .pc-plan-p small{font-size:12px;font-weight:500;color:#A9A9B1}
+    .pc-dot{flex:none} .pc-dot .off{fill:#6E6E74} .pc-dot .on{fill:none;stroke:var(--pc-accent);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+    .pc-dot .on{opacity:0} .pc-dot .off,.pc-dot .on{transition:opacity .18s ease-out}
+    .pc-plan input:checked ~ .pc-dot .on{opacity:1} .pc-plan input:checked ~ .pc-dot .off{opacity:0}
+    .pc-foot{margin-top:auto;padding-top:16px}
+    .pc-sum{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding-top:12px;margin-bottom:10px;border-top:1px solid #303030}
+    .pc-sum span{font-size:13.5px;color:#D4D4D4} .pc-sum small{display:block;font-size:12px;color:#A1A1AA}
+    .pc-sum b{font-size:25px;line-height:1.2;font-weight:700;letter-spacing:-.015em;font-variant-numeric:tabular-nums;color:#fff;white-space:nowrap} .pc-sum b.pc-req{font-size:19px;letter-spacing:0}
+    .pc-btn{all:unset;box-sizing:border-box;position:relative;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;width:100%;height:46px;border-radius:12px;
+      background:var(--pc-btn);color:var(--pc-btn-text)!important;font-size:14px;font-weight:600;text-decoration:none!important;transition:transform .15s ease-out}
+    .pc-btn::before{content:"";position:absolute;inset:0;background:#fff;opacity:0;transition:opacity .18s ease-out} .pc-btn>*{position:relative}
+    .pc-btn:active{transform:scale(.985)} .pc-btn:active::before{opacity:0} .pc-btn:disabled{opacity:.5;cursor:default}
+    .pc-help{display:flex;align-items:center;justify-content:center;gap:7px;width:max-content;margin:8px auto -6px;padding:7px 10px;border-radius:8px;font-size:12px;color:#B4B4B4!important;text-decoration:none!important;transition:opacity .15s ease}
+    .pc-details:focus-visible,.pc-more:focus-visible,.pc-btn:focus-visible,.pc-help:focus-visible,.pc-plan:has(input:focus-visible){outline:2px solid #fff;outline-offset:2px}
+    .pc-details,.pc-more,.pc-help{opacity:.92}
+    @media(hover:hover){
+      .pcard:hover{transform:translateY(-2px)} .pcard:hover::after,.pcard:hover .pc-cover::before{opacity:1}
+      .pcard:hover .pc-mark{transform:rotate(var(--pc-tilt)) scale(1.04)}
+      .pc-btn:hover:not(:active)::before{opacity:.09} .pc-details:hover,.pc-more:hover,.pc-help:hover{opacity:1;text-decoration:underline!important;text-underline-offset:3px}
+      .pc-plan:hover:not(:has(input:checked)){border-color:#4A4A4F}
+    }
+    @media(prefers-reduced-motion:reduce){.pcard,.pcard *,.pcard::after,.pcard *::before{transition:none!important}.pcard:hover,.pc-btn:active{transform:none}.pcard:hover .pc-mark{transform:rotate(var(--pc-tilt))}}
     .plans{display:grid;gap:8px}
     .plan{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-radius:12px;
       border:1px solid var(--line);background:var(--card);transition:border-color .2s var(--ease)}
@@ -174,18 +220,12 @@
     .ptype{font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--panel);color:var(--text);border:1px solid var(--line)}
     .ptype.Shared{background:transparent}
     .plan .pp{font-weight:600;font-size:15px;color:var(--text);white-space:nowrap}
-    .pfoot{display:grid;gap:14px;margin-top:auto;padding-top:16px;border-top:1px solid var(--line)}
-    .pfoot .sum{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
-    .pfoot .k{font-size:13px;color:var(--muted)}
-    .pfoot .v{font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--text)} .pfoot .v.sm{font-size:20px}
-    .pfoot .btn{width:100%} .pfoot .wide{margin-top:0}
     .dsheet{display:flex;flex-direction:column;gap:12px;padding:4px 4px 12px;max-width:560px;margin:0 auto;width:100%}
     .dsheet .dtext{margin:0;color:var(--text2);font-size:15px;line-height:1.55}
     .ask{font-size:14px;color:var(--muted);padding:12px 14px;border-radius:12px;border:1px dashed var(--line2)}
     .ask b{display:block;color:var(--text);font-weight:600}
     /* ask-for-price plans + per-seat plans (Claude Team) */
     .plan .pp.ask-p{font-weight:600;font-size:13px;color:var(--muted)}
-    .minseat{display:inline-block;margin-left:8px;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--muted)}
     .seatrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;margin-top:4px}
     .seatrow .flabel{margin:0}
     .stepper{display:flex;align-items:center;gap:6px}
@@ -199,7 +239,7 @@
     .live{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;margin-left:12px;font-size:13px;font-weight:600;letter-spacing:0;color:var(--pos)}
     .live i{width:7px;height:7px;border-radius:50%;background:var(--live)}
     .empty{grid-column:1/-1;padding:40px;text-align:center;color:var(--muted);background:var(--card);border-radius:20px}
-    .ph-card{height:320px;border-radius:20px;background:var(--card)}
+    .ph-card{height:560px;border-radius:20px;background:#151515}
 
     /* reviews */
     .rv-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}
@@ -432,14 +472,14 @@
       .hero .actions .lg-button{width:100%}.logos{margin-top:44px;gap:10px}.logos .bicon{width:46px;height:46px}
       h2.h{font-size:32px}.lead{font-size:17px}.sec{padding:64px 0}.why{grid-template-columns:1fr;gap:32px;padding:28px 24px}
       .toolbar{flex-direction:column;align-items:stretch}.segs{--lg-tab-width:calc((100vw - 40px) / 3);align-self:flex-start}.searchf{flex:1 1 auto;width:100%}
-      .pgrid,.rv-grid{grid-template-columns:1fr}.rv-head .lg-button{width:100%}
+      .rv-grid{grid-template-columns:1fr}.rv-head .lg-button{width:100%}
       .avatar-slot{width:168px;height:168px}.about h3{font-size:27px}.portal{padding:22px}
       .mrow .lg-button,.mrow .btn{flex:1 1 auto;white-space:nowrap}
       .stats3{gap:8px}.stats3 .stat{padding:14px}.stats3 .stat .k{font-size:12px;line-height:1.3}.stats3 .stat .v{font-size:24px}
       .acc-head .mrow{width:100%}.acc-who .av{width:44px;height:44px;font-size:17px;flex:none}.acc-name{font-size:20px}
       .page{padding-top:28px}.sfoot .ftop{flex-direction:column}}
     @media(max-width:350px){.nav-orders{display:none}}
-    @media(prefers-reduced-motion:reduce){.fade,.logo-in,.viewfade{animation:none;opacity:1;transform:none}.pcard,.btn,.portal .go svg,.rate button,.theme-btn{transition:none}}
+    @media(prefers-reduced-motion:reduce){.fade,.logo-in,.viewfade{animation:none;opacity:1;transform:none}.btn,.portal .go svg,.rate button,.theme-btn{transition:none}}
 
     /* ===== customer login: navbar pill + profile menu, login modal, checkout identity (flat, 1px borders, no gradients) ===== */
     .pmenu{position:relative}
@@ -483,8 +523,6 @@
     .askfab:hover{border-color:var(--line3)} .askfab:active{transform:scale(.96)} .askfab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     @keyframes askIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
     body:has([role=dialog]) .askfab,body:has(.lg-sheet-panel) .askfab,body:has(.lg-modal-card) .askfab{opacity:0;pointer-events:none}
-    .pact{display:flex;gap:8px;align-items:stretch} .pact .wide{flex:1 1 auto;width:auto}
-    .pfoot .pact .ask-mini{flex:none;width:auto;gap:6px;padding:0 18px;font-size:15px;color:var(--text)!important}
     .ask-primary{width:100%;gap:8px;background:var(--card)!important;color:var(--text)!important;border-color:var(--line2)!important}
     .ask-primary:hover{border-color:var(--line3)!important;opacity:1}
     .updbar{bottom:80px}
@@ -497,7 +535,7 @@
     a.ask-chip:hover,.plan-ask:hover .ask-chip{border-color:var(--line3)}
     .plan.plan-ask{text-decoration:none!important;color:var(--text)}
     .plan.plan-ask:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-    .oprice .ask-chip,.pfoot .v .ask-chip{font-size:14px;vertical-align:middle}
+    .oprice .ask-chip{font-size:14px;vertical-align:middle}
 
     /* Hero headline (Dec 20): "Enter the premium" / "universe." — line 2 fades gray toward the background (user's own design, the one gradient on the page) */
     .badge-line{font-weight:500;color:var(--muted);padding:7px 16px 7px 13px}

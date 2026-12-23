@@ -3,13 +3,16 @@
  * Runs after legacy/Shared.html, so its helpers are globals here: CFG, run, esc, money, waUrl, badge, errMsg, toast,
  * brandMark, productLogo, groupProducts, productMatch, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal,
  * normalizePaymentMethod, PM_LOGOS, pmLabel.
- * Rules: solid surfaces, no gradients, only transform/opacity animate, Glisse used for nav glass, segmented control,
+ * Rules: solid surfaces, no gradients (except the product card covers), only transform/opacity animate, Glisse used for nav glass, segmented control,
  * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
  */
 /* global OCCUPATION_OPTIONS, CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, brandMark, productLogo, groupProducts, productMatch, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
+import { ProductCard } from './product-card.jsx';
+import { productTitle } from './product-brands.js';
+import { askHref, customPriced, durText, Html, Ico, minSeats, planAbout, planType, ProductLogo, wa, WaIcon } from './shared.jsx';
 import { Button, Glass, Input, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
 
 /* ------------------------------ helpers ------------------------------ */
@@ -20,15 +23,7 @@ const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|
 const CONTACTS = Object.assign({}, INV_CONTACTS_DEFAULT, CFG.contacts || {});
 const OWNER = CFG.owner || 'Tahasin Kabir';
 const catKey = c => String(c || '').toUpperCase() === 'AI' ? 'AI' : 'OTT';   // Music, Video etc. count as OTT
-const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
-const durText = m => { m = Number(m) || 1; return m % 12 === 0 ? (m / 12 === 1 ? '1 year' : m / 12 + ' years') : m + (m === 1 ? ' month' : ' months'); };
 const initials = n => String(n || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-const wa = text => waUrl(CFG.whatsapp, text);
-/* "Ask" on WhatsApp: one helper for the floating button, product cards and custom-priced plans. */
-const ASK_BRAND = 'Orbix Store';
-const askText = (about, cid) => `Hi ${ASK_BRAND}, I have a question about ${about || 'your plans'}.${cid ? ` (CID: ${cid})` : ''}`;
-const askHref = (about, cid) => wa(askText(about, cid));
-const customPriced = pl => !pl || !!pl.isCustomPrice || !(Number(pl.price) > 0);   // a plan with no fixed price is ordered by asking
 /* Plan flags come from the server catalog (one price list for store, Products tab and New Order):
    isCustomPrice = no fixed price, perSeat + minQuantity = price per seat (Claude Team, min 2). */
 /* "Official website" goes to the brand's own plans / pricing page (checked Dec 2026), else the product's saved URL */
@@ -45,16 +40,11 @@ const OFFICIAL_PLANS = [
   [/prime video|amazon prime/i, 'https://www.primevideo.com/'],
 ];
 const plansUrl = p => { const m = OFFICIAL_PLANS.find(([re]) => re.test(p.name || '')); return m ? m[1] : p.url || ''; };
-const minSeats = pl => pl && pl.perSeat ? Math.max(1, Number(pl.minQuantity) || 1) : 1;
 /** Plan badge ("Popular") and the selected plan's feature list with ticks */
 const PlanBadge = ({ pl }) => pl && pl.badge ? <span className="pbadge">{pl.badge}</span> : null;
 const PlanFeats = ({ pl }) => pl && pl.features && pl.features.length ? <ul className="pfeats" aria-label={planType(pl) + ' features'}>
   {pl.features.map((f, i) => <li key={i}><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="m5 10.5 3.2 3L15 6.5" /></svg>{f}</li>)}</ul> : null;
 const planPrice = pl => customPriced(pl) ? 'Ask' : money(pl.price) + (pl.perSeat ? '/seat' : '');
-/** "Netflix Full Account", "Claude Team Ultra" (a plan type that repeats the product's last word drops it) */
-const planAbout = (p, pl) => { if (!pl) return p.name; const n = String(p.name), t = planType(pl), last = n.split(' ').pop();
-  return n + ' ' + (t.toLowerCase().startsWith(last.toLowerCase() + ' ') ? t.slice(last.length + 1) : t); };
-const WaIcon = ({ size = 18 }) => <span className="wa-i" style={{ width: size, height: size }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: WA_SVG }} />;
 /** Opens WhatsApp in a new tab */
 const AskLink = ({ about, cid, className = 'btn line', children }) =>
   <a className={className} target="_blank" rel="noopener noreferrer" href={askHref(about, cid)}><WaIcon />{children || 'Ask'}</a>;
@@ -63,7 +53,7 @@ const AskChip = ({ about, cid }) => <a className="ask-chip" target="_blank" rel=
   aria-label={'Ask about ' + about + ' on WhatsApp'}><WaIcon size={16} />Ask</a>;
 /** One plan row. A fixed-price plan selects itself; a no-price plan is a link straight to WhatsApp with that plan filled in. */
 const PlanRow = ({ p, x, on, onPick, cid }) => customPriced(x)
-  ? <a className="plan plan-ask" target="_blank" rel="noopener noreferrer" href={askHref(planAbout(p, x), cid)} aria-label={'Ask about ' + planAbout(p, x) + ' on WhatsApp'}>
+  ? <a className={'plan plan-ask' + (on ? ' on' : '')} target="_blank" rel="noopener noreferrer" href={askHref(planAbout(p, x), cid)} aria-label={'Ask about ' + planAbout(p, x) + ' on WhatsApp'}>
       <span className="pl"><span className={'ptype ' + planType(x)}>{planType(x)}</span>{durText(x.months)}</span>
       <span className="ask-chip"><WaIcon size={16} />Ask</span></a>
   : <button type="button" className={'plan' + (on ? ' on' : '')} role="radio" aria-checked={on} onClick={onPick}>
@@ -71,21 +61,9 @@ const PlanRow = ({ p, x, on, onPick, cid }) => customPriced(x)
       <span className="pp">{planPrice(x)}</span></button>;
 const brandKey = p => { const b = brandMark(p.name); return b ? 'b' + b[0] : p.image || String(p.name).toLowerCase(); };
 
-/** Raw HTML from the shared helpers (brand logos, badges, contact icons) */
-const Html = ({ html, className, as: Tag = 'span' }) => <Tag className={className} dangerouslySetInnerHTML={{ __html: html }} />;
-/** The product's logo everywhere on the store (productLogo in Shared.html, the same one the admin and invoices use).
- * size = px tile (28 in lists); without it the page's CSS sizes the tile. Memoized: each draw makes new gradient ids. */
-const ProductLogo = memo(function ProductLogo({ name, image, size }) {
-  return <Html as="span" className="iconwrap" html={useMemo(() => productLogo({ name, image }, size), [name, image, size])} />;
-});
 /** Logo, name and the plan under it (My Orders, purchase history) */
 const ProductCell = ({ name, plan, children }) => <div className="pl-cell"><ProductLogo name={name} size={28} /><div><b>{name}</b>{plan && <div className="muted">{plan}</div>}{children}</div></div>;
 
-/* 1.5px Lucide-style line icons */
-const Ico = ({ d, size = 24, sw = 1.5 }) => (
-  <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {d.map((x, i) => typeof x === 'string' ? <path key={i} d={x} /> : x)}
-  </svg>);
 const I = HI;
 const Star = ({ on, size = 16 }) => (
   <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" className={on ? 'star on' : 'star'}>
@@ -677,7 +655,7 @@ const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, se
       <div className="shell">
         <div data-reveal=""><p className="kicker">Products</p>
         <h2 className="h">Plans &amp; pricing <span className="live" title="Prices and products update automatically"><i />Live</span></h2>
-        <p className="lead">Exact prices in BDT. Pick a plan and tap Order. We confirm on WhatsApp and send your invoice.</p></div>
+        <p className="lead">Exact prices in BDT. Pick a plan and tap Subscribe now. We confirm on WhatsApp and send your invoice.</p></div>
         <div className="toolbar" data-reveal="">
           <SegmentedControl className="segs" aria-label="Category" value={cat} onValueChange={setCat} size="lg"
             items={[['all', 'All'], ['AI', 'AI'], ['OTT', 'OTT']].map(([v, l]) => ({ value: v, label: <span className="seglabel">{l}<small>{n(v)}</small></span> }))} />
@@ -685,7 +663,7 @@ const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, se
         </div>
         <div className="pgrid">
           {err ? <div className="empty">{err}</div>
-            : !catalog ? [0, 1, 2].map(i => <div key={i} className="ph-card" />)
+            : !catalog ? [0, 1, 2, 3].map(i => <div key={i} className="ph-card" />)
             : list.length ? list.map(p => <ProductCard key={p.productId} p={p} k={Math.min(sel[p.productId] || 0, Math.max(0, p.plans.length - 1))}
                 onPick={onPick} onOrder={onOrder} onDetail={onDetail} cid={cid} />)
             : <div className="empty">No products match. <a href="#" onClick={e => { e.preventDefault(); setQ(''); setCat('all'); }}>Show all products</a> or message us on WhatsApp.</div>}
@@ -693,33 +671,6 @@ const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, se
       </div>
     </section>);
 });
-const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail, cid }) {
-  const head = (<>
-    <button type="button" className="ph" onClick={() => onDetail(p)} aria-label={'Details of ' + p.name}><ProductLogo name={p.name} image={p.image} /><span><span className="pname">{p.name}</span>
-      <span className="catx">{catKey(p.category) === 'AI' ? 'AI' : (p.category || 'OTT')} · Details</span></span></button>
-    {p.description ? <div className="pdesc">{p.description}</div> : null}</>);
-  if (!p.plans.length) return (
-    <article className="pcard" data-reveal="" data-stagger="">{head}
-      <div className="ask"><b>Price on request</b>Message us for the latest plans and BDT price.</div>
-      <div className="pfoot"><div className="sum"><div className="k">Plans</div><div className="v sm"><AskChip about={p.name} cid={cid} /></div></div>
-        <AskLink about={p.name} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink></div>
-    </article>);
-  const pl = p.plans[k];
-  return (
-    <article className="pcard" data-reveal="" data-stagger="">{head}
-      <div className="plans" role="radiogroup" aria-label={'Plans for ' + p.name}>
-        {p.plans.map((x, i) => <PlanRow key={i} p={p} x={x} on={i === k} cid={cid} onPick={() => onPick(p.productId, i)} />)}
-      </div>
-      <PlanFeats pl={pl} />
-      <div className="pfoot"><div className="sum"><div className="k">{planType(pl)} · {durText(pl.months)}{pl.perSeat ? <span className="minseat">Min. {minSeats(pl)} seats</span> : null}</div>
-        <div className={'v' + (customPriced(pl) ? ' sm' : '')}>{customPriced(pl) ? 'Request price' : money(pl.price * minSeats(pl))}</div></div>
-        <div className="pact">{customPriced(pl)
-          ? <AskLink about={planAbout(p, pl)} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink>
-          : <><Button variant="filled" size="lg" className="wide" onClick={() => onOrder(p, pl)}>Order</Button>
-            <AskLink about={planAbout(p, pl)} cid={cid} className="btn line ask-mini" /></>}</div></div>
-    </article>);
-});
-
 /* Product details: a Glisse sheet with the description, every plan and Order */
 function DetailSheet({ p, k, onClose, onPick, onOrder }) {
   const last = useRef(p); if (p) last.current = p;
@@ -727,9 +678,9 @@ function DetailSheet({ p, k, onClose, onPick, onOrder }) {
   if (!x) return null;
   const kk = Math.min(k, Math.max(0, x.plans.length - 1)), pl = x.plans[kk];
   return (
-    <Sheet open={!!p} onOpenChange={o => { if (!o) onClose(); }} title={x.name} closeButton handle>
+    <Sheet open={!!p} onOpenChange={o => { if (!o) onClose(); }} title={productTitle(x.name)} closeButton handle>
       <div className="dsheet">
-        <div className="osum"><ProductLogo name={x.name} image={x.image} /><div><b>{x.name}</b><div className="muted small">{catKey(x.category) === 'AI' ? 'AI' : (x.category || 'OTT')}</div></div>
+        <div className="osum"><ProductLogo name={x.name} image={x.image} /><div><b>{productTitle(x.name)}</b><div className="muted small">{catKey(x.category) === 'AI' ? 'AI' : (x.category || 'OTT')}</div></div>
           {pl && <div className="oprice">{customPriced(pl) ? <AskChip about={planAbout(x, pl)} /> : money(pl.price * minSeats(pl))}</div>}</div>
         {x.description && <p className="dtext">{x.description}</p>}
         {x.plans.length ? <>
@@ -1145,7 +1096,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
           <a className="btn lg" target="_blank" rel="noopener" href={MESSENGER}>Message us on Messenger</a>
         </div></div>
       : <form className="mform" onSubmit={submit}>
-        <div className="osum"><ProductLogo name={p.name} image={p.image} /><div><b>{p.name}</b>
+        <div className="osum"><ProductLogo name={p.name} image={p.image} /><div><b>{productTitle(p.name)}</b>
           <div className="muted"><span className={'ptype ' + planType(plan)}>{planType(plan)}</span> {durText(plan.months)}</div></div>
           <div className="oprice">{money(total)}</div></div>
         {plan.perSeat && <div className="seatrow">
