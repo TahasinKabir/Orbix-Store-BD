@@ -438,7 +438,7 @@ const Hero = memo(function Hero({ catalog, me, onBrowse, onMyOrders, onLogin, on
   }, [catalog]);
   return (
     <section className="hero shell" id="top">
-      <span className="badge-line fade d1"><Ico d={I.shield} size={15} />Your digital subscription marketplace</span>
+      <span className="badge-line fade d1"><Ico d={I.shield} size={15} />One Place. Endless Possibilities.</span>
       <h1 className="fade d2 hero-h"><span className="h-a">Enter the premium</span><span className="h-b">universe.</span></h1>
       <div className="actions fade d4">
         <Button variant="filled" size="lg" onClick={onBrowse}>Browse Plans</Button>
