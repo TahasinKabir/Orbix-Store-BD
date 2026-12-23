@@ -872,10 +872,11 @@ const REF_I = {
   gift: ['M4 8h16a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z', 'M12 8v13', 'M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7', 'M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5'],
   copy: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z', 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'],
   check: ['M20 6 9 17l-5-5'],
+  ticket: ['M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z', 'M13 5v2', 'M13 17v2', 'M13 11v2'],
   share: ['M12 2v13', 'm16 6-4-4-4 4', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8'],
 };
 /** The server works the discount out again; this is only what the page shows. */
-const refCutOf = price => promoOff({ promoPct: REF_PCT }, Number(price) || 0);
+const promoCutOf = (promo, price) => promoOff({ promoPct: promo.pct, promoDiscount: promo.amount }, Number(price) || 0);
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch (e) { toast('Could not copy. Press and hold to copy it.'); return false; }
 }
@@ -884,10 +885,10 @@ function useCopied() {
   useEffect(() => () => clearTimeout(t.current), []);
   return [on, async text => { if (!(await copyText(text))) return; setOn(true); clearTimeout(t.current); t.current = setTimeout(() => setOn(false), 1800); }];
 }
-/** The whole pill copies the Refer ID */
-function ReferPill({ id, big }) {
+/** The whole pill copies the code: a Refer ID or a coupon */
+function ReferPill({ id, big, what = 'Refer ID' }) {
   const [on, copy] = useCopied();
-  return <button type="button" className={'refpill' + (big ? ' big' : '') + (on ? ' on' : '')} onClick={() => copy(id)} aria-label={'Copy Refer ID ' + id}>
+  return <button type="button" className={'refpill' + (big ? ' big' : '') + (on ? ' on' : '')} onClick={() => copy(id)} aria-label={`Copy ${what} ${id}`}>
     <span className="mono">{id}</span><Ico d={on ? REF_I.check : REF_I.copy} size={big ? 18 : 14} sw={2} /><span className="refpill-ok" role="status">{on ? 'Copied!' : ''}</span></button>;
 }
 /** r = null while the account loads: same card, placeholders for the code and the numbers */
@@ -910,10 +911,26 @@ const ReferCard = memo(function ReferCard({ r }) {
       </dl>
     </section>);
 });
-/** Subtotal → referral discount → payment charge → final total */
-const RefBill = ({ price, discount, type, method, fee, total }) => <div className="refbill" aria-live="polite">
+/** My Orders: this customer's own coupons (list = lookupCustomer.coupons). Nothing is shown when there are none. */
+const CouponStrip = memo(function CouponStrip({ list }) {
+  if (!list || !list.length) return null;
+  return (
+    <section className="card cpnstrip" aria-labelledby="cpnT">
+      <h3 id="cpnT"><Ico d={REF_I.ticket} size={20} />Available Coupons</h3>
+      <ul>{list.map(c => {
+        const rules = [c.products.length > 0 && c.products.join(', ') + ' only', c.minOrder > 0 && 'Min. order ' + money(c.minOrder), c.expiryDate && 'Until ' + niceDate(c.expiryDate)].filter(Boolean);
+        return <li key={c.code}><ReferPill id={c.code} what="coupon" /><b className="pos">{c.type === 'percent' ? c.value + '%' : money(c.value)} OFF</b>
+          {rules.length > 0 && <span className="muted small">{rules.join(' · ')}</span>}</li>; })}</ul>
+    </section>);
+});
+/** Small label on an order or invoice that had a discount */
+const PromoTag = ({ type, coupon }) => <span className="reftag"><Ico d={type === 'coupon' ? REF_I.ticket : REF_I.gift} size={12} sw={2} />
+  {type === 'coupon' ? 'Coupon ' + coupon : `${REF_PCT}% ${type === 'reward' ? 'referral reward' : 'referral discount'}`}</span>;
+/** Subtotal → discount → payment charge → final total */
+const PROMO_NAME = { reward: 'Referral reward', code: 'Referral discount', coupon: 'Coupon discount' };
+const RefBill = ({ price, discount, type, pct, code, method, fee, total }) => <div className="refbill" aria-live="polite">
   <div><span>Subtotal</span><span>{money(price)}</span></div>
-  <div className="pos"><span>{type === 'reward' ? 'Referral reward' : 'Referral discount'} (−{REF_PCT}%)</span><span>−{money(discount)}</span></div>
+  <div className="pos"><span>{PROMO_NAME[type]}{type === 'coupon' && code ? ' ' + code : ''}{pct ? ` (−${pct}%)` : ''}</span><span>−{money(discount)}</span></div>
   {fee > 0 && <div><span>{pmLabel(method)} charge ({chargeText(methodOf(method).fee, methodOf(method).flat)})</span><span>{money(fee)}</span></div>}
   <div className="t"><span>Final total</span><span>{money(total)}</span></div></div>;
 const Why = memo(function Why() {
@@ -1071,22 +1088,33 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
   const [note, setNote] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
   const [done, setDone] = useState(null);
-  /* One referral discount per order: a friend's Refer ID (first online order) or this customer's own reward. */
+  /* One discount per order: a coupon, a friend's Refer ID (first online order) or this customer's own referral reward.
+     promo = what the server said the code gives: { type: 'coupon' | 'code', code, pct, amount, minOrder }. */
   const refInfo = (acc && acc.referral) || null;
   const [useReward, setUseReward] = useState(!!(refInfo && refInfo.rewards > 0));
-  const [code, setCode] = useState(''); const [okCode, setOkCode] = useState(''); const [codeErr, setCodeErr] = useState(''); const [codeBusy, setCodeBusy] = useState(false);
-  const refType = useReward ? 'reward' : okCode ? 'code' : '';
-  const cut = refType ? refCutOf(total) : 0, net = round2(total - cut);
+  const [code, setCode] = useState(''); const [promo, setPromo] = useState(null); const [codeErr, setCodeErr] = useState(''); const [codeBusy, setCodeBusy] = useState(false);
+  const [switched, setSwitched] = useState('');   // says which discount was swapped out
+  const low = !!promo && total < promo.minOrder;  // fewer seats can bring the order under a coupon's minimum
+  const active = useReward ? { type: 'reward', pct: REF_PCT } : promo && !low ? promo : null;
+  const cut = active ? promoCutOf(active, total) : 0, net = round2(total - cut);
   const mm = methodOf(method), fee = methodCharge(mm, net);
   const whoNow = () => me ? { cid: me.cid } : { [by === 'cid' ? 'cid' : 'phone']: by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim() };
-  const editCode = v => { setCode(v.toUpperCase()); setOkCode(''); setCodeErr(''); };
+  const dropCode = () => { setPromo(null); setCodeErr(''); setSwitched(''); };
+  const editCode = v => { setCode(v.toUpperCase()); dropCode(); };
   const applyCode = async () => {
     const c = code.trim(), w = whoNow();
-    if (!c) { setCodeErr('Enter a Refer ID.'); return; }
+    if (!c) { setCodeErr('Enter a coupon or Refer ID.'); return; }
     if (!(w.cid || w.phone)) { setCodeErr(who.empty); return; }
-    setCodeErr(''); setCodeBusy(true);
-    try { const r = await run('checkReferral', { ...w, code: c }); setCode(r.code); setOkCode(r.code); setUseReward(false); }
-    catch (x) { setOkCode(''); setCodeErr(errMsg(x)); } finally { setCodeBusy(false); }
+    dropCode(); setCodeBusy(true);
+    try {
+      const r = await run('checkPromoCode', { ...w, code: c, productId: p.productId, plan: plan.name, months: plan.months, qty: plan.perSeat ? seats : undefined });
+      setCode(r.code); setPromo(r);
+      if (useReward) { setUseReward(false); setSwitched(`Your ${REF_PCT}% referral reward is kept for another order.`); }
+    } catch (x) { setCodeErr(errMsg(x)); } finally { setCodeBusy(false); }
+  };
+  const toggleReward = () => {
+    setSwitched(!useReward && promo ? `${PROMO_NAME[promo.type]} ${promo.code} was replaced. Only one discount works per order.` : '');
+    setUseReward(v => !v); setCode(''); setPromo(null); setCodeErr('');
   };
   const submit = async e => {
     e.preventDefault();
@@ -1094,11 +1122,13 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
     const c = me ? me.cid : by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
     if (!c) { setErr(who.empty); return; }
     if (plan.perSeat && !(seats >= min)) { setErr(`Minimum ${min} seats for ${p.name}.`); return; }
+    if (useReward && code.trim()) { setCodeErr(`Tap Apply to use ${code.trim()} instead of your reward, or clear this box.`); return; }
+    if (low) { setErr(`${promo.code} needs an order of at least ${money(promo.minOrder)}. Add seats or clear the code.`); return; }
     const f = Object.fromEntries(new FormData(e.target));
     setErr(''); setBusy(true);
     try {
       const r = await run('requestProduct', { [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, qty: plan.perSeat ? seats : undefined, method, note,
-        referralCode: useReward ? '' : code.trim(), useReward,
+        promoCode: useReward ? '' : code.trim(), useReward,
         address: f.address || '', city: f.city || '', postalCode: f.postalCode || '' });
       setDone({ ...r, cid: r.cid || c });
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
@@ -1108,7 +1138,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
       {done ? <div className="mform center">
         <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
         <p>Your order <b className="mono">{done.orderId || done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you shortly.</p>
-        {done.discount > 0 && <RefBill price={done.price} discount={done.discount} type={done.promoType} method={method} fee={done.fee} total={done.total} />}
+        {done.discount > 0 && <RefBill price={done.price} discount={done.discount} type={done.promoType} pct={done.promoPct} code={done.promoCode} method={method} fee={done.fee} total={done.total} />}
         <div className="mrow">
           <Button size="lg" onClick={onClose}>Close</Button>
           <a className="btn lg" target="_blank" rel="noopener" href={MESSENGER}>Message us on Messenger</a>
@@ -1135,12 +1165,12 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
             <label className="wide2"><span>Email</span><input className="tin" readOnly value={me.email || '—'} /></label>
           </div></div>
         : <>
-        <SegmentedControl className="lookup-by" aria-label="Order with" value={by} onValueChange={v => { setBy(v); setErr(''); setOkCode(''); setCodeErr(''); }} size="md"
+        <SegmentedControl className="lookup-by" aria-label="Order with" value={by} onValueChange={v => { setBy(v); setErr(''); dropCode(); }} size="md"
           items={Object.entries(ORDER_BY).map(([value, x]) => ({ value, label: x.label }))} />
         <label className="flabel" htmlFor="ordCid">{by === 'cid' ? 'Your CID' : 'Your phone number'}</label>
         {by === 'cid'
-          ? <Input key="cid" id="ordCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} onInput={() => setOkCode('')} autoComplete="off" clearable={false} />
-          : <Input key="phone" id="ordCid" ref={ref} required placeholder="01XXXXXXXXX" type="tel" onInput={() => setOkCode('')} inputMode="tel" autoComplete="tel" clearable={false} />}
+          ? <Input key="cid" id="ordCid" ref={ref} data-cid="" required placeholder="CID-2601J" defaultValue={cid} onInput={() => promo && dropCode()} autoComplete="off" clearable={false} />
+          : <Input key="phone" id="ordCid" ref={ref} required placeholder="01XXXXXXXXX" type="tel" onInput={() => promo && dropCode()} inputMode="tel" autoComplete="tel" clearable={false} />}
         <p className="muted small">Have an account? <a href="#" onClick={e => { e.preventDefault(); onLogin(); }}>Log in</a> to fill this in. New here? <a href="#" onClick={e => { e.preventDefault(); onRegister(); }}>Create your account</a>.</p>
         </>}
         {needAddr && <>
@@ -1156,16 +1186,19 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
         <label className="flabel" htmlFor="ordNote">Note (optional)</label>
         <Input id="ordNote" value={note} onValueChange={setNote} placeholder="e.g. email for the account, preferred start date" />
         {refInfo && refInfo.rewards > 0 && <button type="button" role="switch" aria-checked={useReward} className={'refswitch' + (useReward ? ' on' : '')}
-          onClick={() => { setUseReward(v => !v); setCode(''); setOkCode(''); setCodeErr(''); }}>
-          <Ico d={REF_I.gift} size={20} /><span><b>Apply {REF_PCT}% Referral Reward</b><small>{refInfo.rewards} available · one per order</small></span><i aria-hidden="true" /></button>}
-        {!useReward && (!refInfo || refInfo.canUseCode) && <>
-          <label className="flabel" htmlFor="ordRef">Have a referral code? <span className="muted">(first online order)</span></label>
-          <div className="refin"><input id="ordRef" className="tin mono" value={code} onChange={e => editCode(e.target.value)} placeholder="e.g. REFN89" maxLength={20}
-            autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={!!codeErr} aria-describedby="ordRefMsg"
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyCode(); } }} />
-            <Button type="button" loading={codeBusy} disabled={!!okCode || !code.trim()} onClick={applyCode}>{okCode ? 'Applied' : 'Apply'}</Button></div>
-          <div id="ordRefMsg" className="refmsg" role="status">{okCode ? <span className="pos">✓ {REF_PCT}% referral discount applied</span> : codeErr ? <span className="neg">{codeErr}</span> : null}</div></>}
-        {refType ? <RefBill price={total} discount={cut} type={refType} method={method} fee={fee} total={round2(net + fee)} />
+          onClick={toggleReward}>
+          <Ico d={REF_I.gift} size={20} /><span><b>Apply {REF_PCT}% Referral Reward</b><small>{refInfo.rewards} available · one discount per order</small></span><i aria-hidden="true" /></button>}
+        <label className="flabel" htmlFor="ordRef">Coupon / Referral Code <span className="muted">(optional)</span></label>
+        <div className="refin"><input id="ordRef" className="tin mono" value={code} onChange={e => editCode(e.target.value)} placeholder="e.g. WELCOME10 or REFN89" maxLength={30}
+          autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={!!codeErr || low} aria-describedby="ordRefMsg"
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (!promo) applyCode(); } }} />
+          {promo ? <Button type="button" onClick={() => editCode('')}>Remove</Button>
+            : <Button type="button" loading={codeBusy} disabled={!code.trim()} onClick={applyCode}>Apply</Button>}</div>
+        <div id="ordRefMsg" className="refmsg" role="status">{codeErr ? <span className="neg">{codeErr}</span>
+          : low ? <span className="neg">This coupon needs an order of at least {money(promo.minOrder)}.</span>
+          : promo ? <span className="pos">✓ {promo.pct ? promo.pct + '%' : money(cut)} {PROMO_NAME[promo.type].toLowerCase()} applied</span> : null}
+          {switched && <span className="muted">{switched}</span>}</div>
+        {active ? <RefBill price={total} discount={cut} type={active.type} pct={active.pct} code={active.code} method={method} fee={fee} total={round2(net + fee)} />
         : <div className="ototal">{mm && (mm.fee || mm.flat)
           ? <>{pmLabel(method)} adds {chargeText(mm.fee, mm.flat)} {mm.note || 'charge'}. Total about <b>{money(total + fee)}</b></>
           : <>No extra charge. Total <b>{money(total)}</b></>}</div>}
@@ -1592,7 +1625,6 @@ const Sk = ({ w, h = 14, r }) => <span className="sk" aria-hidden="true" style={
 const NONE = [];
 const daysText = x => x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago';
 
-const RefTag = ({ type }) => type ? <span className="reftag"><Ico d={REF_I.gift} size={12} sw={2} />{REF_PCT}% {type === 'reward' ? 'referral reward' : 'referral discount'}</span> : null;
 
 const AccHead = memo(function AccHead({ c, refId, me, onShop, onReview, onLogout, onAvatar, history }) {
   const [avOpen, setAvOpen] = useState(false), [histOpen, setHistOpen] = useState(false);
@@ -1636,7 +1668,7 @@ const InvRow = memo(function InvRow({ i, cid }) {
   return <div className="inv-row">
     <div><div className="mono b">{i.id}</div>{i.oid && <div className="mono muted small">{i.oid}</div>}<div className="muted small">{i.date}</div></div>
     <div className="inv-items">{i.items.map((p, k) => <div key={k} className="pl-inv"><ProductLogo name={p.service} size={22} /><span><b>{p.service}</b>{p.plan && <span className="muted"> · {p.plan}</span>}{p.expiryDate && <span className="muted small"> · until {p.expiryDate}</span>}</span></div>)}
-      <RefTag type={i.items[0].promoType} /></div>
+      {i.items[0].promoType && <PromoTag type={i.items[0].promoType} coupon={i.items[0].couponCode} />}</div>
     <div className="mrow"><Html html={badge(i.status)} /><a className="btn line sm" target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, please send me invoice ${i.id}${i.oid ? ' (' + i.oid + ')' : ''}. My CID is ${cid}.`)}>Get PDF</a></div>
   </div>;
 });
@@ -1646,7 +1678,7 @@ const InvPanel = memo(function InvPanel({ list, cid }) {
 });
 
 const ReqRow = memo(function ReqRow({ r }) {
-  return <tr><td className="mono">{r.orderId || r.requestId}</td><td><ProductCell name={r.product} plan={r.plan}><RefTag type={r.promoType} /></ProductCell></td>
+  return <tr><td className="mono">{r.orderId || r.requestId}</td><td><ProductCell name={r.product} plan={r.plan}>{r.promoType && <PromoTag type={r.promoType} coupon={r.couponCode} />}</ProductCell></td>
     <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>;
 });
 const ReqPanel = memo(function ReqPanel({ list, onShop }) {
@@ -1683,6 +1715,7 @@ const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, o
         <StatCard k="Invoices" v={acc ? invList.length : null} />
       </div>
       {(!acc || acc.referral) && <ReferCard r={acc && acc.referral} />}
+      <CouponStrip list={acc ? acc.coupons : NONE} />
       <Seg className="acc-tabs" tabs="acc" aria-label="Account sections" value={tab} onValueChange={setTab} items={ACC_TABS} />
       <div className="card acc-panel" id="acc-panel" role="tabpanel" aria-labelledby={'acc-tab-' + tab}>
         <div key={tab + (acc ? '' : '-sk')} className="tabfade">

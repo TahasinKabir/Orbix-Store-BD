@@ -168,7 +168,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.80';
+const SERVER_VERSION = '3.81';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -188,10 +188,10 @@ const SHEETS = {
     name: 'Invoices',
     headers: ['Invoice ID', 'Date', 'CID', 'Customer Name', 'Items', 'Subtotal', 'Discount', 'Payment Method',
               'Charge %', 'Charge', 'Total', 'Paid', 'Due', 'Status', 'Notes', 'Created By', 'Items JSON', 'Cost', 'Profit', 'Charge ৳ (flat)', 'Charge Cost', 'Order ID', 'Demo',
-              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount'],
+              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID'],
     keys:    ['invoiceId', 'date', 'cid', 'name', 'itemsText', 'subtotal', 'discount', 'method',
               'feePct', 'fee', 'total', 'paid', 'due', 'status', 'notes', 'createdBy', 'itemsJson', 'cost', 'profit', 'feeFlat', 'feeCost', 'orderId', 'isDemo',
-              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount'],   // promoDiscount is a part of discount, not on top of it
+              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId'],   // promoDiscount is a part of discount, not on top of it
     textCols: [1, 3],
   },
   PAYMENTS: {
@@ -223,13 +223,13 @@ const SHEETS = {
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
               'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)',
               'Order Source', 'Live Feed Approved', 'Live Published At', 'Demo',
-              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount'],
+              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
               'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson',
               'channel', 'liveFeedApproved', 'livePublishedAt', 'isDemo',
-              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount'],   // the order's one discount: a referral code or reward. price stays the full price; total and profit are after promoDiscount
+              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId'],   // the order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -263,6 +263,14 @@ const SHEETS = {
     headers: ['Renewal ID', 'Renewal No', 'Sub ID', 'CID', 'Customer Name', 'Price', 'Status', 'Created At', 'Created By', 'Invoice ID', 'Demo'],
     keys:    ['renewalId', 'renewalNo', 'subId', 'cid', 'name', 'price', 'status', 'createdAt', 'createdBy', 'invoiceId', 'isDemo'],
     textCols: [1, 2, 3, 4, 10],
+  },
+  COUPONS: {
+    name: 'Coupons',               // discount codes made in the admin (see COUPONS below). Blank limit = no limit; [] = all customers / all products
+    headers: ['Coupon ID', 'Code', 'Discount Type', 'Discount Value', 'Customers (JSON)', 'Products (JSON)', 'Max Uses', 'Uses Per Customer',
+              'Minimum Order', 'Expiry Date', 'Status', 'Created At', 'Created By'],
+    keys:    ['couponId', 'code', 'discountType', 'discountValue', 'cidsJson', 'productIdsJson', 'maxUses', 'perCustomer',
+              'minOrder', 'expiryDate', 'status', 'createdAt', 'createdBy'],
+    textCols: [1, 2, 5, 6],
   },
   LOG: {
     name: 'Log',
@@ -332,7 +340,7 @@ function doPost(e) {
 function requestQuote_(price, cost, methodName, discount) {
   price = round2_(num_(price)); cost = round2_(num_(cost)); discount = Math.min(price, num_(discount));
   const m = methodByName_(methodName) || {};
-  const net = round2_(price - discount);          // referral discount first, then the bKash charge on what is left
+  const net = round2_(price - discount);          // referral or coupon discount first, then the bKash charge on what is left
   const fee = round2_(net * num_(m.fee) / 100 + num_(m.flat));
   const feeCost = round2_(net * num_(m.costPct) / 100 + num_(m.costFlat));
   return { price: price, cost: cost, discount: discount, fee: fee, feeCost: feeCost, total: round2_(net + fee),
@@ -616,7 +624,7 @@ function purchaseHistory_(bills, requests, withAmounts) {
     // With an invoice the invoice decides (also when it was deleted), so an order is never listed twice
     if (r.invoiceId || reqStatus_(r.status) !== 'Done' || r.status === 'Cancelled' || r.paymentStatus === 'Unpaid') return;
     add(r.cid, { id: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), state: 'Approved',
-      items: [{ product: r.product, plan: r.plan || '', months: num_(r.months), days: 0, startDate: '', expiryDate: '' }] }, num_(r.total) || num_(r.price));
+      items: [{ product: r.product, plan: r.plan || '', months: num_(r.months), days: 0, startDate: '', expiryDate: '' }] }, r.promoType ? num_(r.total) : num_(r.total) || num_(r.price));
   });
   Object.keys(out).forEach(function (cid) {
     out[cid].sort(function (a, b) { return b.date.localeCompare(a.date) || String(b.orderId).localeCompare(String(a.orderId)); });
@@ -634,7 +642,8 @@ function lookupCustomer(cidInput, by) {
   invoices.forEach(function (inv) {
     inv.items.forEach(function (it) {
       const p = { invoiceId: inv.invoiceId, orderId: inv.orderId || '', date: String(inv.date).slice(0, 10), service: it.service, plan: it.plan,
-        months: num_(it.months), startDate: it.startDate, expiryDate: it.expiryDate, paymentStatus: inv.status, promoType: promoCut_(inv) ? inv.promoType : '' };
+        months: num_(it.months), startDate: it.startDate, expiryDate: it.expiryDate, paymentStatus: inv.status, promoType: promoCut_(inv) ? inv.promoType : '',
+        couponCode: promoCut_(inv) && inv.promoType === 'coupon' ? inv.promoCode : '' };
       if (show) p.price = num_(it.price);
       purchases.push(p);
     });
@@ -652,9 +661,10 @@ function lookupCustomer(cidInput, by) {
     history: purchaseHistory_(invoices, readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }), show)[cid] || [],
     subscriptions: subs,
     requests: readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }).map(function (r) {
-      return { requestId: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status), promoType: r.promoType || '' }; })
+      return { requestId: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status), promoType: r.promoType || '', couponCode: r.promoType === 'coupon' ? r.promoCode : '' }; })
       .sort(byDesc_('requestId')),
     referral: referralView_(c),
+    coupons: customerCoupons_(cid),
     summary: {
       purchases: purchases.length,
       active: subs.filter(function (x) { return x.state === 'Active' || x.state === 'Expiring'; }).length,
@@ -787,6 +797,7 @@ function adminDashboard(token) {
       ['months', 'price', 'cost'].forEach(function (k) { r[k] = num_(r[k]); }); r.status = reqStatus_(r.status); return r; }).sort(newest('requestId')),
     expenses: expenses.sort(byDesc_('date')),
     readyMails: readyMailsView_(today),
+    coupons: couponsView_(),
     companyPlans: CONFIG.COMPANY_PLANS,   // default company Claude prices (admin only; never on the public store)
     reviews: reviewRows_().map(function (r) { r.rating = num_(r.rating); r.date = String(r.date).slice(0, 10); r.status = reviewStatus_(r.status); return r; })
       .sort(byDesc_('reviewId')),
@@ -965,11 +976,11 @@ function adminCreateInvoice(token, b) {
   });
   if (!items.length) throw new Error('Add at least one item.');
 
-  // Referral discount of the store order this bill is for, worked out here and never taken from the browser. It covers that order
+  // Referral or coupon discount of the store order this bill is for, worked out here and never taken from the browser. It covers that order
   // only: lines the admin adds to the bill get none, and a lower price lowers it. b.discount is the admin's own discount on top.
   const subtotal = sum_(items, 'price');
   const promo = vreq && vreq.promoType && vreq.cid === cid
-    ? { promoType: vreq.promoType, promoCode: vreq.promoCode, promoCid: vreq.promoCid, promoPct: vreq.promoPct, promoDiscount: promoOff_(vreq, Math.min(subtotal, num_(vreq.price))) } : {};
+    ? { promoType: vreq.promoType, promoCode: vreq.promoCode, promoCid: vreq.promoCid, promoPct: vreq.promoPct, couponId: vreq.couponId, promoDiscount: promoOff_(vreq, Math.min(subtotal, num_(vreq.price))) } : {};
   if (num_(b.discount) < 0) throw new Error('Discount must be between 0 and the subtotal.');
   const calc = calcTotals_(subtotal, round2_(num_(b.discount) + num_(promo.promoDiscount)), b.method);   // Bank or bKash only
   const paid = num_(b.paid);
@@ -1391,6 +1402,7 @@ function customerActivityKeys_() {
   const friend = function (r) { add(r.promoCid); };   // someone ordered with this customer's referral code: keep the customer
   scan(SHEETS.REQUESTS, friend); scan(SHEETS.BILLS, friend); scan(SHEETS.SUBS); scan(SHEETS.PAYMENTS); scan(SHEETS.REVIEWS);
   scan(SHEETS.READY_MAILS, function (r) { readyMailHistory_(r).forEach(function (h) { add(h && h.cid); }); });
+  scan(SHEETS.COUPONS, function (r) { if (couponStatus_(r) === 'Active') jsonList_(r.cidsJson).forEach(add); });   // waiting for them to use their own coupon
   return keys;
 }
 function hasActivity_(c, keys) {
@@ -2352,7 +2364,7 @@ function requestProduct(r) {
     updateRow_(SHEETS.CUSTOMERS, cid, { address: a, city: city, postalCode: pc });
     c = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
   }
-  const promo = orderPromo_(c, r);               // throws when the code or reward can't be used, so nobody is charged full price by surprise
+  const promo = orderPromo_(c, r, p, plan.price);               // throws when the code, coupon or reward can't be used, so nobody is charged full price by surprise
   const method = methodByName_(r.method);
   const cache = CacheService.getScriptCache();
   const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
@@ -2386,6 +2398,7 @@ function newReferId_(c, customers) {
   const base = 'REF' + letter + (digits.length >= 2 ? digits.slice(-2) : ('0' + Math.floor(Math.random() * 100)).slice(-2));
   const taken = {};
   customers.forEach(function (x) { if (x.referId) taken[x.referId] = 1; });
+  readRows_(SHEETS.COUPONS).forEach(function (x) { taken[promoKey_(x.code)] = 1; });   // one checkout box takes both, so they never match
   let id = base;
   for (let n = 2; taken[id]; n++) id = base + n;
   return id;
@@ -2404,8 +2417,8 @@ function assignMissingReferIds_() {
     return n;
   });
 }
-/** "refn89", "REF N89", "REF-N89" → "REFN89" */
-function normReferId_(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20); }
+/** How codes are compared: "refn89", "REF N89", "REF-N89" → "REFN89"; "orbix 8x4k", "ORBIX-8X4K" → "ORBIX8X4K" */
+function promoKey_(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 40); }
 
 /** Discount on a price, rounded half up to the paisa. Counted in whole paisa so 99.10 → 4.96 (the store page and admin do the same sum). */
 function pctCut_(price, pct) { return Math.round(Math.round(num_(price) * 100) * num_(pct) / 100) / 100; }
@@ -2413,16 +2426,16 @@ function pctCut_(price, pct) { return Math.round(Math.round(num_(price) * 100) *
 function promoOff_(o, price) { return !o || !o.promoType ? 0 : num_(o.promoPct) ? pctCut_(price, o.promoPct) : Math.min(num_(price), num_(o.promoDiscount)); }
 /** Promo part of an invoice's discount (smaller when an admin lowered the discount afterwards) */
 function promoCut_(inv) { return inv.promoType ? Math.min(num_(inv.promoDiscount), num_(inv.discount)) : 0; }
-function promoLabel_(o) { return (o.promoType === 'reward' ? 'Referral reward' : 'Referral discount') + (num_(o.promoPct) ? ' (' + num_(o.promoPct) + '%)' : '') + (o.promoCode ? ' · ' + o.promoCode : ''); }
+function promoLabel_(o) { return ({ reward: 'Referral reward', coupon: 'Coupon discount' }[o.promoType] || 'Referral discount') + (num_(o.promoPct) ? ' (' + num_(o.promoPct) + '%)' : '') + (o.promoCode ? ' · ' + o.promoCode : ''); }
 /** What an invoice line sold for after its share of the promo discount (per-product sales and profit) */
 function promoNet_(inv, it) {
   const cut = promoCut_(inv), price = num_(it.price);
   return cut && num_(inv.subtotal) ? price - cut * price / num_(inv.subtotal) : price;
 }
 
-/** Every order that used a code or a reward and still stands: [{ cid, promoType, promoCid, paid }].
+/** Every order that used a code, a reward or a coupon and still stands: [{ cid, promoType, promoCid, couponId, paid }].
  *  Left out: removed orders, cancelled ones, and Done orders whose invoice was deleted. If only the order row was removed, its invoice counts. */
-function referralOrders_() {
+function promoOrders_() {
   const bills = {}, seen = {}, out = [];
   const billRows = readRows_(SHEETS.BILLS);
   billRows.forEach(function (b) { bills[b.invoiceId] = b; });
@@ -2430,10 +2443,10 @@ function referralOrders_() {
     if (!r.promoType) return;
     seen[r.orderId] = 1;
     if (!orderStands_(r, bills)) return;
-    out.push({ cid: r.cid, promoType: r.promoType, promoCid: r.promoCid, paid: livePaid_(r, bills) });
+    out.push({ cid: r.cid, promoType: r.promoType, promoCid: r.promoCid, couponId: r.couponId, paid: livePaid_(r, bills) });
   });
   billRows.forEach(function (b) {
-    if (b.promoType && !seen[b.orderId]) out.push({ cid: b.cid, promoType: b.promoType, promoCid: b.promoCid, paid: b.status === 'Paid' });
+    if (b.promoType && !seen[b.orderId]) out.push({ cid: b.cid, promoType: b.promoType, promoCid: b.promoCid, couponId: b.couponId, paid: b.status === 'Paid' });
   });
   return out;
 }
@@ -2443,7 +2456,7 @@ function orderStands_(r, billsById) {
 /** { successful, pending, rewards: [friend CIDs whose reward is still unspent] } for the owner of a code */
 function referralState_(cid) {
   const earned = {}, waiting = {}, spent = {};
-  referralOrders_().forEach(function (o) {
+  promoOrders_().forEach(function (o) {
     if (o.promoType === 'code' && o.promoCid === cid) (o.paid ? earned : waiting)[o.cid] = 1;
     if (o.promoType === 'reward' && o.cid === cid) spent[o.promoCid] = 1;
   });
@@ -2454,7 +2467,7 @@ function referralState_(cid) {
 function referralUnused_(cid) {
   const bills = {};
   readRows_(SHEETS.BILLS).forEach(function (b) { bills[b.invoiceId] = b; });
-  return !referralOrders_().some(function (o) { return o.cid === cid && o.promoType === 'code'; }) &&
+  return !promoOrders_().some(function (o) { return o.cid === cid && o.promoType === 'code'; }) &&
     !readRows_(SHEETS.REQUESTS).some(function (r) {
       if (r.cid !== cid || r.accountType || !orderStands_(r, bills)) return false;
       return r.channel ? r.channel === 'Website' : !/Created by |Manual order/.test(r.note || '');   // rows from before Order source was saved
@@ -2473,10 +2486,10 @@ function referralView_(c) {
 
 /** Checks a code for this buyer and returns its owner. Errors never name the owner. */
 function referralOwner_(buyer, input) {
-  const code = normReferId_(input);
+  const code = promoKey_(input);
   const rows = readRows_(SHEETS.CUSTOMERS);
   const owner = code && rows.filter(function (c) { return c.referId === code; })[0];
-  if (!owner || isDemoRow_(owner) !== isDemoRow_(buyer)) throw new Error("This Refer ID isn't valid. Check it and try again.");
+  if (!owner || isDemoRow_(owner) !== isDemoRow_(buyer)) throw new Error("This code isn't valid. Check it and try again.");
   const emails = function (c) { return (String(c.email || '') + ',' + String(c.emails || '')).toLowerCase().split(/[\s,;]+/).filter(String); };
   const mine = emails(buyer), phone = normalizePhone_(buyer.whatsapp);
   if (owner.cid === buyer.cid || (phone && normalizePhone_(owner.whatsapp) === phone) ||
@@ -2484,23 +2497,147 @@ function referralOwner_(buyer, input) {
   if (!referralUnused_(buyer.cid)) throw new Error('A Refer ID works on your first online order only.');
   return { promoType: 'code', promoCode: code, promoCid: owner.cid, promoPct: CONFIG.REFERRAL_PCT };
 }
-/** The one referral discount on a store order, or null. r = { referralCode, useReward } from the checkout. */
-function orderPromo_(c, r) {
-  const code = clean_(r.referralCode);
-  if (code && r.useReward) throw new Error('Only one ' + CONFIG.REFERRAL_PCT + '% referral discount can be used per order.');
-  if (code) return referralOwner_(c, code);
+/** The one discount on a store order, or null. r = { promoCode, useReward } from the checkout: promoCode is a coupon or a friend's Refer ID. */
+function orderPromo_(c, r, p, price) {
+  const code = clean_(r.promoCode || r.referralCode);   // referralCode: pages opened before 3.80
+  if (code && r.useReward) throw new Error('Only one discount can be used per order: a coupon, a Refer ID or your referral reward.');
+  if (code) { const cp = couponByCode_(code); return cp ? couponPromo_(cp, c, p, price) : referralOwner_(c, code); }
   if (!r.useReward) return null;
   const friend = referralState_(c.cid).rewards[0];
   if (!friend) throw new Error('Your ' + CONFIG.REFERRAL_PCT + '% referral reward is no longer available.');
   return { promoType: 'reward', promoCode: c.referId || '', promoCid: friend, promoPct: CONFIG.REFERRAL_PCT };
 }
-/** Store checkout, Apply button. q = { cid | phone, code }. Only says yes or why not; tries are limited per visitor in app.js. */
-function checkReferral(q) {
+/** Store checkout, Apply button. q = { cid | phone, code, productId, plan, months, qty }. Says what the code gives or why it can't be used;
+ *  tries are limited per visitor in app.js. The order itself is checked again when it is placed. */
+function checkPromoCode(q) {
   q = q || {};
   const who = clean_(q.phone || q.cid);
   if (!who) throw new Error('Enter your CID or phone number first.');
-  const ref = referralOwner_(findCustomerForLookup_(who, q.phone ? 'phone' : 'cid'), q.code);
-  return { code: ref.promoCode, pct: ref.promoPct };
+  if (!promoKey_(q.code)) throw new Error('Enter a coupon or Refer ID.');
+  const c = findCustomerForLookup_(who, q.phone ? 'phone' : 'cid');
+  const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(q.productId || '')) || fail_('Product not found.'));
+  const plan = pickPlan_(p, q.plan, q.months, { qty: q.qty }) || fail_('Select a plan.');
+  const promo = orderPromo_(c, { promoCode: q.code }, p, plan.price);
+  return { type: promo.promoType, code: promo.promoCode, pct: promo.promoPct || 0, amount: num_(promo.promoDiscount), minOrder: promo.minOrder || 0 };
+}
+
+/* ================================ COUPONS ================================
+ * Discount codes made in the admin (Coupons tab), for everyone or for picked customers. Used only at the store checkout, never together
+ * with a Refer ID or a referral reward. An order keeps its own copy of the code and discount plus the couponId, so editing or deleting
+ * a coupon never changes old orders. Uses are counted from the orders that still stand (promoOrders_): a cancelled or removed order
+ * gives its use back. Two orders at once can't share the last use, because withStore runs one call at a time.
+ */
+function jsonList_(v) { try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; } }
+function couponByCode_(code) {
+  const key = promoKey_(code);
+  return (key && readRows_(SHEETS.COUPONS).filter(function (x) { return promoKey_(x.code) === key; })[0]) || null;
+}
+/** Active, Paused or Expired. A coupon still works on its expiry date. */
+function couponStatus_(cp) {
+  if (cp.expiryDate && String(cp.expiryDate).slice(0, 10) < todayStr_()) return 'Expired';
+  return cp.status === 'Paused' ? 'Paused' : 'Active';
+}
+/** Checks a coupon for this buyer, product and price, and returns the order's discount */
+function couponPromo_(cp, c, p, price) {
+  const cids = jsonList_(cp.cidsJson), products = jsonList_(cp.productIdsJson), st = couponStatus_(cp);
+  if (cids.length && cids.indexOf(c.cid) < 0) throw new Error('This coupon is not valid for your account');
+  if (st === 'Expired') throw new Error('This coupon has expired.');
+  if (st === 'Paused') throw new Error('This coupon is not active right now.');
+  if (products.length && products.indexOf(p.productId) < 0) throw new Error('This coupon does not work for ' + p.name + '.');
+  if (num_(price) < num_(cp.minOrder)) throw new Error('This coupon needs an order of at least ' + money_(cp.minOrder) + '.');
+  const uses = promoOrders_().filter(function (o) { return o.couponId === cp.couponId; });
+  if (num_(cp.maxUses) && uses.length >= num_(cp.maxUses)) throw new Error('This coupon has already been fully used.');
+  const mine = uses.filter(function (o) { return o.cid === c.cid; }).length;
+  if (num_(cp.perCustomer) && mine >= num_(cp.perCustomer)) throw new Error('You have already used this coupon.');
+  const pct = cp.discountType === 'percent';
+  return { promoType: 'coupon', promoCode: cp.code, promoCid: '', couponId: cp.couponId, promoPct: pct ? num_(cp.discountValue) : '',
+    promoDiscount: pct ? '' : num_(cp.discountValue), minOrder: num_(cp.minOrder) };
+}
+/** My Orders strip: this customer's own coupons that can still be used. Store-wide coupons are not listed here. */
+function customerCoupons_(cid) {
+  const mine = readRows_(SHEETS.COUPONS).filter(function (cp) { return couponStatus_(cp) === 'Active' && jsonList_(cp.cidsJson).indexOf(cid) >= 0; });
+  if (!mine.length) return [];
+  const orders = promoOrders_(), names = {};
+  readRows_(SHEETS.PRODUCTS).forEach(function (p) { names[p.productId] = p.name; });
+  return mine.filter(function (cp) {
+    const uses = orders.filter(function (o) { return o.couponId === cp.couponId; });
+    return !(num_(cp.maxUses) && uses.length >= num_(cp.maxUses)) &&
+      !(num_(cp.perCustomer) && uses.filter(function (o) { return o.cid === cid; }).length >= num_(cp.perCustomer));
+  }).map(function (cp) {
+    return { code: cp.code, type: cp.discountType, value: num_(cp.discountValue), minOrder: num_(cp.minOrder), expiryDate: String(cp.expiryDate || '').slice(0, 10),
+      products: jsonList_(cp.productIdsJson).map(function (id) { return names[id]; }).filter(Boolean) };
+  });
+}
+/** Admin Coupons tab, newest first */
+function couponsView_() {
+  const used = {};
+  promoOrders_().forEach(function (o) { if (o.couponId) used[o.couponId] = (used[o.couponId] || 0) + 1; });
+  return readRows_(SHEETS.COUPONS).map(function (cp) {
+    return { couponId: cp.couponId, code: cp.code, discountType: cp.discountType, discountValue: num_(cp.discountValue), cids: jsonList_(cp.cidsJson),
+      productIds: jsonList_(cp.productIdsJson), maxUses: num_(cp.maxUses), perCustomer: num_(cp.perCustomer), minOrder: num_(cp.minOrder),
+      expiryDate: String(cp.expiryDate || '').slice(0, 10), status: couponStatus_(cp), used: used[cp.couponId] || 0, createdAt: cp.createdAt, createdBy: cp.createdBy };
+  }).sort(byDesc_('couponId'));
+}
+/** Create (no couponId) or edit a coupon. f = { couponId, code, discountType, discountValue, cids, productIds, maxUses, perCustomer, minOrder, expiryDate, everyone: true = all customers } */
+function adminSaveCoupon(token, f) {
+  const admin = requireAdmin_(token);
+  f = f || {};
+  const code = String(f.code || '').toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9][A-Z0-9-]{1,22}[A-Z0-9]$/.test(code)) throw new Error('Coupon code: 3 to 24 letters, numbers or dashes, with no spaces.');
+  const type = f.discountType === 'fixed' ? 'fixed' : 'percent', value = round2_(num_(f.discountValue));
+  if (!(value > 0)) throw new Error('Enter the discount.');
+  if (type === 'percent' && value > 100) throw new Error('A percentage discount can be 100% at most.');
+  const list = function (v) { const seen = {}; return Array.from(v || []).map(String).filter(function (x) { return x && !seen[x] && (seen[x] = 1); }); };
+  const cids = f.everyone ? [] : list(f.cids), productIds = list(f.productIds);
+  if (!f.everyone && !cids.length) throw new Error('Pick at least one customer, or choose All Customers.');
+  const limit = function (v, label) {
+    if (v === '' || v === null || v === undefined) return '';
+    const n = Number(v);
+    if (!(n >= 1) || n !== Math.floor(n)) throw new Error(label + ' must be a whole number, or empty for no limit.');
+    return n;
+  };
+  const row = { code: code, discountType: type, discountValue: value, cidsJson: JSON.stringify(cids), productIdsJson: JSON.stringify(productIds),
+    maxUses: limit(f.maxUses, 'Max total uses'), perCustomer: limit(f.perCustomer, 'Uses per customer'), minOrder: num_(f.minOrder) > 0 ? round2_(num_(f.minOrder)) : '' };
+  return withLock_(function () {
+    const rows = readRows_(SHEETS.COUPONS), key = promoKey_(code), id = String(f.couponId || '');
+    const cur = id ? rows.filter(function (x) { return x.couponId === id; })[0] || fail_('Coupon not found. Refresh and try again.') : null;
+    if (rows.some(function (x) { return x.couponId !== id && promoKey_(x.code) === key; })) throw new Error('A coupon with the code ' + code + ' already exists.');
+    const customers = readRows_(SHEETS.CUSTOMERS), known = {};
+    if (customers.some(function (c) { return c.referId === key; })) throw new Error(code + " is a customer's Refer ID. Choose another code.");
+    customers.forEach(function (c) { known[c.cid] = 1; });
+    const before = cur ? jsonList_(cur.cidsJson) : [];
+    cids.forEach(function (cid) { if (!known[cid] && before.indexOf(cid) < 0) throw new Error('Customer ' + cid + ' was not found.'); });
+    const exp = String(f.expiryDate || '').slice(0, 10);
+    if (exp && exp < todayStr_() && !(cur && String(cur.expiryDate || '').slice(0, 10) === exp)) throw new Error('The expiry date must be today or later.');
+    row.expiryDate = exp ? parseDate_(exp) || fail_('Pick a valid expiry date.') : '';
+    if (cur) {
+      updateRow_(SHEETS.COUPONS, id, row);
+      log_(admin, 'UPDATE_COUPON', id + ' ' + code);
+      return { couponId: id };
+    }
+    // Old orders keep the ID of a deleted coupon, so count those too: an ID is never given out twice
+    const newId = nextId_(rows.concat(readRows_(SHEETS.REQUESTS), readRows_(SHEETS.BILLS)).filter(function (x) { return x.couponId; }), 'couponId', 'CPN-', 4);
+    appendRow_(SHEETS.COUPONS, Object.assign({ couponId: newId, status: 'Active', createdAt: new Date(), createdBy: admin }, row));
+    log_(admin, 'ADD_COUPON', newId + ' ' + code);
+    return { couponId: newId };
+  });
+}
+function adminSetCouponStatus(token, id, status) {
+  const admin = requireAdmin_(token);
+  const cp = findBy_(SHEETS.COUPONS, 'couponId', String(id || '')) || fail_('Coupon not found. Refresh and try again.');
+  if (couponStatus_(cp) === 'Expired') throw new Error('This coupon has expired. Edit it and pick a later expiry date.');
+  const st = status === 'Paused' ? 'Paused' : 'Active';
+  updateRow_(SHEETS.COUPONS, cp.couponId, { status: st });
+  log_(admin, 'UPDATE_COUPON', cp.couponId + ' ' + cp.code + ' → ' + st);
+  return { status: st };
+}
+function adminDeleteCoupon(token, id) {
+  const admin = requireAdmin_(token);
+  id = String(id || '');
+  const cp = findBy_(SHEETS.COUPONS, 'couponId', id) || fail_('Coupon not found. Refresh and try again.');
+  withLock_(function () { deleteWhere_(SHEETS.COUPONS, function (r) { return r[0] === id; }); });
+  log_(admin, 'DELETE_COUPON', id + ' ' + cp.code);
+  return true;
 }
 
 /* ======================= COMPANY / VENDOR (WHOLESALE) =======================
@@ -2861,13 +2998,13 @@ function createRequest_(c, p, plan, methodName, note, src) {
       fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       channel: src.by ? orderChannel_(src.channel) : 'Website', liveFeedApproved: '',
       promoType: promo.promoType || '', promoCode: promo.promoCode || '', promoCid: promo.promoCid || '', promoPct: promo.promoPct || '',
-      promoDiscount: promo.promoType ? q.discount : '' });
+      promoDiscount: promo.promoType ? q.discount : '', couponId: promo.couponId || '' });
     return { requestId: id, orderId: orderId, product: p.name, plan: plan.name, price: plan.price, months: plan.months, discount: q.discount, fee: q.fee, total: q.total, profit: q.profit,
       promoType: promo.promoType || '', promoCode: promo.promoCode || '', promoPct: promo.promoPct || '' };
   });
   // The website's admin panel turns Log lines into notifications (bell + pop-up): NEW_ORDER = new customer, REQUEST = existing customer.
   log_(src.by || c.cid, src.isNew ? 'NEW_ORDER' : 'REQUEST', res.orderId + ' · ' + c.name + ' (' + c.cid + ') · ' + p.name + ' / ' + plan.name +
-    ' · ' + money_(q.total || plan.price) + (promo.promoType ? ' · ' + promoLabel_(promo) + ' −' + money_(q.discount) : ''));
+    ' · ' + money_(promo.promoType ? q.total : q.total || plan.price) + (promo.promoType ? ' · ' + promoLabel_(promo) + ' −' + money_(q.discount) : ''));
   if (!src.by) orderEmail_(c, p, plan, methodName, note, res, !!src.isNew);
   return res;
 }
@@ -2884,7 +3021,7 @@ function orderEmail_(c, p, plan, methodName, note, res, isNew) {
     if (c.email) rows.push(['Email', c.email]);
     rows.push(['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)]);
     if (res.discount) rows.push([promoLabel_(res), '− ' + money_(res.discount)]);
-    if (num_(res.total) && num_(res.total) !== num_(plan.price)) rows.push([res.discount ? 'Total' : 'Total (with fee)', money_(res.total)]);
+    if ((res.discount || num_(res.total)) && num_(res.total) !== num_(plan.price)) rows.push([res.discount ? 'Total' : 'Total (with fee)', money_(res.total)]);
     const pm = methodByName_(methodName);
     rows.push(['Payment method', pm ? (pm.label || pm.name) : (methodName || '—')], ['Note', note || '—'], ['Time', Utilities.formatDate(new Date(), tz_(), 'd MMM yyyy, h:mm a')]);
     MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
@@ -3503,7 +3640,7 @@ function adminInvoice_(r) {
 }
 function publicInvoice_(r) {
   const o = adminInvoice_(r);
-  delete o.createdBy; delete o.notes; delete o.cost; delete o.profit; delete o.promoCid;
+  delete o.createdBy; delete o.notes; delete o.cost; delete o.profit; delete o.promoCid; delete o.couponId;
   o.items = o.items.map(function (it) { return { service: it.service, plan: it.plan, months: it.months,
     startDate: it.startDate, expiryDate: it.expiryDate, price: it.price }; });
   return o;

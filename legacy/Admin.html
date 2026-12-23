@@ -78,6 +78,7 @@
       <button class="tab" data-tab="mails">Ready Mails</button>
       <button class="tab" data-tab="reviews">Reviews <span id="revCount"></span></button>
       <button class="tab" data-tab="products">Products</button>
+      <button class="tab" data-tab="coupons">Coupons</button>
       <button class="tab" data-tab="reports">Report</button>
       <button class="tab" data-tab="settings">Settings</button>
     </div>
@@ -90,6 +91,7 @@
     <section id="tab-requests" class="hidden"></section>
     <section id="tab-reviews" class="hidden"></section>
     <section id="tab-products" class="hidden"></section>
+    <section id="tab-coupons" class="hidden"></section>
     <section id="tab-reports" class="hidden"></section>
     <section id="tab-settings" class="hidden"></section>
     <div class="foot" id="foot"></div>
@@ -339,13 +341,13 @@
     MARK_INACTIVE: { ico: NF_ICO.sleep, cls: 'sys', tab: 'customers', t: () => 'Customers marked inactive' },
     ADD_CUSTOMER: { tab: 'customers' }, UPDATE_CUSTOMER: { tab: 'customers' }, CREATE_INVOICE: { tab: 'invoices' }, UPDATE_INVOICE: { tab: 'invoices' },
     DELETE_INVOICE: { tab: 'invoices' }, PAYMENT: { tab: 'invoices' }, EMAIL_INVOICE: { tab: 'invoices' }, SUB_STATUS: { tab: 'subs' },
-    ADD_PRODUCT: { tab: 'products' }, UPDATE_PRODUCT: { tab: 'products' }, DELETE_PRODUCT: { tab: 'products' }, DELETE_REQUEST: { tab: 'requests' },
+    ADD_PRODUCT: { tab: 'products' }, UPDATE_PRODUCT: { tab: 'products' }, DELETE_PRODUCT: { tab: 'products' }, ADD_COUPON: { tab: 'coupons' }, UPDATE_COUPON: { tab: 'coupons' }, DELETE_COUPON: { tab: 'coupons' }, DELETE_REQUEST: { tab: 'requests' },
     ADD_READY_MAIL: { tab: 'mails' }, UPDATE_READY_MAIL: { tab: 'mails' }, ASSIGN_READY_MAIL: { tab: 'mails' }, RENEW_READY_MAIL: { tab: 'mails' },
     DELETE_READY_MAIL: { tab: 'mails' }, ADD_EXPENSE: { tab: 'reports' }, DELETE_EXPENSE: { tab: 'reports' },
   };
   const NF_VERB = { ADD_CUSTOMER: 'added a customer', UPDATE_CUSTOMER: 'edited a customer', CREATE_INVOICE: 'created an invoice',
     UPDATE_INVOICE: 'edited an invoice', DELETE_INVOICE: 'deleted an invoice', PAYMENT: 'recorded a payment', EMAIL_INVOICE: 'emailed an invoice',
-    SUB_STATUS: 'changed a subscription', ADD_PRODUCT: 'added a product', UPDATE_PRODUCT: 'edited a product', DELETE_PRODUCT: 'deleted a product',
+    SUB_STATUS: 'changed a subscription', ADD_PRODUCT: 'added a product', UPDATE_PRODUCT: 'edited a product', DELETE_PRODUCT: 'deleted a product', ADD_COUPON: 'added a coupon', UPDATE_COUPON: 'edited a coupon', DELETE_COUPON: 'deleted a coupon',
     DELETE_REQUEST: 'removed a request', ADD_READY_MAIL: 'added a ready mail', UPDATE_READY_MAIL: 'updated a ready mail',
     ASSIGN_READY_MAIL: 'assigned a ready mail', RENEW_READY_MAIL: 'renewed a ready mail', DELETE_READY_MAIL: 'deleted a ready mail',
     REVIEW_STATUS: 'updated a review', DELETE_REVIEW: 'deleted a review', ADD_EXPENSE: 'added an expense', DELETE_EXPENSE: 'deleted an expense', UPDATE_SETTINGS: 'changed settings', UPDATE_CONTACT: 'changed contact settings',
@@ -585,7 +587,7 @@
   }
   const RENDER = { overview: () => renderOverview(), requests: () => renderRequests(), customers: () => renderCustomers(),
     newinv: () => renderNewInvoice(), invoices: () => renderInvoices(), subs: () => renderSubs(), mails: () => renderMails(),
-    reviews: () => renderReviews(), products: () => renderProducts(), reports: () => renderReports(), settings: () => renderSettings() };
+    reviews: () => renderReviews(), products: () => renderProducts(), coupons: () => renderCoupons(), reports: () => renderReports(), settings: () => renderSettings() };
   const PEND = new Set(); let pumping = false;
   function pumpRender(){
     if (pumping) return; pumping = true;
@@ -605,12 +607,12 @@
   /* any direct call (e.g. New Invoice prefilled from a customer) counts as drawn, so it is not redrawn blank later */
   [['overview', renderOverview], ['requests', renderRequests], ['customers', renderCustomers], ['newinv', renderNewInvoice],
    ['invoices', renderInvoices], ['subs', renderSubs], ['mails', renderMails], ['reviews', renderReviews],
-   ['products', renderProducts], ['reports', renderReports], ['settings', renderSettings]].forEach(([t, f]) => {
+   ['products', renderProducts], ['coupons', renderCoupons], ['reports', renderReports], ['settings', renderSettings]].forEach(([t, f]) => {
     const w = function(...a){ PEND.delete(t); return f.apply(this, a); };
     switch (t) {
       case 'overview': renderOverview = w; break; case 'requests': renderRequests = w; break; case 'customers': renderCustomers = w; break;
       case 'newinv': renderNewInvoice = w; break; case 'invoices': renderInvoices = w; break; case 'subs': renderSubs = w; break;
-      case 'mails': renderMails = w; break; case 'reviews': renderReviews = w; break; case 'products': renderProducts = w; break;
+      case 'mails': renderMails = w; break; case 'reviews': renderReviews = w; break; case 'products': renderProducts = w; break; case 'coupons': renderCoupons = w; break;
       case 'reports': renderReports = w; break; case 'settings': renderSettings = w; break;
     }
   });
@@ -2387,7 +2389,7 @@
     const sub = INV.items.reduce((s, it) => s + (Number(it.price) || 0), 0);
     const pct = Math.min(100, Math.max(0, Number(INV.discountPct) || 0));
     INV.discount = r2c(sub * pct / 100);                     // % of the subtotal → amount the server stores
-    // Referral discount or reward on the store order being billed. Shown here; the server works it out again (adminCreateInvoice).
+    // Coupon, referral discount or reward on the store order being billed. Shown here; the server works it out again (adminCreateInvoice).
     const promo = INV.promo && INV.promo.cid === INV.cid ? INV.promo : null;
     const promoAmt = promo ? promoOff(promo, Math.min(sub, promo.price)) : 0;
     const c = calc(sub, r2c(INV.discount + promoAmt), INV.method);
@@ -2553,7 +2555,7 @@
         <div class="item"><b>Adjust invoice</b> <span class="muted">(charge & total recalculate)</span>
           <div class="grid g3" style="margin-top:8px">
             <div class="field"><label>Payment method</label><select id="eMethod">${methodOptions(inv.method)}</select></div>
-            <div class="field"><label>Discount${promoCut(inv) ? ` <span class="muted" style="font-weight:400">· includes ${money(promoCut(inv))} referral</span>` : ''}</label><input id="eDisc" type="number" step="0.01" min="0" value="${inv.discount}"></div>
+            <div class="field"><label>Discount${promoCut(inv) ? ` <span class="muted" style="font-weight:400">· includes ${money(promoCut(inv))} ${inv.promoType === 'coupon' ? 'coupon ' + esc(inv.promoCode) : 'referral'}</span>` : ''}</label><input id="eDisc" type="number" step="0.01" min="0" value="${inv.discount}"></div>
             <div class="field"><label>Notes</label><input id="eNotes" value="${esc(inv.notes)}"></div>
           </div><button class="btn ghost sm" id="eSave">Update invoice</button></div>
         <div id="mMsg"></div>
@@ -2865,6 +2867,154 @@
       busy(b, () => api('adminDeleteReview', b.dataset.rvdel).then(() => { toast('Review deleted'); return load(); }, e => toast(errMsg(e)))));
   }
 
+  /* ---------------- COUPONS ----------------
+     Discount codes for the store checkout (Code.gs COUPONS). The toolbar is drawn once; search, pills and refreshes only touch rows. */
+  let CPN_F = 'all';
+  const CPN_FILTERS = [['all', 'All'], ['active', 'Active'], ['individual', 'Individual'], ['expired', 'Expired']];
+  const cpnMatch = (x, f) => f === 'active' ? x.status === 'Active' : f === 'individual' ? x.cids.length > 0 : f === 'expired' ? x.status === 'Expired' : true;
+  const cpnOff = x => x.discountType === 'percent' ? `${x.discountValue}% OFF` : `${money(x.discountValue)} OFF`;
+  const cpnCust = cid => { const c = custOf(cid); return { cid, name: c.name === '?' ? 'Removed customer' : c.name }; };
+  const ICON_PAUSE2 = LU('<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>').replace('<svg', '<svg class="ct-ico"');
+  const ICON_PLAY = LU('<polygon points="6 3 20 12 6 21 6 3"/>').replace('<svg', '<svg class="ct-ico"');
+  function renderCoupons(){
+    if ($('#cpnRows')) return cpnUpdate(true);
+    $('#tab-coupons').innerHTML = `
+      <div class="card">
+        <div class="row between" style="margin-bottom:14px;gap:12px">
+          <div><h3 style="margin:0">Coupons</h3><div class="muted" style="font-size:13px">Discount codes for the store checkout. One coupon, Refer ID or referral reward per order.</div></div>
+          <button class="btn" id="cpnAdd">+ Create Coupon</button>
+        </div>
+        <div class="row" style="margin-bottom:12px">
+          <input id="cpnQ" placeholder="Search coupon code, CID or customer name…" aria-label="Search coupons" style="max-width:320px">
+          <div id="cpnSeg" class="inv-seg" role="radiogroup" aria-label="Show coupons"><span class="inv-seg-ind" aria-hidden="true"></span>${CPN_FILTERS.map(([v, l]) => `<button type="button" role="radio" class="inv-seg-opt" data-f="${v}"><span>${l}</span> <span class="muted" data-n></span></button>`).join('')}</div>
+        </div>
+        <div class="scroll"><table class="tbl cpn-tbl"><thead><tr><th>Code</th><th>Discount</th><th>Customers</th><th>Usage</th><th>Expiry date</th><th>Status</th><th class="right">Actions</th></tr></thead><tbody id="cpnRows"></tbody></table></div>
+      </div>`;
+    $('#cpnAdd').onclick = () => couponModal();
+    $('#cpnQ').oninput = debounce(() => cpnUpdate());
+    const seg = $('#cpnSeg'), btns = [...seg.querySelectorAll('.inv-seg-opt')];
+    const mark = instant => {
+      btns.forEach(b => { const on = b.dataset.f === CPN_F; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+      const on = seg.querySelector('.on'); if (on && on.offsetWidth) slideInd(seg.querySelector('.inv-seg-ind'), on.offsetLeft, on.offsetTop, on.offsetWidth, on.offsetHeight, instant);
+    };
+    const pick = b => { if (b.dataset.f !== CPN_F) { CPN_F = b.dataset.f; mark(); cpnUpdate(); } b.focus(); };
+    btns.forEach(b => b.onclick = () => pick(b));
+    seg.onkeydown = e => {
+      const i = btns.indexOf(document.activeElement), d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (i < 0 || !d) return;
+      e.preventDefault(); pick(btns[(i + d + btns.length) % btns.length]);
+    };
+    cpnUpdate(); mark(true); if (window.ResizeObserver) new ResizeObserver(() => mark(true)).observe(seg);
+  }
+  const cpnRow = x => {
+    const who = x.cids.slice(0, 2).map(cpnCust), more = x.cids.length - who.length, on = x.status === 'Active', full = x.maxUses && x.used >= x.maxUses;
+    const names = x.productIds.map(id => (D.products.find(p => p.productId === id) || {}).name || 'Removed product');
+    const notes = [names.length ? names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2}` : '') + ' only' : '', x.minOrder ? 'Min. order ' + money(x.minOrder) : ''].filter(Boolean);
+    return `<tr>
+      <td>${copyVal(x.code, 'coupon code', 'mono cpn-code')}</td>
+      <td><b class="nowrap">${esc(cpnOff(x))}</b>${notes.length ? `<div class="muted cpn-sub" title="${esc(names.join(', '))}">${notes.map(esc).join(' · ')}</div>` : ''}</td>
+      <td>${x.cids.length ? `<span class="cpn-tag one">Individual</span>${who.map(c => `<div class="cpn-who"><b>${esc(c.name)}</b> <span class="mono muted">${esc(c.cid)}</span></div>`).join('')}${more > 0 ? `<div class="muted cpn-sub">and ${more} more</div>` : ''}` : '<span class="cpn-tag">All Customers</span>'}</td>
+      <td class="nowrap"><b>${x.used}</b> <span class="muted">/ ${x.maxUses || 'No limit'}</span>${full ? '<div class="cpn-sub cpn-full">Fully used</div>' : ''}${x.perCustomer ? `<div class="muted cpn-sub">${x.perCustomer} per customer</div>` : ''}</td>
+      <td class="nowrap">${x.expiryDate ? esc(fmtDate(x.expiryDate)) : '<span class="muted">No expiry</span>'}</td>
+      <td class="nowrap">${x.status === 'Expired' ? '<span class="cpn-st exp">Expired</span>' : `<span class="cpn-stw"><button type="button" class="sw${on ? ' on' : ''}" role="switch" aria-checked="${on}" data-cpst="${esc(x.couponId)}" aria-label="${esc(x.code)} active"><span class="sw-k"></span></button><span class="cpn-st ${on ? 'act' : ''}">${esc(x.status)}</span></span>`}</td>
+      <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+        <button class="btn ghost sm icon-only" data-cped="${esc(x.couponId)}" title="Edit" aria-label="Edit ${esc(x.code)}">${ICON_PEN}</button>
+        ${x.status === 'Expired' ? '' : `<button class="btn ghost sm icon-only" data-cpst="${esc(x.couponId)}" title="${on ? 'Disable' : 'Enable'}" aria-label="${on ? 'Disable' : 'Enable'} ${esc(x.code)}">${on ? ICON_PAUSE2 : ICON_PLAY}</button>`}
+        <button class="btn ghost sm icon-only rm-del" data-cpdel="${esc(x.couponId)}" title="Delete" aria-label="Delete ${esc(x.code)}">${ICON_BIN}</button>
+      </div></td></tr>`; };
+  function cpnUpdate(refresh){
+    const all = D.coupons || [], q = ($('#cpnQ')?.value || '').trim().toLowerCase();
+    $$('#cpnSeg [data-f]').forEach(b => $('[data-n]', b).textContent = all.filter(x => cpnMatch(x, b.dataset.f)).length);
+    const list = all.filter(x => cpnMatch(x, CPN_F) && (!q || [x.code, ...x.cids, ...x.cids.map(c => custOf(c).name)].join(' ').toLowerCase().includes(q)));
+    const byId = id => (D.coupons || []).find(x => x.couponId === id);
+    setRows($('#cpnRows'), list, { key: x => x.couponId, html: cpnRow, bind: rows => {
+      inScope(rows, '[data-cped]').forEach(b => b.onclick = () => couponModal(byId(b.dataset.cped)));
+      inScope(rows, '[data-cpst]').forEach(b => b.onclick = () => { const x = byId(b.dataset.cpst), st = x.status === 'Active' ? 'Paused' : 'Active';
+        busy(b, () => api('adminSetCouponStatus', x.couponId, st).then(() => { toast(`${x.code} is ${st === 'Active' ? 'active' : 'paused'}`); return load(); }, e => toast(errMsg(e)))); });
+      inScope(rows, '[data-cpdel]').forEach(b => b.onclick = () => { const x = byId(b.dataset.cpdel);
+        confirm(`Delete coupon ${x.code}?${x.used ? ` It was used on ${x.used} order(s). Those orders keep their discount.` : ''}`) &&
+          busy(b, () => api('adminDeleteCoupon', x.couponId).then(() => { toast('Deleted ' + x.code); return load(); }, e => toast(errMsg(e)))); });
+    }, empty: `<tr><td colspan="7" class="muted">${all.length ? 'No coupons match.' : 'No coupons yet. Click “+ Create Coupon” to make the first one.'}</td></tr>` }, !refresh);
+  }
+  /** Plans this coupon would sell for less than they cost, and how many plans have no costing price to check */
+  function cpnLosses(x){
+    const bad = []; let unknown = 0;
+    if (!(x.discountValue > 0)) return { bad, unknown };
+    D.products.filter(p => p.active && (!x.productIds.length || x.productIds.includes(p.productId))).forEach(p => (p.plans || []).forEach(pl => {
+      const price = Number(pl.price) || 0, cost = Number(pl.cost) || 0; if (!price || pl.isCustomPrice || (!pl.perSeat && price < x.minOrder)) return;
+      if (!cost) { unknown++; return; }
+      const net = r2c(price - promoOff(x.discountType === 'percent' ? { promoPct: x.discountValue } : { promoDiscount: x.discountValue }, price) - cost);
+      if (net < 0) bad.push({ name: p.name + ' ' + pl.name, net });
+    }));
+    return { bad: bad.sort((a, b) => a.net - b.net), unknown };
+  }
+  function couponModal(x){
+    const isNew = !x;
+    x = x || { code: '', discountType: 'percent', discountValue: '', cids: [], productIds: [], maxUses: '', perCustomer: 1, minOrder: '', expiryDate: '' };
+    const st = { discountType: x.discountType, everyone: isNew || !x.cids.length, cids: x.cids.slice(), allProducts: !x.productIds.length, productIds: x.productIds.slice(), expiryDate: x.expiryDate || '' };
+    const seg = (id, on, opts) => `<div class="seg seg-2" id="${id}" role="radiogroup">${opts.map(([v, l]) => `<button type="button" role="radio" data-v="${v}" aria-checked="${v === on}" class="${v === on ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const opt = '<span class="muted">· optional</span>';
+    const m = modal(`<div class="row between"><h3 style="margin:0">${isNew ? 'Create Coupon' : 'Edit Coupon'}</h3><button type="button" class="btn ghost sm" data-close>Close</button></div>
+      <form id="cpnForm" style="margin-top:14px" autocomplete="off">
+        <div class="field"><label for="cpnCode">Coupon code</label>
+          <div class="cpn-gen"><input id="cpnCode" name="code" class="mono" required maxlength="24" spellcheck="false" autocapitalize="characters" value="${esc(x.code)}" placeholder="e.g. WELCOME10"><button type="button" class="btn ghost" id="cpnGen">Generate</button></div></div>
+        <div class="grid g2">
+          <div class="field"><label>Discount type</label>${seg('cpnType', st.discountType, [['percent', 'Percentage (%)'], ['fixed', 'Fixed Amount (৳)']])}</div>
+          <div class="field"><label for="cpnVal" id="cpnValL"></label><input id="cpnVal" name="discountValue" type="number" step="0.01" min="0.01" required value="${esc(x.discountValue)}"></div></div>
+        <div class="field"><label>Assigned to</label>${seg('cpnWho', st.everyone ? 'all' : 'one', [['all', 'All Customers'], ['one', 'Specific Individual']])}
+          <div id="cpnPickW"><div id="cpnPicked" class="cpn-chips"></div><div id="cpnPick"></div></div></div>
+        <div class="field"><label>Products ${opt}</label>${seg('cpnProd', st.allProducts ? 'all' : 'some', [['all', 'All products'], ['some', 'Specific products']])}
+          <div id="cpnProds" class="cpn-prods">${D.products.map(p => `<button type="button" class="cpn-prod" data-p="${esc(p.productId)}">${productLogo(p, 20)}<span>${esc(p.name)}</span></button>`).join('')}</div></div>
+        <div class="grid g2">
+          <div class="field"><label for="cpnMax">Max total uses ${opt}</label><input id="cpnMax" name="maxUses" type="number" min="1" step="1" value="${esc(x.maxUses || '')}" placeholder="No limit"></div>
+          <div class="field"><label for="cpnPer">Uses per customer ${opt}</label><input id="cpnPer" name="perCustomer" type="number" min="1" step="1" value="${esc(x.perCustomer || '')}" placeholder="No limit"></div>
+          <div class="field"><label for="cpnMin">Minimum order amount ${opt}</label><input id="cpnMin" name="minOrder" type="number" min="0" step="0.01" value="${esc(x.minOrder || '')}" placeholder="No minimum"></div>
+          ${dpField('expiryDate', 'Expiry date ' + opt, st.expiryDate)}</div>
+        <div id="cpnWarn"></div><div id="cpnMsg"></div>
+        ${!isNew && x.used ? `<div class="muted" style="font-size:12px;margin-bottom:10px">Changes apply to new orders. The ${x.used} order(s) that already used it keep their discount.</div>` : ''}
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">${isNew ? 'Create coupon' : 'Save changes'}</button></div>
+      </form>`);
+    const dpText = () => { if (!st.expiryDate) $('[data-dp="expiryDate"] span', m).textContent = 'No expiry'; };
+    bindDp(m, st, 'expiryDate', dpText); dpText();
+    const warn = () => {
+      const v = Number($('#cpnVal', m).value) || 0;
+      const l = cpnLosses({ discountType: st.discountType, discountValue: v, productIds: st.allProducts ? [] : st.productIds, minOrder: Number($('#cpnMin', m).value) || 0 });
+      $('#cpnValL', m).textContent = st.discountType === 'percent' ? 'Discount (%)' : 'Discount (৳)';
+      $('#cpnWarn', m).innerHTML = l.bad.length ? `<div class="msg cpn-loss"><b>This sells ${l.bad.length} plan${l.bad.length > 1 ? 's' : ''} below cost.</b> ${l.bad.slice(0, 3).map(b => `${esc(b.name)} loses ${money(-b.net)}`).join(', ')}${l.bad.length > 3 ? ` and ${l.bad.length - 3} more` : ''}.</div>`
+        : v && l.unknown ? `<div class="muted" style="font-size:12px;margin-bottom:10px">${l.unknown} plan${l.unknown > 1 ? 's have' : ' has'} no costing price, so a loss on ${l.unknown > 1 ? 'them' : 'it'} can't be checked here.</div>` : '';
+    };
+    const segOn = (id, fn) => $$(`#${id} button`, m).forEach(b => b.onclick = () => {
+      $$(`#${id} button`, m).forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-checked', o === b); }); fn(b.dataset.v); show(); });
+    const show = () => { $('#cpnPickW', m).classList.toggle('hidden', st.everyone); $('#cpnProds', m).classList.toggle('hidden', st.allProducts); warn(); };
+    const chips = () => {
+      $('#cpnPicked', m).innerHTML = st.cids.map(cpnCust).map(c => `<span class="cpn-chip"><b>${esc(c.name)}</b><span class="mono muted">${esc(c.cid)}</span><button type="button" data-rm="${esc(c.cid)}" aria-label="Remove ${esc(c.name)}">${ICON_XS}</button></span>`).join('');
+      $$('#cpnPicked [data-rm]', m).forEach(b => b.onclick = () => { st.cids = st.cids.filter(c => c !== b.dataset.rm); chips(); });
+    };
+    // The picker chooses one customer; each pick becomes a chip and the box is ready for the next one
+    const picker = () => {
+      const w = document.createElement('div'); $('#cpnPick', m).replaceChildren(w);
+      custPicker(w, { onChange: (cid, c) => { if (!c) return; if (!st.cids.includes(cid)) st.cids.push(cid); chips(); setTimeout(() => { picker(); $('#cpnPicked .cpn-chip:last-child button', m)?.focus(); }); } });
+      $('.cp-in', w).placeholder = 'Search by CID, name, phone or email…';
+    };
+    segOn('cpnType', v => st.discountType = v); segOn('cpnWho', v => st.everyone = v === 'all'); segOn('cpnProd', v => st.allProducts = v === 'all');
+    $$('#cpnProds [data-p]', m).forEach(b => {
+      const draw = () => { const on = st.productIds.includes(b.dataset.p); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); };
+      b.onclick = () => { st.productIds = st.productIds.includes(b.dataset.p) ? st.productIds.filter(p => p !== b.dataset.p) : [...st.productIds, b.dataset.p]; draw(); warn(); }; draw();
+    });
+    const code = $('#cpnCode', m);
+    code.oninput = () => { const at = code.selectionStart, v = code.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (v !== code.value) { const d = code.value.length - v.length; code.value = v; code.setSelectionRange(at - d, at - d); } };
+    $('#cpnGen', m).onclick = () => { const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; code.value = 'ORBIX-' + [...crypto.getRandomValues(new Uint8Array(4))].map(n => abc[n % 32]).join(''); };   // no 0/O or 1/I
+    $('#cpnVal', m).oninput = $('#cpnMin', m).oninput = warn;
+    chips(); picker(); show(); if (isNew) code.focus();
+    $('#cpnForm', m).onsubmit = async e => {
+      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+      if (!st.allProducts && !st.productIds.length) return $('#cpnMsg', m).innerHTML = '<div class="msg err">Pick at least one product, or choose All products.</div>';
+      const data = { couponId: x.couponId || '', code: f.code, discountType: st.discountType, discountValue: f.discountValue, everyone: st.everyone, cids: st.cids,
+        productIds: st.allProducts ? [] : st.productIds, maxUses: f.maxUses, perCustomer: f.perCustomer, minOrder: f.minOrder, expiryDate: st.expiryDate };
+      try { await busy(e.submitter, () => api('adminSaveCoupon', data)); m.remove(); toast(isNew ? 'Created ' + f.code : 'Saved ' + f.code); await load(); }
+      catch (err) { $('#cpnMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
+    };
+  }
+
   /** Dark date-picker field bound to obj[key]; onChange runs after a pick */
   function bindDp(m, obj, key, onChange){
     const b = $(`[data-dp="${key}"]`, m);
@@ -3140,7 +3290,9 @@
   const vendorTag = () => `<span class="tag-vendor tag-co">Company</span>`;
   /** No invoice (muted) until the admin makes one, then the clickable INV- badge */
   const invTag = r => r.invoiceId ? `<button type="button" class="inv-badge" data-openinv="${esc(r.invoiceId)}" title="Open invoice">${esc(r.invoiceId)}</button>` : NO_INV;
-  const reqMoney = r => Number(r.total) || Number(r.price) ? `<b>${money(Number(r.total) || r.price)}</b>` : '<span class="muted">—</span>';
+  /** What the customer pays. A coupon can bring an order down to 0; older orders without a saved total show the price. */
+  const reqTotal = r => r.promoType ? Number(r.total) || 0 : Number(r.total) || r.price;
+  const reqMoney = r => r.promoType || Number(r.total) || Number(r.price) ? `<b>${money(reqTotal(r))}</b>` : '<span class="muted">—</span>';
   /** Company order → New Order, filled in with the company, the account email, billing address and the order's prices */
   function companyInvoice(r){
     document.querySelector('.modal') && document.querySelector('.modal').remove();
@@ -3167,7 +3319,7 @@
   const emailsShort = r => { const e = reqEmails(r); return esc(e[0] || '') + (e.length > 1 ? ` <span class="em-more">+${e.length - 1} more</span>` : ''); };
   const vendorPay = r => `${r.method === 'Bank' ? methodBadge('Bank') : `<span class="tag-del tag-mfs">MFS</span>`} ${badge(r.paymentStatus || 'Unpaid')}`;
   const vendorAddr = r => [r.billAddress, r.billCity, r.billPostal].filter(Boolean).join(', ');
-  const reqText = r => `Hi ${r.name}, thanks for requesting ${r.product} (${r.plan}) — ${money(Number(r.total) || r.price)}. `;
+  const reqText = r => `Hi ${r.name}, thanks for requesting ${r.product} (${r.plan}) — ${money(reqTotal(r))}. `;
   /** Draws the toolbar once; typing or changing a dropdown only redraws the rows, so the search box keeps focus. */
   function renderRequests(){
     const prods = [...new Set([...D.products.map(p => p.name), ...D.requests.map(r => r.product)].filter(Boolean))].sort();
@@ -3347,7 +3499,7 @@
     const sell = Number(r.price) || 0, cost = Number(r.cost) || 0, off = r.promoType ? Number(r.promoDiscount) || 0 : 0;
     const fee = r.fee !== '' && r.fee != null ? Number(r.fee) || 0 : Math.round(sell * (Number(mm.fee) || 0)) / 100;
     const feeCost = r.feeCost !== '' && r.feeCost != null ? Number(r.feeCost) || 0 : Math.round(sell * (Number(mm.costPct) || 0)) / 100;
-    const total = Number(r.total) || sell + fee, net = r.profit !== '' && r.profit != null ? Number(r.profit) : sell - cost + fee - feeCost;
+    const total = r.promoType ? reqTotal(r) : Number(r.total) || sell + fee, net = r.profit !== '' && r.profit != null ? Number(r.profit) : sell - cost + fee - feeCost;
     const row = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const when = String(r.date || '');
     const m = modal(`<div class="row between"><div><h3 style="margin:0" class="row">${r.orderId ? oidTag(r.orderId, 'lg') : esc(r.requestId)} ${badge(r.status)}</h3>

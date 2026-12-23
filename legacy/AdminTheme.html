@@ -1132,4 +1132,27 @@ html{scrollbar-gutter:stable;scrollbar-color:var(--line2) transparent}
 @media (prefers-reduced-motion:reduce){.sk::after{display:none}}
 /* Refer ID line in the customer profile */
 .cv-ref{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:13px}
+/* Coupons tab */
+@media (min-width:900px) and (max-width:1400px){.tab{padding-inline:11px}}   /* 12 tabs fit without scrolling */
+#cpnForm .g2{row-gap:0}
+.cpn-tbl{min-width:980px} .cpn-tbl td{vertical-align:middle}
+.cpv.cpn-code{margin:0;padding:6px 10px;border-radius:999px;background:var(--panel2);color:var(--text);font-size:13px;font-weight:600;letter-spacing:.03em}
+.cpv.cpn-code.done::after{right:auto;left:calc(100% + 6px)}
+.cpn-sub{font-size:12px;margin-top:2px} .cpn-full{color:var(--bad-fg)}
+.cpn-tag{display:inline-block;padding:3px 9px;border-radius:999px;background:var(--panel2);color:var(--muted);font-size:12px;font-weight:500;white-space:nowrap}
+.cpn-tag.one{background:var(--info-bg);color:var(--info-fg)}
+.cpn-who{font-size:13px;margin-top:4px;white-space:nowrap}
+.cpn-stw{display:inline-flex;align-items:center;gap:9px} .cpn-st{font-size:13px;color:var(--muted)} .cpn-st.act{color:var(--ok-fg)}
+.cpn-st.exp{padding:3px 9px;border-radius:999px;background:var(--bad-bg);color:var(--bad-fg);font-size:12px;font-weight:500}
+.cpn-gen{display:flex;gap:8px} .cpn-gen input{flex:1;min-width:0;letter-spacing:.04em}
+.cpn-gen input::placeholder{letter-spacing:0}
+#cpnForm .seg{margin-bottom:0} #cpnPickW{margin-top:10px}
+.cpn-chips{display:flex;flex-wrap:wrap;gap:6px} .cpn-chips:not(:empty){margin-bottom:8px}
+.cpn-chip{display:inline-flex;align-items:center;gap:7px;padding:5px 6px 5px 11px;border-radius:999px;background:var(--panel2);font-size:13px}
+.cpn-chip button{display:inline-flex;padding:4px;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer} .cpn-chip button:hover{color:var(--text);background:var(--hover)} .cpn-chip svg{width:13px;height:13px}
+.cpn-prods{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;max-height:178px;overflow-y:auto}
+.cpn-prod{display:inline-flex;align-items:center;gap:7px;padding:6px 11px 6px 7px;border:1px solid var(--line2);border-radius:999px;background:none;color:var(--text);font:inherit;font-size:13px;cursor:pointer;transition:background-color var(--t-hover),border-color var(--t-hover)}
+.cpn-prod:hover{border-color:var(--line3)} .cpn-prod.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.cpn-prod:focus-visible,.cpn-chip button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.msg.cpn-loss{background:var(--warn-bg);color:var(--warn-fg);margin:0 0 10px}
 </style>

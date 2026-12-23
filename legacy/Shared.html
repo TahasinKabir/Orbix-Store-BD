@@ -322,11 +322,11 @@
       <div class="pb-track"><i style="width:${pct.toFixed(1)}%"></i></div></div>`;
   }
 
-  /** Promo part (referral code or reward) of an invoice's discount, and its label (same rules as Code.gs promoCut_ / promoLabel_) */
+  /** Promo part (coupon, referral code or reward) of an invoice's discount, and its label (same rules as Code.gs promoCut_ / promoLabel_) */
   const promoCut = o => o.promoType ? Math.min(Number(o.promoDiscount) || 0, Number(o.discount) || 0) : 0;
   /** What a promo takes off a price: whole paisa, half up. Same sum as Code.gs promoOff_. */
   const promoOff = (o, price) => Number(o.promoPct) ? Math.round(Math.round(price * 100) * Number(o.promoPct) / 100) / 100 : Math.min(price, Number(o.promoDiscount) || 0);
-  const promoLabel = o => `${o.promoType === 'reward' ? 'Referral reward' : 'Referral discount'}${Number(o.promoPct) ? ` (${Number(o.promoPct)}%)` : ''}${o.promoCode ? ' · ' + o.promoCode : ''}`;
+  const promoLabel = o => `${{ reward: 'Referral reward', coupon: 'Coupon discount' }[o.promoType] || 'Referral discount'}${Number(o.promoPct) ? ` (${Number(o.promoPct)}%)` : ''}${o.promoCode ? ' · ' + o.promoCode : ''}`;
   /** [label, amount] rows for an invoice's discount: promo first, then what the admin gave on top */
   const discRows = o => { const r = promoCut(o), rest = Math.round(((Number(o.discount) || 0) - r) * 100) / 100;
     return [...(r ? [[promoLabel(o), r]] : []), ...(rest > 0 ? [['Discount', rest]] : [])]; };

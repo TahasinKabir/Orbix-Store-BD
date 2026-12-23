@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   promo_cid text NOT NULL DEFAULT '',
   promo_pct numeric,
   promo_discount numeric,
+  coupon_id text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS invoice_id text NOT NULL DEFAULT '';
@@ -121,6 +122,7 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_code text NOT NULL DEFAULT '
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_cid text NOT NULL DEFAULT '';
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_pct numeric;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS promo_discount numeric;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS coupon_id text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS payments (
   payment_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -247,6 +249,7 @@ CREATE TABLE IF NOT EXISTS requests (
   promo_cid text NOT NULL DEFAULT '',
   promo_pct numeric,
   promo_discount numeric,
+  coupon_id text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS request_id text NOT NULL DEFAULT '';
@@ -287,6 +290,7 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_code text NOT NULL DEFAULT '
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_cid text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_pct numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_discount numeric;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS coupon_id text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS expenses (
   expense_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -398,6 +402,35 @@ ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS created_at timestamp(0);
 ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS created_by text NOT NULL DEFAULT '';
 ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS invoice_id text NOT NULL DEFAULT '';
 ALTER TABLE renewal_invoices ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS coupons (
+  coupon_id text NOT NULL DEFAULT '' PRIMARY KEY,
+  code text NOT NULL DEFAULT '',
+  discount_type text NOT NULL DEFAULT '',
+  discount_value numeric,
+  cids_json text NOT NULL DEFAULT '',
+  product_ids_json text NOT NULL DEFAULT '',
+  max_uses numeric,
+  per_customer numeric,
+  min_order numeric,
+  expiry_date date,
+  status text NOT NULL DEFAULT '',
+  created_at timestamp(0),
+  created_by text NOT NULL DEFAULT '',
+  pos bigint NOT NULL DEFAULT 0
+);
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS coupon_id text NOT NULL DEFAULT '';
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS code text NOT NULL DEFAULT '';
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS discount_type text NOT NULL DEFAULT '';
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS discount_value numeric;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS cids_json text NOT NULL DEFAULT '';
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS product_ids_json text NOT NULL DEFAULT '';
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS max_uses numeric;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS per_customer numeric;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS min_order numeric;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS expiry_date date;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT '';
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS created_at timestamp(0);
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS created_by text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS activity_log (
   id bigserial PRIMARY KEY,
   time timestamp(0),

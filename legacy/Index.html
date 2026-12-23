@@ -237,7 +237,7 @@
     .refstats > div{background:var(--panel);border-radius:14px;padding:16px} html[data-theme="dark"] .refstats > div{background:var(--hover)}
     .refstats dt{font-size:13px;color:var(--muted)} .refstats dd{margin:4px 0 2px;font-size:24px;font-weight:700;letter-spacing:-.02em}
     .refin{display:flex;gap:8px;align-items:center} .mform .refin .tin{margin:0;flex:1;min-width:0;text-transform:uppercase} .refin .tin::placeholder{text-transform:none}
-    .refmsg{font-size:13px;font-weight:500} .refmsg:empty{display:none}
+    .refmsg{font-size:13px;font-weight:500} .refmsg:empty{display:none} .refmsg > span{display:block}
     .refbill{display:grid;gap:7px;font-size:14px;padding:14px 16px;border-radius:14px;background:var(--panel);text-align:left} html[data-theme="dark"] .refbill{background:var(--hover)}
     .refbill > div{display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums} .refbill .t{border-top:1px solid var(--line);padding-top:9px;font-size:17px;font-weight:700}
     .refswitch{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--text);font:inherit;text-align:left;cursor:pointer}
@@ -246,6 +246,8 @@
     .refswitch i::after{content:"";position:absolute;top:2px;left:2px;width:21px;height:21px;border-radius:50%;background:#fff;transition:transform .18s ease}
     .refswitch.on{border-color:var(--pos)} .refswitch.on i{background:var(--pos)} .refswitch.on i::after{transform:translateX(17px)}
     .refswitch:focus-visible{outline:2px solid color-mix(in srgb,var(--text) 35%,transparent);outline-offset:2px}
+    .cpnstrip h3{display:flex;align-items:center;gap:9px;margin:0 0 10px} .cpnstrip ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
+    .cpnstrip li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 14px 8px 8px;border:1px dashed var(--line3);border-radius:12px;font-size:14px}
     .reftag{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--pos);margin-top:3px}
     @media(max-width:560px){.refstats{flex-basis:100%}.why .why-ref{gap:16px;padding-top:28px;flex-direction:column}}
 

@@ -98,8 +98,8 @@ app.use('/api', (req, res, next) => {
 /* Review checks tell what a CID, phone or email has bought, so each visitor gets LIMIT_MAX of them per LIMIT_SEC.
  * Counted here and not in Code.gs, because a failed call there saves nothing. Addresses are stored hashed. */
 const LIMITED = new Set(['reviewProducts', 'submitReview']), LIMIT_MAX = 15, LIMIT_SEC = 600;
-/* Same limit, counted apart, for referral codes: they could be guessed through the Apply button or by placing orders. */
-const triesCode = (fn, args) => fn === 'checkReferral' || (fn === 'requestProduct' && !!(args && args[0] && args[0].referralCode));
+/* Same limit, counted apart, for coupons and Refer IDs: they could be guessed through the Apply button or by placing orders. */
+const triesCode = (fn, args) => fn === 'checkPromoCode' || (fn === 'requestProduct' && !!(args && args[0] && (args[0].promoCode || args[0].referralCode)));
 async function limitVisitor(req, prefix) {
   const key = prefix + crypto.createHash('sha256').update('orbix|' + (req.ip || '')).digest('hex').slice(0, 32);
   const { rows } = await getPool().query(`INSERT INTO app_cache AS a (key, value, expires_at) VALUES ($1, '1', now() + make_interval(secs => $2))
@@ -109,7 +109,7 @@ async function limitVisitor(req, prefix) {
 }
 /* Store functions that only read: they run without the global lock (readStore in lib/db.js), so My Orders loads
  * without queueing behind the catalog, the reviews or an admin save. */
-const READ_ONLY = new Set(['getConfig', 'getStoreConfig', 'getCatalog', 'getReviews', 'lookupCustomer']);
+const READ_ONLY = new Set(['getConfig', 'getStoreConfig', 'getCatalog', 'getReviews', 'lookupCustomer', 'checkPromoCode']);
 app.post(['/api', '/exec'], async (req, res) => {
   let out;
   try {
@@ -152,6 +152,7 @@ const LIVE_SQL = `SELECT
     (SELECT string_agg(t::text, '|' ORDER BY t.request_id) FROM requests t WHERE t.cid = $1),
     (SELECT string_agg(t.request_id || t.status || t.invoice_id, '|' ORDER BY t.request_id) FROM requests t WHERE t.promo_type = 'code' AND t.promo_cid = $1),
     (SELECT string_agg(t.invoice_id || t.status, '|' ORDER BY t.invoice_id) FROM invoices t WHERE t.promo_type = 'code' AND t.promo_cid = $1),
+    (SELECT string_agg(t::text, '|' ORDER BY t.coupon_id) FROM coupons t WHERE position('"' || $1 || '"' IN t.cids_json) > 0),
     $2::text)) END AS account`;
 app.get('/api/live', async (req, res) => {
   res.set('Cache-Control', 'no-store');
