@@ -3150,9 +3150,9 @@
   const liveAllowed = r => r && r.accountType !== 'Vendor';
   const liveState = r => !liveAllowed(r) ? '' : isLive(r) ? 'onfeed' : isRemoved(r) ? 'removed' : r.livePaid ? 'notyet' : '';
   const LIVE_FILTERS = [['', 'All feed states'], ['onfeed', 'On Live Orders'], ['removed', 'Removed from feed'], ['notyet', 'Paid, not on feed']];
-  /** Live ✓ (green, click = remove) · Removed (click = add back) · + Add (paid, not on feed) · Not paid (waits for payment) */
+  /** ● Live (green, blinking dot, click = remove) · Removed (click = add back) · + Add (paid, not on feed) · Not paid (waits for payment) */
   const liveBtn = r => !liveAllowed(r) ? '<span class="muted">—</span>'
-    : isLive(r) ? `<button type="button" class="live-pill" data-live="${esc(r.requestId)}" data-on="0" title="On the store's Live Orders feed. Click to remove it (the order is kept).">Live ✓</button>`
+    : isLive(r) ? `<button type="button" class="live-pill" data-live="${esc(r.requestId)}" data-on="0" title="On the store's Live Orders feed. Click to remove it (the order is kept)."><i class="live-blink" aria-hidden="true"></i>Live</button>`
     : isRemoved(r) ? `<button type="button" class="live-btn live-removed" data-live="${esc(r.requestId)}" data-on="1" title="You removed this from the Live Orders feed. Click to add it back.">Removed</button>`
     : r.livePaid || isDemoRow(r) ? `<button type="button" class="live-btn" data-live="${esc(r.requestId)}" data-on="1" title="Paid before auto-publishing started. Click to add it to the Live Orders feed.">+ Add to feed</button>`
     : `<span class="live-wait" title="Goes on the Live Orders feed by itself once it is paid in full">Not paid yet</span>`;
@@ -3589,7 +3589,7 @@
       <div class="products">${list.map(p => { const i = D.products.indexOf(p); return `
         <div class="product">
           <div class="row between">${productLogo(p)}
-            ${p.active ? '<span class="badge b-Active">Live</span>' : '<span class="badge b-Cancelled">Hidden</span>'}</div>
+            ${p.active ? '<span class="badge b-Active"><i class="live-blink" aria-hidden="true"></i>Live</span>' : '<span class="badge b-Cancelled">Hidden</span>'}</div>
           <div class="row" style="gap:8px;flex-wrap:wrap">${p.url ? `<a class="pname" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open ${esc(p.url)}">${esc(p.name)}<span aria-hidden="true">↗</span></a>` : `<b class="pname">${esc(p.name)}</b>`}
             ${p.category ? `<span class="chip">${esc(p.category)}</span>` : ''}</div>
           ${p.description ? `<div class="muted" style="font-size:12px;margin-top:-4px">${esc(p.description)}</div>` : ''}
