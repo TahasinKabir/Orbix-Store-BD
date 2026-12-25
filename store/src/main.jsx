@@ -171,6 +171,9 @@ function useReveal() {
   }, []);
 }
 
+/** The build this tab already reloaded for, so an old copy of the page can never make it reload again and again */
+const reloadedFor = () => { try { return sessionStorage.getItem('orbix_build') || ''; } catch (e) { return ''; } };
+
 /* ------------------------------ customer session ------------------------------
  * Only the CID, name and avatar are kept on the device. Everything else (orders, phone, email) is fetched from the
  * server by CID after a reload, so the customer list never reaches the browser. */
@@ -206,9 +209,12 @@ function lookupByCid(cid) {
   return early && early.cid === cid ? early.res.catch(() => run('lookupCustomer', cid, 'cid')) : run('lookupCustomer', cid, 'cid');
 }
 
+/** Products, reviews and Live Orders that came inside the page (storePage in app.js), with their fingerprints */
+const BOOT = window.ORBIX_BOOT && Array.isArray(window.ORBIX_BOOT.catalog) ? window.ORBIX_BOOT : null;
+
 /* ------------------------------ app ------------------------------ */
 function App() {
-  const [catalog, setCatalog] = useState(null);
+  const [catalog, setCatalog] = useState(BOOT ? BOOT.catalog : null);
   const [catErr, setCatErr] = useState('');
   const [cat, setCat] = useState('all');
   const [q, setQ] = useState('');
@@ -219,8 +225,8 @@ function App() {
   const direct = useRef(view === 'account');          // opened straight on /my-orders: no page change to animate
   const [me, setMe] = useState(readSession);          // signed-in customer { cid, name, avatar } (persists in localStorage)
   const [myCid, setMyCid] = useState(() => (readSession() || {}).cid || '');
-  const [reviews, setReviews] = useState({ count: 0, average: 0, items: [] });
-  const [sales, setSales] = useState({ orders: 0, customers: 0, items: [] });   // Live Sales feed (#live)
+  const [reviews, setReviews] = useState(BOOT && BOOT.reviews || { count: 0, average: 0, items: [] });
+  const [sales, setSales] = useState(BOOT && BOOT.sales || { orders: 0, customers: 0, items: [] });   // Live Sales feed (#live)
   const [cidOpen, setCidOpen] = useState(false);
   const [loginThen, setLoginThen] = useState('');     // 'orders' → open My Orders after signing in
   const [order, setOrder] = useState(null);           // { p, plan }
@@ -229,19 +235,23 @@ function App() {
   const [detail, setDetail] = useState(null);         // product shown in the details sheet
   const [stale, setStale] = useState(false);          // a newer version of the store is live
   const viewRef = useRef(view); viewRef.current = view;
+  const opened = useRef(false);                       // the hero's entrance plays when the site opens, not each time someone comes back to the store
+  if (view !== 'home') opened.current = true;
 
   useReveal();
   const loadCatalog = useCallback(() => run('getCatalog').then(setCatalog, e => setCatErr(errMsg(e))), []);
   const loadReviews = useCallback(() => run('getReviews').then(setReviews, () => {}), []);
   const loadSales = useCallback(() => fetch('/api/live-sales', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d && d.ok) setSales(d); }, () => {}), []);
-  useEffect(() => { loadCatalog(); loadReviews(); loadSales(); }, [loadCatalog, loadReviews, loadSales]);
+  useEffect(() => { if (BOOT) return; loadCatalog(); loadReviews(); loadSales(); }, [loadCatalog, loadReviews, loadSales]);
 
   /* Views. Links to #sections go back to the store first. */
+  const quick = useRef(false);                        // the store opens at once after signing out, without the page transition
   const goHome = useCallback((hash) => {
-    direct.current = false; setView('home');
+    const behavior = viewRef.current === 'home' ? 'smooth' : 'instant';   // coming from another page there is nothing to scroll past
+    direct.current = false; quick.current = false; setView('home');
     requestAnimationFrame(() => {
       const el = hash && hash.length > 1 ? document.querySelector(hash) : null;
-      if (el) el.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (el) el.scrollIntoView({ behavior }); else window.scrollTo({ top: 0, behavior });
     });
   }, []);
   const showView = useCallback(v => { direct.current = false; setView(v); window.scrollTo(0, 0); }, []);
@@ -254,8 +264,10 @@ function App() {
   const onWrite = useCallback(() => setReviewOpen(true), []);
 
   /* Sign in: the server matches the phone (017…, 88017…, +88017…), CID (with or without CID-, any case) or email. */
+  const outs = useRef(0);                             // how many times someone signed out
   const signIn = useCallback(async (q, by) => {
-    const a = await run('lookupCustomer', q, by || 'cid');
+    const n = outs.current, a = await run('lookupCustomer', q, by || 'cid');
+    if (n !== outs.current) return a;                 // signed out while this was on its way
     setAcc(a); setMyCid(a.customer.cid); setMe(saveSession(a.customer));
     return a;
   }, []);
@@ -275,8 +287,8 @@ function App() {
     }
   }, [goHome, openLogin]);
   const signOut = useCallback(() => {
-    clearSession(); setMe(null); setAcc(null); setAccErr(''); setMyCid('');
-    if (viewRef.current === 'account') goHome('');
+    outs.current++; clearSession(); setMe(null); setAcc(null); setAccErr(''); setMyCid('');
+    if (viewRef.current === 'account') { goHome(''); quick.current = true; }
     toast('Signed out');
   }, [goHome]);
   const onLoggedIn = useCallback(a => {
@@ -315,7 +327,7 @@ function App() {
   /* Live refresh: a tiny fingerprint every second; data is fetched again only when it changed. Paused while hidden. */
   const accRef = useRef(acc); accRef.current = acc;
   useEffect(() => {
-    let last = { products: null, reviews: null, sales: null, account: null }, busyNow = false;
+    let last = { products: null, reviews: null, sales: null, config: null, ...(BOOT ? BOOT.v : {}), account: null }, busyNow = false;
     const tick = async () => {
       if (busyNow || document.hidden) return;
       busyNow = true;
@@ -325,18 +337,20 @@ function App() {
         if (!v || !v.ok) return;
         if (v.build && BUILD && v.build !== BUILD) {
           // Reload straight away unless the person is filling in a form; then offer a Reload button instead.
-          if (viewRef.current !== 'new' && !typing() && !document.querySelector('[role=dialog],dialog[open]')) { location.reload(); return; }
+          if (viewRef.current !== 'new' && !typing() && reloadedFor() !== v.build && !document.querySelector('[role=dialog],dialog[open]')) { try { sessionStorage.setItem('orbix_build', v.build); } catch (e) {} location.reload(); return; }
           setStale(true);
         }
+        if (last.config !== null && v.config !== last.config) Object.assign(CFG, await run('getStoreConfig'));   // settings changed: used from the next window or page drawn
         if (last.products !== null && v.products !== last.products) setCatalog(await run('getCatalog'));
         if (last.reviews !== null && v.reviews !== last.reviews) setReviews(await run('getReviews'));
         if (last.sales !== null && v.sales !== last.sales) { const d = await fetch('/api/live-sales', { cache: 'no-store' }).then(r => r.json()); if (d && d.ok) setSales(d); }
         const same = accRef.current && accRef.current.customer.cid === cid;
         if (same && v.account && last.account !== null && v.account !== last.account) { const a = await run('lookupCustomer', cid, 'cid'); setAcc(x => x && x.customer.cid === cid ? mergeAcc(x, a) : x); }
-        last = { products: v.products, reviews: v.reviews, sales: v.sales, account: same ? v.account : null };
+        last = { products: v.products, reviews: v.reviews, sales: v.sales, config: v.config, account: same ? v.account : null };
       } catch (e) { /* offline for a moment: next second */ }
       finally { busyNow = false; }
     };
+    if (BOOT) tick();                                 // the page may be a few minutes old: check it right away
     const t = setInterval(tick, 1000);
     const vis = () => { if (!document.hidden) tick(); };
     document.addEventListener('visibilitychange', vis);
@@ -351,7 +365,7 @@ function App() {
 
   return (<>
     <Nav onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
-    {view === 'home' && <main key="home" className="viewfade">
+    {view === 'home' && <main key="home" className={(quick.current ? 'accfade' : 'viewfade') + (opened.current ? ' again' : '')}>
       <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={setDetail} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
         onOrder={onOrder} onDetail={setDetail} cid={me ? me.cid : ''} />

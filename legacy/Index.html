@@ -123,11 +123,14 @@
     .hero .newline{margin-top:18px;font-size:15px;color:var(--muted)}
     /* motion: Apple easing, opacity/transform only */
     html{--ease:cubic-bezier(.25,.1,.25,1);--ease-out:cubic-bezier(.22,1,.36,1)}
-    .fade{opacity:0;transform:translateY(16px);animation:fadeUp .8s var(--ease-out) forwards}
-    .d1{animation-delay:.05s}.d2{animation-delay:.14s}.d3{animation-delay:.23s}.d4{animation-delay:.32s}.d5{animation-delay:.41s}
+    .fade{opacity:0;transform:translateY(16px);animation:fadeUp .6s var(--ease-out) forwards}
+    .d1{animation-delay:.02s}.d2{animation-delay:.05s}.d3{animation-delay:.08s}.d4{animation-delay:.11s}.d5{animation-delay:.14s}
     @keyframes fadeUp{to{opacity:1;transform:none}}
     @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-    .viewfade{animation:fadeIn 1.5s cubic-bezier(.65,0,.35,1)}
+    /* Page change: still a soft 1.5s settle, but the page can be read from the first moment (it used to stay blank for about half a second) */
+    .again .fade{animation:none;opacity:1;transform:none}
+    .viewfade{animation:viewIn 1.5s cubic-bezier(.16,1,.3,1)}
+    @keyframes viewIn{from{opacity:.35;transform:translateY(8px)}to{opacity:1;transform:none}}
     /* scroll reveal (set up by the page script; off with reduced motion) */
     html.rv-on [data-reveal]{opacity:0;transform:translateY(28px);transition:opacity .8s var(--ease-out) var(--rd,0ms),transform .8s var(--ease-out) var(--rd,0ms)}
     html.rv-on [data-reveal].in{opacity:1;transform:none}
@@ -797,7 +800,7 @@
 </head>
 <body class="store">
 <div id="root"><noscript><p style="padding:40px;text-align:center">Orbix needs JavaScript. Please turn it on, or message us on WhatsApp.</p></noscript></div>
-<script>const CFG = <?!= JSON.stringify(config) ?>;</script>
+<script>const CFG = <?!= JSON.stringify(config) ?>; window.ORBIX_BOOT = <?!= JSON.stringify(boot) ?>;</script>
 <?!= include('Shared') ?>
 <script src="/assets/store.js?v=<?!= STORE_V ?>"></script>
 </body>

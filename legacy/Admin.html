@@ -3,6 +3,11 @@
 <head>
   <base target="_top">
   <meta charset="utf-8">
+  <script>/* signed in: ask for the data now, while the page's scripts are still coming (picked up by load()) */
+    (function(){ try { var t = sessionStorage.getItem('orbix_t'); if (!t) return;
+      window.ORBIX_DASH = { token: t, res: fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: 'adminDashboard', args: [t] }) })
+        .then(function(r){ return r.json(); }).then(function(d){ if (!d || !d.ok) throw new Error('retry'); return d.result; }) };
+      window.ORBIX_DASH.res.catch(function(){}); } catch (e) {} })();</script>
   <?!= include('Styles') ?>
   <script>/* theme before first paint: saved choice, else the system setting */
     (function(){ var t = null; try { t = localStorage.getItem('orbix_theme'); } catch (e) {}
@@ -163,9 +168,25 @@
   const store = { get(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } },
                   set(k,v){ try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k,v); } catch(e){} } };
 
+  /* Actions that are followed by load(): the server sends the fresh data back in the same answer, so a save takes one trip, not two.
+     FRESH holds that data for the load() right after. It is used only if no other change ran alongside or since. */
+  const DASH_FNS = new Set(['adminCreateRequest', 'adminSaveCustomer', 'adminCreateInvoice', 'adminRecordPayment', 'adminUpdateInvoice', 'adminDeleteInvoice',
+    'adminUpdateSubDates', 'adminSetSubStatus', 'adminSendReminder', 'adminReleaseReadyMail', 'adminDeleteReadyMail', 'adminSaveReadyMail', 'adminRenewReadyMail',
+    'adminAssignReadyMail', 'adminSetReviewStatus', 'adminDeleteReview', 'adminSetCouponStatus', 'adminDeleteCoupon', 'adminSaveCoupon', 'adminUpdateRequestPrice',
+    'adminUpdateRequest', 'adminDeleteRequest', 'adminSaveProduct', 'adminDeleteProduct', 'adminAddExpense', 'adminDeleteExpense', 'adminSeedDemo', 'adminClearDemo']);
+  const READ_FNS = new Set(['adminDashboard', 'adminGetTeam', 'adminMonthlyReport', 'adminRenewalDraft']);
+  let FRESH = null, SAVES = 0, SAVING = 0;
   async function api(fn, ...args){
-    try { return await run(fn, TOKEN, ...args); }
-    catch (e) { if (errMsg(e).includes('SESSION_EXPIRED')) { logout(); throw new Error('Session expired. Please log in again.'); } throw e; }
+    const token = TOKEN, save = !READ_FNS.has(fn), alone = SAVING === 0;
+    let n = 0; if (save) { n = ++SAVES; SAVING++; FRESH = null; }
+    try {
+      const d = await callApi({ fn, args: [token, ...args], dash: DASH_FNS.has(fn) || undefined });
+      if (d.dash && alone && n === SAVES && token === TOKEN) FRESH = { data: d.dash, n, at: Date.now() };
+      return d.result;
+    }
+    // An old answer must not sign out someone who has logged in since
+    catch (e) { if (errMsg(e).includes('SESSION_EXPIRED')) { if (token === TOKEN) logout(); throw new Error('Session expired. Please log in again.'); } throw e; }
+    finally { if (save) SAVING--; }
   }
   function showApp(on){
     $('#login').classList.toggle('hidden', on); $('#app').classList.toggle('hidden', !on);
@@ -173,14 +194,17 @@
     if (on) setAvatar(store.get('orbix_n') || ADMIN, store.get('orbix_r'), store.get('orbix_av'));
     if (on) requestAnimationFrame(() => tabInd(true));
   }
-  function logout(){ nfReset(); if (TOKEN) run('adminLogout', TOKEN).catch(()=>{}); TOKEN = ''; ADMIN = ''; TEAM = null; store.set('orbix_t', null); store.set('orbix_a', null); showApp(false); }
+  function logout(){ nfReset(); FRESH = null;
+    // The screen changes at once; the session is ended on the server behind it (keepalive: also when the tab is closed right away)
+    if (TOKEN) { const body = JSON.stringify({ fn: 'adminLogout', args: [TOKEN] }), end = () => fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }); end().catch(() => setTimeout(() => end().catch(() => {}), 2000)); }
+    TOKEN = ''; ADMIN = ''; TEAM = null; store.set('orbix_t', null); store.set('orbix_a', null); showApp(false); }
 
   $('#loginForm').onsubmit = async e => {
     e.preventDefault(); $('#loginMsg').innerHTML = '';
     const f = Object.fromEntries(new FormData(e.target));
     try {
-      const r = await busy(e.submitter, () => run('adminLogin', f.id, f.pw));
-      TOKEN = r.token; ADMIN = r.id; store.set('orbix_t', TOKEN); store.set('orbix_a', ADMIN); store.set('orbix_n', r.name || r.id); store.set('orbix_r', r.role || ''); store.set('orbix_av', r.avatar || ''); TEAM = null;
+      const { result: r, dash } = await busy(e.submitter, () => callApi({ fn: 'adminLogin', args: [f.id, f.pw], dash: true }));
+      TOKEN = r.token; if (dash) FRESH = { data: dash, n: SAVES, at: Date.now() }; ADMIN = r.id; store.set('orbix_t', TOKEN); store.set('orbix_a', ADMIN); store.set('orbix_n', r.name || r.id); store.set('orbix_r', r.role || ''); store.set('orbix_av', r.avatar || ''); TEAM = null;
       e.target.reset(); showApp(true); await load(); nfStart(); pkOffer();
     } catch (err) { $('#loginMsg').innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
   };
@@ -214,7 +238,7 @@
     return out;
   };
   async function pkSignIn(btn){
-    $('#loginMsg').innerHTML = '';
+    $('#loginMsg').innerHTML = ''; let dash;
     try {
       const r = await busy(btn, async () => {
         const o = await pkApi('login-options');
@@ -222,9 +246,9 @@
         const opt = o.options;
         const cred = await navigator.credentials.get({ publicKey: { challenge: b64u.dec(opt.challenge), rpId: opt.rpId, timeout: opt.timeout,
           userVerification: opt.userVerification, allowCredentials: [], hints: ['client-device'] } });
-        return (await pkApi('login', { id: o.id, response: credJSON(cred) })).result;
+        const d = await pkApi('login', { id: o.id, response: credJSON(cred) }); dash = d.dash; return d.result;
       });
-      TOKEN = r.token; ADMIN = r.id; store.set('orbix_t', TOKEN); store.set('orbix_a', ADMIN); store.set('orbix_n', r.name || r.id); store.set('orbix_r', r.role || ''); store.set('orbix_av', r.avatar || ''); TEAM = null;
+      TOKEN = r.token; if (dash) FRESH = { data: dash, n: SAVES, at: Date.now() }; ADMIN = r.id; store.set('orbix_t', TOKEN); store.set('orbix_a', ADMIN); store.set('orbix_n', r.name || r.id); store.set('orbix_r', r.role || ''); store.set('orbix_av', r.avatar || ''); TEAM = null;
       showApp(true); await load(); nfStart();
     } catch (err) {
       if (pkCancelled(err)) return;
@@ -564,15 +588,29 @@
   const HAY = new WeakMap();
   const hay = (r, make) => { let h = HAY.get(r); if (h === undefined) HAY.set(r, h = make().join(' ').toLowerCase()); return h; };
 
+  let LOADS = 0, SHOWN = 0;
   async function load(){
+    const token = TOKEN, f = FRESH, n = ++LOADS; FRESH = null;
+    if (f && f.n === SAVES && !SAVING && Date.now() - f.at < 5000) { SHOWN = n; D = f.data; return renderAll(); }
     if (!D) skeleton(TAB);
-    try { D = await api('adminDashboard'); renderAll(); }
+    try {
+      const d = await firstDash(token) || await api('adminDashboard');
+      if (token !== TOKEN || n < SHOWN) return;            // signed out meanwhile, or newer data is already on screen
+      SHOWN = n; D = d; renderAll();
+    }
     catch (e) {
+      if (token !== TOKEN) return;
       toast(errMsg(e));
       const sk = !D && $$('#app .sk-wrap');
       if (sk) sk.forEach(x => { x.outerHTML = `<div class="card"><p style="margin:0 0 12px">Could not load your data. ${esc(errMsg(e))}</p><button type="button" class="btn sm" data-retry>Try again</button></div>`; });
       $$('#app [data-retry]').forEach(b => b.onclick = () => { $$('#app > section').forEach(s => { if ($('[data-retry]', s)) s.innerHTML = ''; }); load(); });
     }
+  }
+  /** The head of this page asks for the data before the scripts are here (window.ORBIX_DASH); used once, on opening */
+  async function firstDash(token){
+    const x = window.ORBIX_DASH; window.ORBIX_DASH = null;
+    if (!x || x.token !== token) return null;
+    try { return await x.res; } catch (e) { return null; }
   }
   function renderAll(){
     $('#foot').innerHTML = footerLine();

@@ -2,10 +2,10 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   // Website version: calls the Orbix server API (was google.script.run on Apps Script)
-  const run = (fn, ...args) => fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fn, args }) })
+  const callApi = body => fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(r => r.json(), () => { throw new Error('Cannot reach the server. Check your internet connection.'); })
-    .then(d => { if (!d || !d.ok) throw new Error((d && d.error) || 'Server error.'); return d.result; });
+    .then(d => { if (!d || !d.ok) throw new Error((d && d.error) || 'Server error.'); return d; });
+  const run = (fn, ...args) => callApi({ fn, args }).then(d => d.result);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = n => CFG.currency + Number(n || 0).toLocaleString('en-US', {maximumFractionDigits: 2});
   const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); };

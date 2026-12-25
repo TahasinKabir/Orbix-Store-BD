@@ -23,49 +23,110 @@ async function readBody(req, limit) {
 const baseUrl = req => process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
 
 /* ------------------------------ pages ------------------------------ */
+/* Speed: what is the same for every visitor is kept by Vercel's CDN, close to the visitor (s-maxage), instead of crossing the
+   world to the function each time. A new deployment starts with an empty CDN cache, so nothing here can outlive its version. */
+const FOREVER = 'public, max-age=31536000, s-maxage=31536000, immutable';
+const zlib = require('zlib');
+const packed = body => ({ body, br: zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } }), gz: zlib.gzipSync(body, { level: 9 }) });
+function sendPacked(req, res, b) {
+  const enc = req.get('accept-encoding') || '';
+  res.set('Vary', 'Accept-Encoding');
+  if (/\bbr\b/.test(enc)) res.set('Content-Encoding', 'br').send(b.br);
+  else if (/\bgzip\b/.test(enc)) res.set('Content-Encoding', 'gzip').send(b.gz);
+  else res.send(b.body);
+}
 /* The store page's React + Glisse bundle (built from store/, committed to legacy/store/). Cached for a year; the ?v= hash changes with it. */
 const STORE_JS = path.join(__dirname, 'legacy', 'store', 'store.js');
 let storeJs = null;
 function storeBundle() {
-  if (!storeJs) { const body = fs.readFileSync(STORE_JS); storeJs = { body, gz: require('zlib').gzipSync(body, { level: 9 }), v: crypto.createHash('md5').update(body).digest('hex').slice(0, 10) }; }
+  if (!storeJs) { const body = fs.readFileSync(STORE_JS); storeJs = { body, v: crypto.createHash('md5').update(body).digest('hex').slice(0, 10) }; }
   return storeJs;
 }
 app.get('/assets/store.js', (req, res) => {
   try {
     const b = storeBundle();
-    res.set('Cache-Control', req.query.v === b.v ? 'public, max-age=31536000, immutable' : 'no-cache').type('application/javascript').set('Vary', 'Accept-Encoding');
-    if (/\bgzip\b/.test(req.get('accept-encoding') || '')) res.set('Content-Encoding', 'gzip').send(b.gz); else res.send(b.body);
+    if (!b.br) Object.assign(b, packed(b.body));
+    res.set('Cache-Control', req.query.v === b.v ? FOREVER : 'no-cache').type('application/javascript');
+    sendPacked(req, res, b);
   } catch (e) { console.error('[store.js] ' + e.message); res.status(404).type('text').send('// not built'); }
 });
 
 app.get('/assets/avatars/:file', (req, res) => {
   const f = String(req.params.file);
   if (!/^(r[mf]\d\d\.svg|CREDITS\.txt)$/.test(f)) return res.status(404).end();
-  res.set('Cache-Control', 'public, max-age=604800').sendFile(path.join(__dirname, 'legacy', 'avatars', f), e => { if (e && !res.headersSent) res.status(404).end(); });
+  res.set('Cache-Control', 'public, max-age=604800, s-maxage=31536000').sendFile(path.join(__dirname, 'legacy', 'avatars', f), e => { if (e && !res.headersSent) res.status(404).end(); });
 });
 // Brand logos too detailed to repeat inside the page (see BRAND_ICONS in Shared.html and `cover` in product-brands.js)
 app.get('/assets/brands/:file', (req, res) => {
   if (!/^[a-z0-9-]+\.svg$/.test(req.params.file)) return res.status(404).end();
-  res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, 'legacy', 'store', 'brands', req.params.file), e => { if (e && !res.headersSent) res.status(404).end(); });
+  res.set('Cache-Control', 'public, max-age=86400, s-maxage=31536000').sendFile(path.join(__dirname, 'legacy', 'store', 'brands', req.params.file), e => { if (e && !res.headersSent) res.status(404).end(); });
 });
 app.get('/assets/founder.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, 'legacy', 'store', 'founder.jpg')));
 
-function render(page, config) {
-  const json = JSON.stringify(config).replace(/</g, '\\u003c');
-  return file(page + '.html')
+/* The big <style> and <script> blocks of the pages are sent as files of their own (/assets/p/<name>.<hash>.css|js), so a browser
+   downloads them once and a reload brings only a few KB. Edit the .html files as before: this split happens here, by itself. */
+const PARTS = {}, TEMPLATES = {};
+function template(page) {
+  if (TEMPLATES[page]) return TEMPLATES[page];
+  let n = 0; const scripts = [];
+  let html = file(page + '.html')
     .replace(/<\?!=\s*STORE_V\s*\?>/g, () => { try { return storeBundle().v; } catch (e) { return '0'; } })
-    .replace(/<\?!=\s*include\('(\w+)'\)\s*\?>/g, (_, n) => file(n + '.html'))
-    .replace(/<\?!=\s*JSON\.stringify\(config\)\s*\?>/g, json)
-    .replace('<head>', `<head>\n  <title>${page === 'Admin' ? CONFIG.BRAND + ' — Admin' : CONFIG.BRAND + ' · Official AI & OTT Subscriptions'}</title>\n  <meta name="description" content="Genuine ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more in Bangladesh. BDT prices, EBL & bKash payments, fast activation.">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="mobile-web-app-capable" content="yes">`);
+    .replace(/<\?!=\s*include\('(\w+)'\)\s*\?>/g, (_, f) => file(f + '.html'))
+    .replace(/<(style|script)>([\s\S]*?)<\/\1>/g, (all, tag, body) => {
+      if (body.length < 4000 || body.includes('<?!=')) return all;
+      const buf = Buffer.from(body), name = page.toLowerCase() + (++n), ext = tag === 'style' ? 'css' : 'js';
+      const v = crypto.createHash('md5').update(buf).digest('hex').slice(0, 10), url = `/assets/p/${name}.${v}.${ext}`;
+      PARTS[name + '.' + ext] = { v, body: buf };
+      if (ext === 'css') return `<link rel="stylesheet" href="${url}">`;
+      scripts.push(url); return `<script src="${url}"></script>`;
+    })
+    // Web fonts must not hold back the first paint; the system font shows until they arrive
+    .replace(/<link href="(https:\/\/fonts\.googleapis\.com[^"]+)" rel="stylesheet">/g, '<link href="$1" rel="stylesheet" media="print" onload="this.media=\'all\'">');
+  const store = html.match(/\/assets\/store\.js\?v=\w+/); if (store) scripts.push(store[0]);
+  html = html.replace('<head>', () => `<head>\n  <title>${page === 'Admin' ? CONFIG.BRAND + ' — Admin' : CONFIG.BRAND + ' · Official AI & OTT Subscriptions'}</title>\n  <meta name="description" content="Genuine ChatGPT, Claude, Gemini, Netflix, YouTube Premium and more in Bangladesh. BDT prices, EBL & bKash payments, fast activation.">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="mobile-web-app-capable" content="yes">${scripts.map(u => `\n  <link rel="preload" as="script" href="${u}">`).join('')}`);
+  return (TEMPLATES[page] = html);
 }
-async function page(req, res, name) {
+app.get('/assets/p/:file', (req, res) => {
+  try {
+    const m = String(req.params.file).match(/^([a-z]+\d+)\.(\w+)\.(css|js)$/);
+    if (m) { template('Index'); template('Admin'); }
+    const p = m && PARTS[m[1] + '.' + m[3]];
+    if (!p) return res.status(404).set('Cache-Control', 'no-store').end();
+    if (!p.br) Object.assign(p, packed(p.body));
+    // Another hash = a page opened just before an update: it gets today's file, but nobody keeps it under that name
+    res.set('Cache-Control', p.v === m[2] ? FOREVER : 'no-store').type(m[3] === 'css' ? 'text/css' : 'application/javascript');
+    sendPacked(req, res, p);
+  } catch (e) { console.error('[part] ' + e.message); res.status(500).set('Cache-Control', 'no-store').end(); }
+});
+const inPage = v => JSON.stringify(v === undefined ? null : v).replace(/</g, '\\u003c');
+const render = (page, config, boot) => template(page)
+  .replace(/<\?!=\s*JSON\.stringify\(config\)\s*\?>/g, () => inPage(config))
+  .replace(/<\?!=\s*JSON\.stringify\(boot\)\s*\?>/g, () => inPage(boot));
+
+async function adminPage(req, res) {
   try {
     await ensureSchema();
-    const { result } = await readStore(s => call(s, name === 'Index' ? 'getStoreConfig' : 'getConfig', []), baseUrl(req));
-    res.set('Cache-Control', 'no-store').type('html').send(render(name, result));
-  } catch (e) { console.error(e); res.status(500).type('text').send('Orbix could not start: ' + e.message); }
+    const { result } = await readStore(s => call(s, 'getConfig', []), baseUrl(req));
+    res.set('Cache-Control', 'no-store').type('html').send(render('Admin', result));
+  } catch (e) { startFailed(res, e); }
 }
-app.get('/', (req, res, next) => req.query.page === 'admin' ? toAdminHost(req, res, next) : next(), (req, res) => page(req, res, req.query.page === 'admin' ? 'Admin' : 'Index'));
+/* The store page is the same for everyone (who is signed in is known only to the browser), so the CDN keeps it: a visitor gets it
+   at once while a fresh copy is made in the background. Products, reviews and Live Orders are inside the page. `v` holds their
+   fingerprints as they were just BEFORE the data was read; the page compares them with /api/live as soon as it opens and fetches
+   whatever has changed since. Never put anything about one visitor in here. */
+async function storePage(req, res) {
+  try {
+    await ensureSchema();
+    const v = await liveHashes('');
+    const [{ result }, sales] = await Promise.all([
+      readStore(s => ({ config: call(s, 'getStoreConfig', []), catalog: call(s, 'getCatalog', []), reviews: call(s, 'getReviews', []) }), baseUrl(req)),
+      liveSales().catch(() => null)]);
+    const boot = { catalog: result.catalog, reviews: result.reviews, sales, v: { products: v.products, reviews: v.reviews, sales: sales ? v.sales : '', config: v.config } };
+    res.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=86400').type('html').send(render('Index', result.config, boot));
+  } catch (e) { startFailed(res, e); }
+}
+function startFailed(res, e) { console.error(e); res.status(500).set('Cache-Control', 'no-store').type('text').send('Orbix could not start: ' + e.message); }
+app.get('/', (req, res, next) => req.query.page === 'admin' ? toAdminHost(req, res, next) : next(), (req, res) => req.query.page === 'admin' ? adminPage(req, res) : storePage(req, res));
 /* Passkeys (fingerprint sign-in) belong to one web address, so the admin panel always opens on the main one.
    The other Orbix addresses send /admin there; preview deployments are left alone. */
 const ADMIN_HOST = (process.env.ADMIN_HOST || 'orbixbd.vercel.app').toLowerCase();
@@ -75,7 +136,7 @@ const toAdminHost = (req, res, next) => {
   if (ADMIN_ALIASES.has(host) && host !== ADMIN_HOST) return res.redirect(302, 'https://' + ADMIN_HOST + req.originalUrl);
   next();
 };
-app.get('/admin', toAdminHost, (req, res) => page(req, res, 'Admin'));
+app.get('/admin', toAdminHost, adminPage);
 /* Store direct links (shareable): /signup (also /new-user, /register) opens New User sign-up, /login the Log in window,
    /my-orders the customer's orders. Same page as /; the store reads the path. */
 app.get('/invoice/:id', async (req, res) => {
@@ -89,7 +150,7 @@ app.get('/invoice/:id', async (req, res) => {
     res.status(inv ? 200 : 404).type('html').send(inv ? invoicePage(inv) : missingPage(CONFIG));
   } catch (e) { console.error('[invoice] ' + e.message); res.status(500).type('text').send('This invoice could not be opened. Please try again in a minute.'); }
 });
-app.get(['/signup', '/new-user', '/register', '/login', '/my-orders'], (req, res) => page(req, res, 'Index'));
+app.get(['/signup', '/new-user', '/register', '/login', '/my-orders'], storePage);
 
 /* ------------------------------- API -------------------------------
  * Same format as the Apps Script doPost, so the desktop app works too:
@@ -114,7 +175,15 @@ async function limitVisitor(req, prefix) {
 }
 /* Store functions that only read: they run without the global lock (readStore in lib/db.js), so My Orders loads
  * without queueing behind the catalog, the reviews or an admin save. */
-const READ_ONLY = new Set(['getConfig', 'getStoreConfig', 'getCatalog', 'getReviews', 'lookupCustomer', 'checkPromoCode']);
+const READ_ONLY = new Set(['getConfig', 'getStoreConfig', 'getCatalog', 'getReviews', 'lookupCustomer', 'checkPromoCode',
+  'adminDashboard', 'adminGetTeam', 'adminMonthlyReport', 'adminRenewalDraft', 'adminDemoStatus']);
+/* An admin save can ask for the panel's fresh data in the same answer (body.dash), made from the same copy of the data the save
+ * just changed. Without it every save needed a second trip. If that part fails, the save still stands and the panel asks again. */
+function withDash(s, fn, args) {
+  const result = call(s, fn, args);
+  let dash; try { dash = call(s, 'adminDashboard', [fn === 'adminLogin' ? result.token : args[0]]); } catch (e) { console.error('[dash] ' + e.message); }
+  return { result, dash };
+}
 app.post(['/api', '/exec'], async (req, res) => {
   let out;
   try {
@@ -127,8 +196,16 @@ app.post(['/api', '/exec'], async (req, res) => {
     await ensureSchema();
     if (LIMITED.has(fn)) await limitVisitor(req, 'RVL_');
     if (triesCode(fn, body.args)) await limitVisitor(req, 'RFL_');
-    const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => call(s, fn, body.args), baseUrl(req));
-    out = { ok: true, result };
+    if (fn === 'adminLogout') {   // ends the session directly: no waiting for the lock and no loading of the data
+      await getPool().query('DELETE FROM app_cache WHERE key = $1', ['S_' + String(body.args && body.args[0] || '').slice(0, 200)]);
+      out = { ok: true, result: true };
+    } else if (body.dash === true && fn.startsWith('admin') && !READ_ONLY.has(fn) && Array.isArray(body.args)) {
+      const { result } = await withStore(s => withDash(s, fn, body.args), baseUrl(req));
+      out = { ok: true, result: result.result, dash: result.dash };
+    } else {
+      const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => call(s, fn, body.args), baseUrl(req));
+      out = { ok: true, result };
+    }
   } catch (e) {
     if (!(e && e.message === 'SESSION_EXPIRED')) console.error('[' + (req.body && req.body.fn || 'api') + '] ' + (e && e.message));
     out = { ok: false, error: e && e.message ? e.message : String(e) };
@@ -137,7 +214,7 @@ app.post(['/api', '/exec'], async (req, res) => {
 });
 
 /* Fingerprint / Face ID sign-in for admins (passkeys) */
-app.use('/api/passkey', require('./lib/passkeys').router);
+app.use('/api/passkey', (req, res, next) => require('./lib/passkeys').router(req, res, next));   // its library loads on first use, not on every start
 
 /* ------------------------ live refresh check ------------------------
  * GET /api/live?cid=CID-2601D  →  {"ok":true,"products":"<hash>","account":"<hash>|null"}
@@ -149,6 +226,7 @@ const LIVE_SQL = `SELECT
   (SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t.review_id), '')) FROM reviews t WHERE t.status = 'Approved') AS reviews,
   (SELECT md5(coalesce(string_agg(t.request_id || t.live_published_at || t.channel || t.product || t.plan || t.name, '|' ORDER BY t.request_id), ''))
      FROM requests t WHERE t.live_feed_approved = 'true') AS sales,
+  (SELECT md5(coalesce(string_agg(t.key || '=' || t.value, '|' ORDER BY t.key), '')) FROM app_settings t WHERE t.key IN ('SETTINGS', 'POLICY', 'BUSINESS_WHATSAPP')) AS config,
   CASE WHEN $1 = '' THEN NULL ELSE md5(concat_ws('#',
     (SELECT string_agg(t::text, '|' ORDER BY t.cid) FROM customers t WHERE t.cid = $1),
     (SELECT string_agg(t::text, '|' ORDER BY t.invoice_id) FROM invoices t WHERE t.cid = $1),
@@ -159,16 +237,19 @@ const LIVE_SQL = `SELECT
     (SELECT string_agg(t.invoice_id || t.status, '|' ORDER BY t.invoice_id) FROM invoices t WHERE t.promo_type = 'code' AND t.promo_cid = $1),
     (SELECT string_agg(t::text, '|' ORDER BY t.coupon_id) FROM coupons t WHERE position('"' || $1 || '"' IN t.cids_json) > 0),
     $2::text)) END AS account`;
+async function liveHashes(cid) {
+  const d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();   // TZ = Asia/Dhaka
+  return (await getPool().query(LIVE_SQL, [cid, today])).rows[0];
+}
 app.get('/api/live', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     await ensureSchema();
     const cid = String(req.query.cid || '').trim().toUpperCase().slice(0, 40);
-    const d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();   // TZ = Asia/Dhaka
     await maybePurge();
-    const { rows } = await getPool().query(LIVE_SQL, [cid, today]);
+    const h = await liveHashes(cid);
     let build = ''; try { build = storeBundle().v; } catch (e) {}   // open pages reload themselves when this changes
-    res.json({ ok: true, products: rows[0].products, reviews: rows[0].reviews, sales: rows[0].sales, account: rows[0].account, build });
+    res.json({ ok: true, products: h.products, reviews: h.reviews, sales: h.sales, config: h.config, account: h.account, build });
   } catch (e) { console.error('[live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 
@@ -202,10 +283,7 @@ function publicName(name, company) {
   const last = w[w.length - 1].replace(/^[^\p{L}]+/u, '');
   return last ? first + ' ' + last.charAt(0).toLocaleUpperCase() + '.' : first;
 }
-app.get('/api/live-sales', async (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  try {
-    await ensureSchema();
+async function liveSales() {
     const { rows } = await getPool().query(SALES_SQL);
     const all = await getPool().query(`SELECT count(*)::int AS orders, count(DISTINCT coalesce(nullif(cid, ''), name))::int AS customers
       FROM requests WHERE live_feed_approved = 'true' AND account_type <> 'Vendor'`);
@@ -217,7 +295,13 @@ app.get('/api/live-sales', async (req, res) => {
       channel: CHANNELS.includes(r.channel) ? r.channel : /Created by /.test(r.note || '') ? 'WhatsApp' : 'Website',
       publishedAt: String(r.live_published_at || ''),
     }));
-    res.json({ ok: true, orders: all.rows[0].orders, customers: all.rows[0].customers, items });
+    return { ok: true, orders: all.rows[0].orders, customers: all.rows[0].customers, items };
+}
+app.get('/api/live-sales', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await ensureSchema();
+    res.json(await liveSales());
   } catch (e) { console.error('[live-sales] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 
