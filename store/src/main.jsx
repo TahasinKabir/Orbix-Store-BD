@@ -14,7 +14,7 @@ import { orderSum, PlanOptions, priceOf } from './plan-options.jsx';
 import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
-import { Issues, ISSUES_PATH, News, PersonalChat, pathIssue, takeIssueLink, useIssueNews } from './issues.jsx';
+import { InvoiceForm, Issues, ISSUES_PATH, News, PersonalChat, pathIssue, takeIssueLink, useIssueNews } from './issues.jsx';
 import { productTitle } from './product-brands.js';
 import { badgeOf, firstPlan, planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
 import { askHref, customPriced, durText, holdClass, Html, Ico, minSeats, planAbout, planType, ProductLogo, reducedMotion, Seg, wa, WaIcon } from './shared.jsx';
@@ -261,6 +261,7 @@ function App() {
   }, [showView]);
   const openIssues = useCallback(id => { setIssue(typeof id === 'string' ? id : ''); showView('issues'); }, [showView]);
   const myPhone = acc ? localPhone(acc.customer.whatsapp) : '';
+  const myCo = useMemo(() => acc && acc.customer.company ? { cid: acc.customer.cid, name: acc.customer.name, orders: ordersOf(acc.requests.concat(acc.history || [])) } : null, [acc]);
   const [news, chatNews] = useIssueNews(view === 'issues', myPhone);   // unread replies: dots in the menus
   const [accTab, setAccTab] = useState('subs');
   const accOpen = useRef(false); accOpen.current = !!acc;
@@ -328,7 +329,7 @@ function App() {
     const want = view === 'product' ? '/products/' + slug : view === 'issues' ? '/issues' + (issue ? '/' + issue : '') : VIEW_PATH[view] || '/';
     if (location.pathname !== want) {
       const first = firstNav.current && (/^\/login\/?$/i.test(location.pathname) || ORDERS_PATH.test(location.pathname));
-      if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + location.search);
+      if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + (view === 'new' ? location.search : location.search.replace(/([?&])type=company(&|$)/, (m, a, b) => b ? a : '')));   // ?type=company belongs to /signup only
     }
     firstNav.current = false;
   }, [view, slug, issue]);
@@ -401,13 +402,13 @@ function App() {
     </main>}
     {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} catalog={catalog} siteOf={plansUrl} loading={!catalog && !catErr}
       opts={opts} onOpts={onOpts} chosen={p => (p.plans[sel[p.productId] ?? firstPlan(p)] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
-    {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')} onProfile={openMyOrders}
+    {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onIssue={openIssues} onMyOrders={() => openLogin('orders')} onProfile={openMyOrders}
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(x => { if (NEEDS_CODE.test(errMsg(x))) confirmNew(r.cid); }); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && me && <Account acc={acc} me={me} err={accErr} direct={direct.current} onRetry={retryAcc} onBack={toStore} onShop={toProducts}
-      onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} tab={accTab} setTab={setAccTab} chatNews={chatNews} />}
-    {view === 'issues' && <Issues id={issue} onOpen={openIssues} onHome={toStore} catalog={catalog} Picker={ProductPicker} phone={myPhone} />}
+      onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} tab={accTab} setTab={setAccTab} chatNews={chatNews} co={myCo} onIssue={openIssues} />}
+    {view === 'issues' && <Issues id={issue} onOpen={openIssues} onHome={toStore} catalog={catalog} Picker={ProductPicker} phone={myPhone} co={myCo} />}
     <Footer onIssues={openIssues} onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
     {view !== 'product' && view !== 'issues' && !(view === 'account' && accTab === 'chat') && <AskFab cid={me ? me.cid : ''} />}{/* a product page has its own WhatsApp button; on the Issue Tracker and the personal chat it would cover the messages */}
     {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
@@ -1382,7 +1383,7 @@ function AvatarGrid({ gender, value, onPick }) {
 
 const ACCOUNT_TYPES = [{ value: 'user', label: 'New User' }, { value: 'company', label: 'Company' }];
 const startType = () => { try { return /^(vendor|company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'company' : 'user'; } catch (e) { return 'user'; } };
-function Register({ catalog, preset, onBack, onMyOrders, onProfile, onDone, onBrowse, onContinue }) {
+function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onDone, onBrowse, onContinue }) {
   const [type, setTypeRaw] = useState(startType);
   const setType = t => { setTypeRaw(t); try { const u = new URL(location.href); if (t === 'company') u.searchParams.set('type', 'company'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
   const [gender, setGender] = useState('');
@@ -1427,7 +1428,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onProfile, onDone, onBr
       </div>
       : <div className="card">
         <SegmentedControl className="acct-type" aria-label="Account type" value={type} onValueChange={setType} size="md" items={ACCOUNT_TYPES} />
-        {type === 'company' ? <CompanyForm /> : <>
+        {type === 'company' ? <CompanyForm onIssue={onIssue} /> : <>
         <div className="form-head"><h2>Create your account</h2>
           <p>Fill in the fields marked <span className="req">*</span>. You get your Customer ID (CID) right after you submit. You choose products after that.</p></div>
         <form onSubmit={submit} autoComplete="on">
@@ -1468,8 +1469,17 @@ function Pick2({ label, value, onChange, options }) {
 /* Lucide "Building2" (ISC) */
 const BUILDING = ['M10 12h4', 'M10 8h4', 'M14 21v-3a2 2 0 0 0-4 0v3', 'M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2', 'M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16'];
 const fmtDay = d => { if (!d) return ''; const t = new Date(d + 'T00:00:00'); return isNaN(t) ? d : t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
-function PrevAccounts({ co }) {
-  const list = co ? co.history : [];
+/** Orders to choose from, one line each: from My Orders requests / history, or a company's previous accounts */
+const ordersOf = list => { const by = new Map(); list.forEach(x => { const it = x.items && x.items[0] || x; if (x.orderId && !by.has(x.orderId)) by.set(x.orderId, { id: x.orderId, text: x.label || (String(it.plan || '').startsWith(it.product) ? it.plan : [it.product, it.plan].filter(Boolean).join(' · ')) }); });
+  return [...by.values()]; };
+/** Companies only: opens the request form. The request becomes an issue, so sending it goes straight to its chat (onIssue). */
+function InvoiceButton({ co, onIssue, className = '' }) {
+  const [open, setOpen] = useState(false);
+  return <><Btn className={className} onClick={() => setOpen(true)}>Request official invoice</Btn>
+    <Modal open={open} onOpenChange={setOpen} title="Request an official invoice" size="md"><InvoiceForm key={open ? 'on' : 'off'} co={co} onOpen={id => { setOpen(false); onIssue(id); }} /></Modal></>;
+}
+function PrevAccounts({ co, onIssue }) {
+  const list = co ? co.history : [], orders = ordersOf(list);
   const paid = list.filter(x => x.paymentStatus === 'Paid').length, unpaid = list.filter(x => x.paymentStatus === 'Unpaid').length, onFile = list.length - paid - unpaid;
   return (<aside className="prevacc" aria-label="Previous accounts">
     <div className="pa-head"><div><h3>Previous Accounts</h3><p className="muted small">Short email &amp; payment history</p></div>
@@ -1481,6 +1491,7 @@ function PrevAccounts({ co }) {
           {x.paymentStatus ? <span className={'pa-pill ' + (x.paymentStatus === 'Paid' ? 'ok' : 'bad')}>{x.paymentStatus}</span> : <span className="pa-pill">On file</span>}
         </li>)}</ul>}
     {co && list.length > 0 && <div className="pa-foot">{paid} Paid · {unpaid} Unpaid{onFile ? ` · ${onFile} on file` : ''}</div>}
+    {orders.length > 0 && <div className="pa-inv"><InvoiceButton className="wide" co={{ cid: co.cid, name: co.name, orders }} onIssue={onIssue} /></div>}
   </aside>);
 }
 /* Company portal: find the company by CID or phone, then order accounts of any product for it (Claude Pro by default).
@@ -1512,7 +1523,7 @@ function CoDetails({ prod, plan, count, fee, total, cid }) {
         <span className="cd-sum"><span className="muted small">Total</span><b>{money(total)}</b></span></div>}
   </section>);
 }
-function CompanyForm() {
+function CompanyForm({ onIssue }) {
   const qRef = useRef(null), roleRef = useRef(null), findSeq = useRef(0), lastCid = useRef('');
   const [co, setCo] = useState(null);
   const [findErr, setFindErr] = useState(''); const [finding, setFinding] = useState(false);
@@ -1653,7 +1664,7 @@ function CompanyForm() {
           <Msg err={err} ok={sent ? `Request ${sent.orderId} sent: ${sent.label || sent.plan}, ${money(sent.total)}. ${(sent.count || 1) > 1 ? 'The new emails are' : 'The new email is'} now in Previous Accounts.` : ''} />
         </form>}
       </div>
-      <PrevAccounts co={co} />
+      <PrevAccounts co={co} onIssue={onIssue} />
     </div>
   </>);
 }
@@ -1699,7 +1710,7 @@ const NONE = [];
 const daysText = x => x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago';
 
 
-const AccHead = memo(function AccHead({ c, refId, me, onShop, onReview, onLogout, onAvatar, history }) {
+const AccHead = memo(function AccHead({ c, co, onIssue, refId, me, onShop, onReview, onLogout, onAvatar, history }) {
   const [avOpen, setAvOpen] = useState(false), [histOpen, setHistOpen] = useState(false);
   const src = avatarSrc(c || me);
   return <div className="card acc-head">
@@ -1713,7 +1724,7 @@ const AccHead = memo(function AccHead({ c, refId, me, onShop, onReview, onLogout
           : <div className="refline"><Sk w={140} h={27} r={8} /></div>}
         {c ? (c.gender || c.occupation) && <div className="acc-tags">{c.gender && <span>{c.gender}</span>}{c.occupation && <span>{c.occupation}</span>}</div>
           : <div className="acc-tags"><Sk w={58} h={24} r={999} /><Sk w={96} h={24} r={999} /></div>}</div></div>
-    <div className="mrow"><Btn variant="filled" onClick={onShop}>Order a product</Btn><Btn disabled={!c} onClick={() => setHistOpen(true)}>Purchase history</Btn><Btn onClick={onReview}>Write a review</Btn><Btn onClick={onLogout}>Log out</Btn></div>
+    <div className="mrow"><Btn variant="filled" onClick={onShop}>Order a product</Btn><Btn disabled={!c} onClick={() => setHistOpen(true)}>Purchase history</Btn>{co && <InvoiceButton co={co} onIssue={onIssue} />}<Btn onClick={onReview}>Write a review</Btn><Btn onClick={onLogout}>Log out</Btn></div>
     {c && <><HistoryModal open={histOpen} onOpenChange={setHistOpen} list={history} />
       <AvatarModal open={avOpen} onOpenChange={setAvOpen} c={c} onAvatar={onAvatar} /></>}
   </div>;
@@ -1765,7 +1776,7 @@ const SkPanel = ({ title }) => <><h3>{title}</h3><div className="sk-list">{[0, 1
   <Sk w={28} h={28} r={8} /><span className="sk-2"><Sk w="58%" /><Sk w="38%" h={11} /></span><span className="sk-2"><Sk w="52%" /><Sk w="34%" h={11} /></span><Sk w={64} h={24} r={6} /><Sk w={66} h={34} r={999} /></div>)}</div></>;
 
 const ACC_TABS = [{ value: 'subs', label: 'Plans', title: 'My subscriptions' }, { value: 'inv', label: 'Invoices', title: 'My invoices' }, { value: 'req', label: 'Requests', title: 'My product requests' }, { value: 'chat', label: 'Chat', title: 'Personal chat' }];
-const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, onShop, onReview, onLogout, onAvatar, tab, setTab, chatNews }) {
+const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, onShop, onReview, onLogout, onAvatar, tab, setTab, chatNews, co, onIssue }) {
   const panel = useRef(null), ready = !!acc;
   useEffect(() => { if (ready && tab === 'chat' && panel.current) panel.current.previousElementSibling.scrollIntoView({ block: 'start' }); }, [ready, tab]);   // from the profile menu: straight to the messages
   const tabs = useMemo(() => chatNews ? ACC_TABS.map(t => t.value === 'chat' ? { ...t, label: <>{t.label}<News n={chatNews} /></> } : t) : ACC_TABS, [chatNews]);
@@ -1782,7 +1793,7 @@ const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, o
   return (
     <main className={'shell page widepage acc ' + enter} aria-busy={!acc && !err}>
       <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
-      <AccHead c={c} refId={acc && acc.referral ? acc.referral.code : ''} me={me} history={acc && acc.history || NONE} onShop={onShop} onReview={onReview} onLogout={onLogout} onAvatar={onAvatar} />
+      <AccHead c={c} co={co} onIssue={onIssue} refId={acc && acc.referral ? acc.referral.code : ''} me={me} history={acc && acc.history || NONE} onShop={onShop} onReview={onReview} onLogout={onLogout} onAvatar={onAvatar} />
       {!acc && err ? <div className="card acc-err" role="alert"><h3>Your orders didn't load</h3><p className="muted">{err}</p><Btn size="lg" onClick={onRetry}>Try again</Btn></div> : <>
       <div className="stats3">
         <StatCard k="Active subscriptions" v={s.active} />

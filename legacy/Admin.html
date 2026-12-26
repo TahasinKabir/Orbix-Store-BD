@@ -362,7 +362,7 @@
     REQUEST:    { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
     EMAIL_FAIL: { ico: NF_ICO.warn, cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
     AUTO_RELEASE_READY_MAIL: { ico: NF_ICO.mail, cls: 'sys', tab: 'mails', t: () => 'Ready mail auto-released' },
-    NEW_ISSUE:  { ico: NF_ICO.warn, cls: 'order', tab: 'issues', issue: true, t: () => 'New issue reported' },
+    NEW_ISSUE:  { ico: NF_ICO.warn, cls: 'order', tab: 'issues', issue: true, t: a => / · Official invoice · /.test(a.details) ? 'Official invoice requested' : 'New issue reported' },
     ISSUE_REPLY: { ico: NF_ICO.mail, cls: 'order', tab: 'issues', issue: true, t: a => /^CHAT/.test(a.details) ? 'New personal message' : 'New reply on an issue' },
     REVIEW:     { ico: NF_ICO.edit, cls: 'order', tab: 'reviews', t: () => 'New customer review' },
     REVIEW_STATUS: { tab: 'reviews' }, DELETE_REVIEW: { tab: 'reviews' },
@@ -414,7 +414,7 @@
   /** Messages you have already read in the chat don't count, even if the bell was not opened */
   const nfUnread = g => { if (g.a.n <= NF.seen) return 0; const x = g.i.issue && ISS.map.get(g.i.issue); return x ? Math.min(g.n, x.unreadN || 0) : g.n; };
   const nfTitle = (i, n, isNew, fresh) => {
-    const x = i.issue && ISS.map.get(i.issue), c = x && issCusts(x.whatsapp)[0], who = c ? (n > 1 ? ' from ' : ' · ') + nameCase(c.name) : '';
+    const x = i.issue && ISS.map.get(i.issue), c = x && issOf(x)[0], who = c ? (n > 1 ? ' from ' : ' · ') + nameCase(c.name) : '';
     return (n > 1 && i.issue ? (isNew ? `New issue, ${n} messages` : `${n} ${fresh ? 'new ' : ''}messages`) : i.title) + who;
   };
   function nfRender(){
@@ -4195,8 +4195,8 @@
    */
   const ISS = { v: -1, map: new Map(), msgs: new Map(), draft: new Map(), files: new Map(), seenAt: new Map(), pics: new Map(), ready: false, err: '', busy: false, f: 'all', q: '', id: '', el: null, back: null };
   const ISS_ST = ['Open', 'In Progress', 'Resolved'], ISS_DOT = { Open: 'amber', 'In Progress': 'blue', Resolved: 'green' };
-  const ISS_FILTERS = [['all', 'All'], ['Open', 'Open'], ['In Progress', 'In Progress'], ['Resolved', 'Resolved'], ['unread', 'Unread'], ['chat', 'Personal']];
-  const issMatch = (x, f) => f === 'unread' ? x.unread : f === 'chat' ? isChat(x) : !isChat(x) && (f === 'all' || x.status === f);
+  const ISS_FILTERS = [['all', 'All'], ['Open', 'Open'], ['In Progress', 'In Progress'], ['Resolved', 'Resolved'], ['unread', 'Unread'], ['invoice', 'Invoices'], ['chat', 'Personal']];
+  const issMatch = (x, f) => f === 'unread' ? x.unread : f === 'chat' ? isChat(x) : f === 'invoice' ? x.topic === 'invoice' : !isChat(x) && (f === 'all' || x.status === f);
   const issNum = x => Number(x.id.replace(/\D/g, ''));
   /** Personal chats (CHAT-001) travel with the issues but are not issues: no status, not in the cards, never deleted. An empty one is not listed. */
   const isChat = x => /^CHAT/.test(x.id), issAll = () => [...ISS.map.values()].filter(x => !isChat(x) || x.preview);
@@ -4221,6 +4221,8 @@
     }
     return ISS_BY.get(phoneLocal(phone)) || [];
   }
+  /** An invoice request names its company account; everything else is matched by number */
+  const issOf = x => { const l = issCusts(x.whatsapp), c = x.cid && D && D.customers.find(y => y.cid === x.cid); return c ? [c, ...l.filter(y => y !== c)] : l; };
   function issAgo(iso){
     const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
     return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : s < 7 * 86400 ? Math.floor(s / 86400) + 'd ago'
@@ -4279,7 +4281,7 @@
   }
 
   const issWho = x => {
-    const l = issCusts(x.whatsapp), c = l[0], ph = copyVal(phoneCopy(x.whatsapp), 'WhatsApp number', 'iss-ph');
+    const l = issOf(x), c = l[0], ph = copyVal(phoneCopy(x.whatsapp), 'WhatsApp number', 'iss-ph');
     if (!c) return `<div class="iss-who">${ph}<span class="iss-wo">WhatsApp Only</span></div>`;
     return `<div class="iss-who"><div class="iss-nm">${copyVal(nameCase(c.name), 'name', 'iss-name')}${demoTag(c)}</div>
       <div class="iss-ids">${copyVal(c.cid, 'CID', 'mono')}${ph}</div>
@@ -4288,11 +4290,18 @@
   const issSel = (x, id) => `<select id="${id}" data-ist="${esc(x.id)}" aria-label="Status of ${esc(x.id)}">${ISS_ST.map(s => `<option value="${s}" data-dot="${ISS_DOT[s]}"${s === x.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`;
   const issProd = name => name ? `<span class="iss-prod">${productLogo(D && productByName(name) || name, 18)}<span>${esc(name)}</span></span>` : '';
   const ICON_OF = d => `<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const issInv = x => x.topic === 'invoice' ? '<span class="iss-inv">Official invoice</span>' : '';
+  /** The order of an invoice request: its window holds "Generate invoice" for company orders. An order kept only as an invoice opens that. */
+  const issOrder = x => x.topic !== 'invoice' ? '' : `<div class="iss-ord"><span>${copyVal(x.order, 'Order ID', 'mono')}</span><button type="button" class="btn ghost sm" data-iorder="${esc(x.order)}">Open order</button></div>`;
+  function issGoOrder(oid){
+    const r = D.requests.find(y => y.orderId === oid), b = !r && D.invoices.find(y => y.orderId === oid);
+    if (r) requestView(r.requestId); else if (b) openInvoice(b.invoiceId); else toast('That order was removed.');
+  }
   const ICON_CHAT = ICON_OF('<path d="M8.625 12h.008m3.367 0h.008m3.367 0h.008M21 12c0 4.556-4.03 8.25-9 8.25a9.76 9.76 0 0 1-2.555-.337A5.97 5.97 0 0 1 5.41 20.97a5.97 5.97 0 0 1-.474-.065 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25Z"/>');
   const issRow = x => `<tr class="cd-tr iss-tr${x.unread ? ' unread' : ''}" data-iss="${esc(x.id)}">
       <td>${isChat(x) ? `<span class="iss-pc">${ICON_CHAT}Personal</span>` : copyVal(x.id, 'Issue ID', 'mono iss-id')}</td>
       <td>${issWho(x)}</td>
-      <td><div class="iss-sum">${issProd(x.product)}<div class="iss-pv">${x.unread ? (x.unreadN > 1 ? `<span class="iss-cnt" title="${x.unreadN} new messages from the customer">${x.unreadN}<span class="sr"> unread. </span></span>` : '<i class="iss-dot" title="New message from the customer"></i><span class="sr">Unread. </span>') : ''}<span>${x.previewFrom === 'support' ? '<b>You:</b> ' : ''}${esc(x.preview)}</span></div></div></td>
+      <td><div class="iss-sum">${issInv(x)}${issProd(x.product)}<div class="iss-pv">${x.unread ? (x.unreadN > 1 ? `<span class="iss-cnt" title="${x.unreadN} new messages from the customer">${x.unreadN}<span class="sr"> unread. </span></span>` : '<i class="iss-dot" title="New message from the customer"></i><span class="sr">Unread. </span>') : ''}<span>${x.previewFrom === 'support' ? '<b>You:</b> ' : ''}${esc(x.preview)}</span></div></div></td>
       <td>${isChat(x) ? '<span class="muted iss-ns">No status</span>' : `<div class="iss-st">${issSel(x, 'ist-' + x.id)}</div>${issDel(x)}`}</td>
       <td><span class="iss-ago" data-ago="${esc(x.updated)}" title="${esc(issFull(x.updated))}"></span></td>
       <td class="r"><button type="button" class="cd-btn inv iss-open" data-iopen="${esc(x.id)}" aria-label="Open chat for ${esc(x.id)}">${ICON_CHAT}Open Chat</button></td></tr>`;
@@ -4301,11 +4310,11 @@
     const num = /^[\d\s+()-]+$/.test(q) && dg.length > 2 ? phoneLocal(dg) : '';
     $$('#issKpi [data-if]').forEach(b => { $('.v', b).textContent = ISS.ready ? n(b.dataset.if) : '–'; });
     $$('#issSeg .cd-seg-opt').forEach(b => { $('.n', b).textContent = n(b.dataset.if); });
-    const list = all.filter(x => issMatch(x, ISS.f) && (!q || [x.id, x.whatsapp, phoneCopy(x.whatsapp), ...issCusts(x.whatsapp).flatMap(c => [c.cid, c.name, c.repName])].join('\n').toLowerCase().includes(q) ||
+    const list = all.filter(x => issMatch(x, ISS.f) && (!q || [x.id, x.order || '', x.whatsapp, phoneCopy(x.whatsapp), ...issOf(x).flatMap(c => [c.cid, c.name, c.repName])].join('\n').toLowerCase().includes(q) ||
       (num && phoneLocal(x.whatsapp).includes(num)))).sort((a, b) => b.updated.localeCompare(a.updated) || issNum(b) - issNum(a));
-    $('#issN').textContent = ISS.ready ? `Showing ${list.length} of ${ISS.f === 'unread' ? n('all') + n('chat') : n(ISS.f === 'chat' ? 'chat' : 'all')} ${ISS.f === 'chat' ? 'personal chats' : ISS.f === 'unread' ? 'chats' : 'issues'}` : '';
+    $('#issN').textContent = ISS.ready ? `Showing ${list.length} of ${ISS.f === 'unread' ? n('all') + n('chat') : n(ISS.f === 'chat' || ISS.f === 'invoice' ? ISS.f : 'all')} ${ISS.f === 'chat' ? 'personal chats' : ISS.f === 'unread' ? 'chats' : ISS.f === 'invoice' ? 'invoice requests' : 'issues'}` : '';
     setRows($('#issRows'), list, { key: x => x.id, html: issRow, bind: rows => { rows.forEach(issTimes); inScope(rows, 'select').forEach(issBindSel); },
-      empty: `<tr class="cd-empty"><td colspan="6">${ISS.err ? esc(ISS.err) + ' <button type="button" class="link" data-iretry>Try again</button>' : !ISS.ready ? 'Loading issues…' : ISS.f === 'chat' && !q ? 'No personal chats yet. They start from a customer’s profile, here or on the store.' : all.length ? 'Nothing matches.' : 'No issues yet. Reports from the store’s Issue Tracker page show up here by themselves.'}</td></tr>` }, !refresh);
+      empty: `<tr class="cd-empty"><td colspan="6">${ISS.err ? esc(ISS.err) + ' <button type="button" class="link" data-iretry>Try again</button>' : !ISS.ready ? 'Loading issues…' : ISS.f === 'chat' && !q ? 'No personal chats yet. They start from a customer’s profile, here or on the store.' : ISS.f === 'invoice' && !q ? 'No invoice requests yet. Companies ask for one from My Orders, the Company tab or the Issue Tracker.' : all.length ? 'Nothing matches.' : 'No issues yet. Reports from the store’s Issue Tracker page show up here by themselves.'}</td></tr>` }, !refresh);
   }
   function issBindSel(s){ fdField(s); s.onchange = () => issStatus(s.dataset.ist, s.value); }
   function renderIssues(){
@@ -4330,7 +4339,7 @@
     const seg = $('#issSeg'), btns = $$('.cd-seg-opt', seg), qi = $('#issQ'), lab = qi.closest('.cd-search');
     const mark = instant => { btns.forEach(b => { const on = b.dataset.if === ISS.f; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
       const on = $('.on', seg); if (on && on.offsetWidth) slideInd($('.cd-seg-ind', seg), on.offsetLeft, 0, on.offsetWidth, 0, instant); };
-    const pick = f => { if (f === ISS.f) return; ISS.f = f; mark(); issUpdate(); if (!MOTION_OFF()) $('#issRows').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }); };
+    const pick = f => { if (f === ISS.f) return; ISS.f = f; mark(); issUpdate(); const on = $('.on', seg); if (seg.scrollWidth > seg.clientWidth) seg.scrollTo({ left: on.offsetLeft - (seg.clientWidth - on.offsetWidth) / 2, behavior: MOTION_OFF() ? 'auto' : 'smooth' }); if (!MOTION_OFF()) $('#issRows').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }); };
     btns.forEach(b => b.onclick = () => pick(b.dataset.if));
     $$('#issKpi [data-if]').forEach(b => b.onclick = () => pick(b.dataset.if));
     seg.onkeydown = e => { const i = btns.indexOf(document.activeElement), d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (i < 0 || !d) return;
@@ -4405,6 +4414,7 @@
       const v = e.target.closest('[data-icust]'), p = e.target.closest('[data-ipic]');
       if (v) customerView(v.dataset.icust, v); else if (p && p.src) issPic(p.src);
       else if (e.target.closest('[data-ifile]')) issSave(id, e.target.closest('[data-ifile]'));
+      else if (e.target.closest('[data-iorder]')) issGoOrder(e.target.closest('[data-iorder]').dataset.iorder);
       else if (e.target.closest('[data-iretry]')) issLoad(id);
       else if (e.target.closest('[data-ilink]')) issLink(id, e.target.closest('[data-ilink]'));
     };
@@ -4430,10 +4440,10 @@
   /** Redrawn only when something in it changed, so an open status menu or a copied tick is left alone */
   function issHead(){
     const x = ISS.map.get(ISS.id), h = ISS.el && $('.iss-h', ISS.el); if (!x || !h) return;
-    const html = `<div class="iss-h1">${isChat(x) ? `<span class="iss-pc">${ICON_CHAT}Personal chat</span>` : copyVal(x.id, 'Issue ID', 'mono iss-id')}${issProd(x.product)}<button type="button" class="btn ghost sm icon-only" data-iclose aria-label="Close chat" title="Close (Esc)">${ICON_XS}</button></div>
-      ${issWho(x)}
+    const html = `<div class="iss-h1">${isChat(x) ? `<span class="iss-pc">${ICON_CHAT}Personal chat</span>` : copyVal(x.id, 'Issue ID', 'mono iss-id')}${issInv(x)}${issProd(x.product)}<button type="button" class="btn ghost sm icon-only" data-iclose aria-label="Close chat" title="Close (Esc)">${ICON_XS}</button></div>
+      ${issWho(x)}${issOrder(x)}
       <div class="iss-h2">${isChat(x) ? '' : `<div class="iss-st">${issSel(x, 'issDrSt')}</div>`}<button type="button" class="link" data-ilink title="Sends the customer a private link on WhatsApp that opens this chat on any device">Send chat link</button>
-        <a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waUrl(x.whatsapp, `Hi, this is ${CFG.brand} Support Team${isChat(x) ? '' : ' about your issue ' + x.id}. `))}">${ICON_WA}Open in WhatsApp</a></div>${issDel(x)}${isChat(x) && x.self ? '<div class="iss-note">Started from a store login, which has no password. Make sure it is really them before you send account details.</div>' : ''}`;
+        <a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waUrl(x.whatsapp, `Hi, this is ${CFG.brand} Support Team${isChat(x) ? '' : ' about your issue ' + x.id}. `))}">${ICON_WA}Open in WhatsApp</a></div>${issDel(x)}${isChat(x) && x.self ? '<div class="iss-note">Started from a store login, which has no password. Make sure it is really them before you send account details.</div>' : ''}${x.topic === 'invoice' ? '<div class="iss-note">Asked for with the CID and Order ID, without a password. Make sure it is really them, then send the invoice as a file here. This chat is deleted 7 days after it is resolved; the invoice in your panel stays.</div>' : ''}`;
     const sig = rowSig(html); if (h._sig === sig) return;
     h._sig = sig; h.innerHTML = html; issTimes(h); if ($('select', h)) issBindSel($('select', h));
   }

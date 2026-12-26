@@ -916,6 +916,11 @@
     .is-form{display:flex;flex-direction:column;gap:10px;margin:0} .is-form h2{margin:0} .is-form .btn{margin-top:4px}
     .is-in{width:100%;box-sizing:border-box;margin:0;padding:12px 14px;border:1px solid var(--line2);border-radius:14px;background:var(--card);color:var(--text);font:inherit;font-size:16px;line-height:1.45;resize:vertical}
     .is-in:focus,.is-bar textarea:focus{outline:none;border-color:var(--text2);box-shadow:0 0 0 3px color-mix(in srgb,var(--text) 10%,transparent)}
+    .is-inv{display:flex;flex-direction:column;gap:10px} .is-inv .btn{margin-top:4px} .is-inv select.is-in{height:50px;text-overflow:ellipsis} .is-inv textarea{min-height:84px}
+    .is-type{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;border:0;min-width:0} .is-type legend{padding:0;margin-bottom:8px}
+    .is-type label{position:relative;flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:14px;font-size:15px;font-weight:500;cursor:pointer;white-space:nowrap;transition:border-color .15s,background-color .15s}
+    .is-type label.on{border-color:var(--text);background:var(--panel)} .is-type input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none} .is-type label:has(:focus-visible){outline:2px solid var(--text);outline-offset:2px}
+    .is-inv-t{display:inline-flex;align-items:center;gap:4px;padding:3px 9px 3px 7px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:12px;white-space:nowrap} .pa-inv{padding:12px 16px;border-top:1px solid var(--line)} .pa-inv .btn-l{width:100%}
     .is-lab{display:flex;justify-content:space-between;align-items:baseline} .flabel .muted,.is-attach .muted{font-weight:400}
     .is-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;font-size:13px;cursor:pointer} .is-link:hover{text-decoration:underline}
     .is-attach{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;padding:9px 14px 9px 11px;border:1px dashed var(--line2);border-radius:12px;background:none;color:var(--text);font:inherit;font-size:14px;cursor:pointer;transition:border-color .15s} .is-attach:hover{border-color:var(--line3)}
@@ -932,7 +937,7 @@
     .is-name{font-size:15px;font-weight:600} .pmenu .is-dot,.acc-tabs .is-dot{margin-left:7px} .acc-tabs{scroll-margin-top:96px}
     .is-start{display:flex;flex-direction:column;gap:12px} .is-start h3,.is-start p{margin:0} .is-go{display:flex;flex-wrap:wrap;align-items:center;gap:10px} .is-go .is-attach{align-self:center} .is-go .btn{margin-left:auto}
     .acc-panel.has-chat:has(.is-chat){padding:0;overflow:hidden} .has-chat .is-chat{border:0;border-radius:0;box-shadow:none;background:none;height:min(620px,calc(100dvh - 220px))}
-    .is-none{padding:22px;border:1px dashed var(--line2);border-radius:18px;font-size:15px} .is-list{display:grid;gap:10px}
+    .is-none{padding:22px;border:1px dashed var(--line2);border-radius:18px;font-size:15px} .is-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
     .is-row{display:flex;flex-direction:column;gap:7px;width:100%;box-sizing:border-box;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);font:inherit;font-size:14px;text-align:left;cursor:pointer;transition:border-color .15s,transform .15s}
     .is-row:hover{border-color:var(--line3)} .is-row:active{transform:scale(.99)}
     .is-r1{display:flex;align-items:center;gap:10px} .is-ago{margin-left:auto;color:var(--muted);font-size:13px} .is-r2{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:500}

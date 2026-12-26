@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.14';
+const SERVER_VERSION = '4.15';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -724,7 +724,7 @@ function lookupCustomer(cidInput, by) {
   const out = {
     customer: { cid: c.cid, name: c.name, whatsapp: c.whatsapp, email: c.email, address: c.address, city: c.city,
       postalCode: c.postalCode, paymentMethod: c.paymentMethod, product: c.product, registeredAt: String(c.registeredAt).slice(0, 10), status: c.status,
-      gender: c.gender || '', occupation: c.occupation || '', avatar: c.avatar || avatarFor_(c.gender, c.cid) },
+      gender: c.gender || '', occupation: c.occupation || '', avatar: c.avatar || avatarFor_(c.gender, c.cid), company: String(c.type) === 'Company' },
     purchases: purchases,
     history: purchaseHistory_(invoices, readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }), show)[cid] || [],
     subscriptions: subs,

@@ -462,6 +462,9 @@ CREATE TABLE IF NOT EXISTS issues (
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE issues ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
 ALTER TABLE issues ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'issue';
+ALTER TABLE issues ADD COLUMN IF NOT EXISTS topic text NOT NULL DEFAULT '';
+ALTER TABLE issues ADD COLUMN IF NOT EXISTS cid text NOT NULL DEFAULT '';
+ALTER TABLE issues ADD COLUMN IF NOT EXISTS order_id text NOT NULL DEFAULT '';
 CREATE SEQUENCE IF NOT EXISTS chats_id;
 CREATE TABLE IF NOT EXISTS issue_keys (
   id bigserial PRIMARY KEY, issue_id int NOT NULL REFERENCES issues(id) ON DELETE CASCADE, key_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
@@ -480,5 +483,11 @@ ALTER TABLE issue_images ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
 ALTER TABLE issue_images ADD COLUMN IF NOT EXISTS size int NOT NULL DEFAULT 0;
 UPDATE issue_images SET size = octet_length(data) WHERE size = 0;
 CREATE INDEX IF NOT EXISTS issue_images_issue_idx ON issue_images (issue_id);
+CREATE TABLE IF NOT EXISTS login_codes (
+  id bigserial PRIMARY KEY, id_hash text NOT NULL UNIQUE, about text NOT NULL, phone text NOT NULL DEFAULT '', cid text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '',
+  open_cid text NOT NULL DEFAULT '', shown_phone text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '', code_mac text NOT NULL, sealed text NOT NULL DEFAULT '', tries int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
+CREATE INDEX IF NOT EXISTS login_codes_about_idx ON login_codes (about);
+CREATE TABLE IF NOT EXISTS customer_sessions (
+  token_hash text PRIMARY KEY, phone text NOT NULL DEFAULT '', cid text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value text NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS app_cache (key text PRIMARY KEY, value text NOT NULL, expires_at timestamptz NOT NULL);

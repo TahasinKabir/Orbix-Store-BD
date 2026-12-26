@@ -361,7 +361,7 @@ app.get('/api/admin-notifications', async (req, res) => {
 });
 
 /* Issue Tracker: store page /issues and the admin panel's Issues tab (lib/issues.js) */
-const issues = require('./lib/issues')({ jsonBody, adminSession, limitVisitor });
+const issues = require('./lib/issues')({ jsonBody, adminSession, limitVisitor, lockedFor });
 // A personal chat starts from a CID alone, and its answer holds the customer's number
 app.post('/api/issues/chat', async (req, res, next) => {
   try {

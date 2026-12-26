@@ -35,7 +35,7 @@ async function call(path, { key, body } = {}) {
   const r = await fetch('/api/issues' + path, { method: body ? 'POST' : 'GET', cache: 'no-store',
     headers: { ...(key ? { 'X-Issue-Key': key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
   const d = await r.json().catch(() => null);
-  if (!d || !d.ok) throw Object.assign(new Error(d && d.error || 'Orbix could not be reached. Check your connection and try again.'), { status: r.status });
+  if (!d || !d.ok) throw Object.assign(new Error(d && d.error || 'Orbix could not be reached. Check your connection and try again.'), { status: r.status, id: d && d.id });
   return d;
 }
 const loadMine = async () => { const items = allIssues(); return items.length ? (await call('/mine', { body: { items } })).issues : []; };
@@ -123,8 +123,45 @@ async function copy(text, say) {
   catch (e) { window.prompt('Copy this:', text); }
 }
 
+/* ---------- a company asks for the official invoice of an order: an issue like any other, with its own chat ---------- */
+let made = '';                                        // reported on this visit: its chat opens with the "We got it" note
+/** co = { cid, name, orders: [{ id, text }] } when the company is known (signed in, or found in the Company portal); else it is asked for */
+export function InvoiceForm({ co, onOpen, children }) {
+  const [company, setCompany] = useState(''), [order, setOrder] = useState(co && co.orders[0] ? co.orders[0].id : ''), [name, setName] = useState(co ? co.name : ''), [note, setNote] = useState('');
+  const [err, setErr] = useState(''), [open, setOpen] = useState(''), [busy, setBusy] = useState(false);
+  const submit = async e => {
+    e.preventDefault(); if (busy) return;
+    setOpen('');
+    if (!co && !company.trim()) return setErr('Enter your company CID or phone number.');
+    if (!order.trim()) return setErr('Enter the Order ID this invoice is for.');
+    if (name.trim().length < 2) return setErr('Enter the company name to put on the invoice.');
+    setErr(''); setBusy(true);
+    try { const d = await call('/invoice', { body: { company: co ? co.cid : company, order, name, note } }); keepIssue(d.id, d.key); made = d.id; onOpen(d.id); }
+    catch (x) { setErr(errMsg(x)); if (x.id && keyOf(x.id)) setOpen(x.id); setBusy(false); }
+  };
+  if (co && !co.orders.length) return <p className="muted">There are no orders on {co.name} yet. You can ask for an invoice once you have ordered.</p>;
+  return <form className="is-inv" onSubmit={submit} noValidate>
+    {co ? <><label className="flabel" htmlFor="ivOrder">Order</label>
+        <select id="ivOrder" className="is-in" value={order} onChange={e => setOrder(e.target.value)}>{co.orders.map(o => <option key={o.id} value={o.id}>{o.id}{o.text ? ' · ' + o.text : ''}</option>)}</select></>
+      : <><label className="flabel" htmlFor="ivCo">Company CID or phone number</label>
+        <input id="ivCo" className="is-in" autoComplete="off" placeholder="e.g. CID-2603D or 017XXXXXXXX" value={company} onChange={e => setCompany(e.target.value)} />
+        <label className="flabel" htmlFor="ivOrder">Order ID</label>
+        <input id="ivOrder" className="is-in" autoComplete="off" placeholder="OID-…" value={order} onChange={e => setOrder(e.target.value)} /></>}
+    <label className="flabel" htmlFor="ivName">Company name on the invoice</label>
+    <input id="ivName" className="is-in" autoComplete="organization" maxLength={120} value={name} onChange={e => setName(e.target.value)} />
+    <label className="flabel" htmlFor="ivNote">Note <span className="muted">(optional)</span></label>
+    <textarea id="ivNote" className="is-in" rows={3} maxLength={1000} placeholder="For example: a BIN number or billing address to add." value={note} onChange={e => setNote(e.target.value)} />
+    {children}
+    <Err>{err}</Err>
+    {open && <button type="button" className="btn line" onClick={() => onOpen(open)}>Open {open}</button>}
+    <button type="submit" className="btn lg" disabled={busy}>{busy ? 'Sending…' : 'Request invoice'}</button>
+    <p className="muted small is-note">You get an Issue ID, and Orbix Support Team sends the invoice in its chat.</p>
+  </form>;
+}
+
 /* ---------- report form ---------- */
-function Report({ catalog, Picker, phone, onDone }) {
+function Report({ catalog, Picker, phone, co, onDone, onOpen }) {
+  const [type, setType] = useState('problem');
   const [number, setNumber] = useState(phone || ''), touched = useRef(false);
   useEffect(() => { if (phone && !touched.current) setNumber(phone); }, [phone]);   // the account arrives a moment after the page
   const [product, setProduct] = useState(''), [text, setText] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
@@ -138,8 +175,13 @@ function Report({ catalog, Picker, phone, onDone }) {
     try { const d = await call('', { body: { whatsapp: number, product, message: text, file: s.body } }); keepIssue(d.id, d.key); onDone(d.id); }
     catch (x) { setErr(errMsg(x)); setBusy(false); }
   };
+  const head = <><h2>{type === 'invoice' ? 'Request an official invoice' : 'Report an issue'}</h2>
+    <fieldset className="is-type"><legend className="flabel">What is it about?</legend>{[['problem', 'A problem'], ['invoice', 'Official invoice']].map(([v, l]) =>
+      <label key={v} className={type === v ? 'on' : ''}><input type="radio" name="isType" checked={type === v} onChange={() => setType(v)} />{l}</label>)}</fieldset></>;
+  if (type === 'invoice') return <div className="card is-form">{head}
+    <InvoiceForm key={co ? co.cid : ''} co={co} onOpen={onOpen}><p className="muted small is-note">For company accounts. For a personal order, log in and open My Orders to see your invoices.</p></InvoiceForm></div>;
   return <form className="card is-form" onSubmit={submit} noValidate>
-    <h2>Report an issue</h2>
+    {head}
     <label className="flabel" htmlFor="isPhone">WhatsApp number</label>
     <input id="isPhone" className="is-in" type="tel" inputMode="tel" autoComplete="tel" placeholder="017XXXXXXXX" value={number} onChange={e => { touched.current = true; setNumber(e.target.value); }} />
     <div className="is-lab"><span className="flabel" id="isProdL">Product <span className="muted">(optional)</span></span>
@@ -157,10 +199,11 @@ function Report({ catalog, Picker, phone, onDone }) {
 
 /* ---------- issues on this device, and issues found by WhatsApp number ---------- */
 /** x comes from /mine (this device: with the last message) or from /find (by number: no message, its chat may not open here) */
+const InvTag = ({ x }) => <span className="is-inv-t"><Ico d={FILE} size={13} />Official invoice{x.order && <span className="mono"> · {x.order}</span>}</span>;
 const Row = ({ x, onOpen }) => <button type="button" className={'is-row' + (x.unread ? ' unread' : '')} onClick={() => onOpen(x.id)}>
   <span className="is-r1"><b className="mono">{x.id}</b><Status s={x.status} /><span className="is-ago">{ago(x.updated)}</span></span>
   {x.deletes && <span className="is-del">Deletes {left(x.deletes)}</span>}
-  {x.product && <span className="is-r2"><ProductLogo name={x.product} size={18} />{x.product}</span>}
+  {(x.topic || x.product) && <span className="is-r2">{x.topic === 'invoice' && <InvTag x={x} />}{x.product && <><ProductLogo name={x.product} size={18} />{x.product}</>}</span>}
   <span className="is-r3">{x.unread && <News n={x.unreadN} />}<span>{x.preview === undefined ? 'Reported from another device' : (x.previewFrom === 'support' ? 'Orbix Support Team: ' : '') + x.preview}</span></span>
 </button>;
 function Mine({ onOpen, phone, look, setLook }) {
@@ -254,12 +297,12 @@ function Thread({ id, isNew, onBack, inside }) {
       <button type="button" className="btn line sm" onClick={() => copy(linkOf(id), 'Private link copied')}>Copy private link</button></div>}
     <div className="card is-chat">
       <header><div>{chat ? <b className="is-name">Personal chat</b> : <><button type="button" className="is-id mono" title="Copy Issue ID" onClick={() => copy(id, 'Copied: ' + id)}>{id}</button>{issue && <Status s={issue.status} />}</>}</div>
-        {issue && issue.product && <span className="is-r2"><ProductLogo name={issue.product} size={18} />{issue.product}</span>}
+        {issue && (issue.topic || issue.product) && <span className="is-r2">{issue.topic === 'invoice' && <InvTag x={issue} />}{issue.product && <><ProductLogo name={issue.product} size={18} />{issue.product}</>}</span>}
         {!isNew && <button type="button" className="is-link" title="Anyone with this link can read this chat" onClick={() => copy(linkOf(id), 'Private link copied. Anyone with it can read this chat.')}>Copy private link</button>}</header>
       <div className="is-log" ref={log} role="log" aria-label="Messages" tabIndex={0} onScroll={e => { const l = e.currentTarget; low.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80; }}>
         {msgs ? msgs.map((m, i) => <Bubble key={m.id} id={id} m={m} first={!i || day(msgs[i - 1].at) !== day(m.at)} seen={!!issue && m.id <= issue.seen} onReady={down} />) : <div className="is-wait muted">Loading messages…</div>}
       </div>
-      {issue && issue.status === 'Resolved' && issue.deletes && <div className="is-end" role="status"><b>Resolved.</b> This chat and its files will be deleted {left(issue.deletes)}. Still need help? Send a message and it opens again.</div>}
+      {issue && issue.status === 'Resolved' && issue.deletes && <div className="is-end" role="status"><b>Resolved.</b> This chat and its files will be deleted {left(issue.deletes)}. {issue.topic === 'invoice' ? 'Download your invoice before then. ' : ''}Still need help? Send a message and it opens again.</div>}
       <form onSubmit={send}>
         <Chip s={s} /><Err>{err || s.err}</Err>
         <div className="is-bar">{s.field}
@@ -295,17 +338,16 @@ export const PersonalChat = memo(function PersonalChat({ cid, phone }) {
 });
 
 /** id = open conversation ('' = the page itself). Picker = the store's product dropdown (main.jsx). phone = the signed-in customer's number */
-export const Issues = memo(function Issues({ id, onOpen, onHome, catalog, Picker, phone }) {
-  const [fresh, setFresh] = useState('');             // just reported on this visit
+export const Issues = memo(function Issues({ id, onOpen, onHome, catalog, Picker, phone, co }) {
   const [look, setLook] = useState(null);            // last search by number, kept while a chat is open
-  const done = useCallback(n => { setFresh(n); onOpen(n); }, [onOpen]);
+  const done = useCallback(n => { made = n; onOpen(n); }, [onOpen]);
   return <main className="shell page widepage issues viewfade">
     <div key={id} className={reducedMotion() ? '' : 'tabfade'}>
-      {id ? <Thread id={id} isNew={fresh === id} onBack={isChat(id) ? onHome : () => onOpen('')} /> : <>
+      {id ? <Thread id={id} isNew={made === id} onBack={isChat(id) ? onHome : () => onOpen('')} /> : <>
         <button className="back" type="button" onClick={onHome}><Ico d={HI.back} size={16} sw={2} />Back to store</button>
         <h1>Issue Tracker</h1>
         <p className="lead">Something not working? Tell us here and chat with Orbix Support Team until it's fixed.</p>
-        <div className="is-grid"><Report catalog={catalog} Picker={Picker} phone={phone} onDone={done} /><Mine onOpen={onOpen} phone={phone} look={look} setLook={setLook} /></div></>}
+        <div className="is-grid"><Report catalog={catalog} Picker={Picker} phone={phone} co={co} onDone={done} onOpen={onOpen} /><Mine onOpen={onOpen} phone={phone} look={look} setLook={setLook} /></div></>}
     </div>
   </main>;
 });
