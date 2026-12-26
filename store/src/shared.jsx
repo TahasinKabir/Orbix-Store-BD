@@ -1,4 +1,4 @@
-/* Small helpers used by the store page (main.jsx) and the product cards (product-card.jsx): plan wording, "Ask" on
+/* Small helpers used by the store page (main.jsx), the product cards (product-card.jsx) and product pages (product-page.jsx): plan wording, "Ask" on
  * WhatsApp links, product logos and line icons. Globals (CFG, money, waUrl, WA_SVG, productLogo) come from legacy/Shared.html. */
 /* global CFG, money, waUrl, WA_SVG, productLogo */
 import { memo, useMemo } from 'react';
@@ -38,3 +38,22 @@ export const Ico = ({ d, size = 24, sw = 1.5 }) => (
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {d.map((x, i) => typeof x === 'string' ? <path key={i} d={x} /> : x)}
   </svg>);
+
+/** Segmented control. The pill slides with translateX; arrow keys, Home and End move the choice.
+ *  tabs = id prefix when it switches panels (role tablist), else it is a radio group. */
+export const Seg = memo(function Seg({ items, value, onValueChange, className = '', tabs, ...props }) {
+  const at = Math.max(0, items.findIndex(x => x.value === value));
+  const onKey = e => {
+    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    const k = (to + items.length) % items.length;
+    onValueChange(items[k].value); e.currentTarget.querySelectorAll('button')[k].focus();
+  };
+  return <div className={'pseg ' + className} role={tabs ? 'tablist' : 'radiogroup'} onKeyDown={onKey} style={{ '--seg-n': items.length, '--seg-i': at }} {...props}>
+    <span className="pseg-pill" aria-hidden="true" />
+    {items.map((x, i) => <button key={x.value} type="button" role={tabs ? 'tab' : 'radio'} tabIndex={i === at ? 0 : -1}
+      {...(tabs ? { id: tabs + '-tab-' + x.value, 'aria-controls': tabs + '-panel', 'aria-selected': i === at } : { 'aria-checked': i === at })}
+      onClick={() => onValueChange(x.value)}>{x.label}</button>)}
+  </div>;
+});

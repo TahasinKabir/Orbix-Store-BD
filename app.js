@@ -138,7 +138,7 @@ const toAdminHost = (req, res, next) => {
 };
 app.get('/admin', toAdminHost, adminPage);
 /* Store direct links (shareable): /signup (also /new-user, /register) opens New User sign-up, /login the Log in window,
-   /my-orders the customer's orders. Same page as /; the store reads the path. */
+   /my-orders the customer's orders, /products/<slug> a product's own page (store/src/products-config.js). Same page as /; the store reads the path. */
 app.get('/invoice/:id', async (req, res) => {
   res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
   try {
@@ -150,7 +150,7 @@ app.get('/invoice/:id', async (req, res) => {
     res.status(inv ? 200 : 404).type('html').send(inv ? invoicePage(inv) : missingPage(CONFIG));
   } catch (e) { console.error('[invoice] ' + e.message); res.status(500).type('text').send('This invoice could not be opened. Please try again in a minute.'); }
 });
-app.get(['/signup', '/new-user', '/register', '/login', '/my-orders'], storePage);
+app.get(['/signup', '/new-user', '/register', '/login', '/my-orders', '/products', '/products/:slug'], storePage);
 
 /* ------------------------------- API -------------------------------
  * Same format as the Apps Script doPost, so the desktop app works too:

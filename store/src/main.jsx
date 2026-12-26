@@ -11,8 +11,10 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
 import { ProductCard } from './product-card.jsx';
+import { ProductPage } from './product-page.jsx';
 import { productTitle } from './product-brands.js';
-import { askHref, customPriced, durText, Html, Ico, minSeats, planAbout, planType, ProductLogo, wa, WaIcon } from './shared.jsx';
+import { planOnPage, productPath, productsConfig, storePlans } from './products-config.js';
+import { askHref, customPriced, durText, Html, Ico, minSeats, planAbout, planType, ProductLogo, Seg, wa, WaIcon } from './shared.jsx';
 import { Button, Glass, Input, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
 
 /* ------------------------------ helpers ------------------------------ */
@@ -91,24 +93,6 @@ function useLinger(open, ms) {
 const Btn = ({ variant, size, loading, className = '', children, ...props }) =>
   <button type="button" {...props} className={'lg-glass lg-button btn-l ' + className} data-variant={variant} data-size={size} disabled={loading || props.disabled} aria-busy={loading || undefined}>
     {loading && <span className="btn-spin" aria-hidden="true" />}{children}</button>;
-/** Segmented control. The pill slides with translateX; arrow keys, Home and End move the choice.
- *  tabs = id prefix when it switches panels (role tablist), else it is a radio group. */
-const Seg = memo(function Seg({ items, value, onValueChange, className = '', tabs, ...props }) {
-  const at = Math.max(0, items.findIndex(x => x.value === value));
-  const onKey = e => {
-    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
-    if (to == null) return;
-    e.preventDefault();
-    const k = (to + items.length) % items.length;
-    onValueChange(items[k].value); e.currentTarget.querySelectorAll('button')[k].focus();
-  };
-  return <div className={'pseg ' + className} role={tabs ? 'tablist' : 'radiogroup'} onKeyDown={onKey} style={{ '--seg-n': items.length, '--seg-i': at }} {...props}>
-    <span className="pseg-pill" aria-hidden="true" />
-    {items.map((x, i) => <button key={x.value} type="button" role={tabs ? 'tab' : 'radio'} tabIndex={i === at ? 0 : -1}
-      {...(tabs ? { id: tabs + '-tab-' + x.value, 'aria-controls': tabs + '-panel', 'aria-selected': i === at } : { 'aria-checked': i === at })}
-      onClick={() => onValueChange(x.value)}>{x.label}</button>)}
-  </div>;
-});
 /** Puts a class on <html> while at least one window needs it: om-lock stops the page scrolling, om-dim darkens the strip kept
  *  for the scrollbar, which a dialog cannot cover. */
 const holds = {};
@@ -185,10 +169,12 @@ const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
 const NOT_FOUND = /^No customer found/i;
 const localPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; };
 
-/* Direct links: /signup (or /new-user, /register), /login, /my-orders. The address follows the view so links can be shared. */
+/* Direct links: /signup (or /new-user, /register), /login, /my-orders, /products/<slug> (products-config.js). The address follows the view so links can be shared. */
 const SIGNUP_PATH = /^\/(signup|new-user|register)\/?$/i;
 const ORDERS_PATH = /^\/my-orders\/?$/i;
-const pathView = () => SIGNUP_PATH.test(location.pathname) ? 'new' : ORDERS_PATH.test(location.pathname) && readSession() ? 'account' : 'home';
+const PRODUCT_PATH = /^\/products(?:\/([^/]*))?\/?$/i;
+const pathSlug = () => { const m = location.pathname.match(PRODUCT_PATH), s = m && String(m[1] || '').toLowerCase(); return s && Object.hasOwn(productsConfig, s) ? s : ''; };
+const pathView = () => SIGNUP_PATH.test(location.pathname) ? 'new' : pathSlug() ? 'product' : ORDERS_PATH.test(location.pathname) && readSession() ? 'account' : 'home';
 const VIEW_PATH = { new: '/signup', account: '/my-orders', home: '/' };
 
 /** A refreshed account keeps every row that didn't change as the same object, so only changed rows are drawn again. */
@@ -214,12 +200,14 @@ const BOOT = window.ORBIX_BOOT && Array.isArray(window.ORBIX_BOOT.catalog) ? win
 
 /* ------------------------------ app ------------------------------ */
 function App() {
-  const [catalog, setCatalog] = useState(BOOT ? BOOT.catalog : null);
+  const [saved, setCatalog] = useState(BOOT ? BOOT.catalog : null);
+  const catalog = useMemo(() => saved && saved.map(storePlans), [saved]);
   const [catErr, setCatErr] = useState('');
   const [cat, setCat] = useState('all');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState({});                 // productId → chosen plan index
   const [view, setView] = useState(pathView);
+  const [slug, setSlug] = useState(pathSlug);         // which product page is open (view 'product')
   const [acc, setAcc] = useState(null);
   const [accErr, setAccErr] = useState('');           // My Orders could not be loaded (shown with a Try again button)
   const direct = useRef(view === 'account');          // opened straight on /my-orders: no page change to animate
@@ -255,6 +243,14 @@ function App() {
     });
   }, []);
   const showView = useCallback(v => { direct.current = false; setView(v); window.scrollTo(0, 0); }, []);
+  /* A product with its own page opens it; the others open the details window. Coming back with the browser's Back button returns to
+     the same place on the store. */
+  const homeY = useRef(0);
+  const openDetail = useCallback(p => {
+    const path = productPath(p.name);
+    if (!path) return setDetail(p);
+    homeY.current = window.scrollY; setSlug(path.split('/').pop()); showView('product');
+  }, [showView]);
   const accOpen = useRef(false); accOpen.current = !!acc;
   const meRef = useRef(me); meRef.current = me;
   const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setCidOpen(true); }, []);
@@ -304,16 +300,22 @@ function App() {
 
   /* Keep the address in step with the view (back / forward work), and open /login and /my-orders links. */
   const firstNav = useRef(true);
+  const unknownProduct = useRef(PRODUCT_PATH.test(location.pathname) && !pathSlug());   // no such page: show all products
   useEffect(() => {
-    const want = VIEW_PATH[view] || '/';
+    const want = view === 'product' ? '/products/' + slug : VIEW_PATH[view] || '/';
     if (location.pathname !== want) {
       const first = firstNav.current && (/^\/login\/?$/i.test(location.pathname) || ORDERS_PATH.test(location.pathname));
       if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + location.search);
     }
     firstNav.current = false;
-  }, [view]);
+  }, [view, slug]);
   useEffect(() => {
-    const onPop = () => { direct.current = false; setView(pathView()); };
+    const onPop = () => {
+      const from = viewRef.current, to = pathView();
+      direct.current = false; if (to === 'product') setSlug(pathSlug()); setView(to);
+      if (from === 'product' && to === 'home' && !location.hash) requestAnimationFrame(() => window.scrollTo({ top: homeY.current, behavior: 'instant' }));
+    };
+    if (unknownProduct.current) goHome('#products');
     window.addEventListener('popstate', onPop);
     if (/^\/login\/?$/i.test(location.pathname)) { history.replaceState(null, '', '/' + location.search); openLogin(); }
     else if (ORDERS_PATH.test(location.pathname) && !meRef.current) { history.replaceState(null, '', '/' + location.search); openMyOrders(); }
@@ -361,18 +363,21 @@ function App() {
   const toProducts = useMemo(() => navLink('#products'), [navLink]);
   const toStore = useMemo(() => navLink(''), [navLink]);
   const onAvatar = useCallback(a => { setAcc(x => x && { ...x, customer: { ...x.customer, avatar: a } }); setMe(m => m && saveSession({ ...m, avatar: a })); }, []);
+  const pageProduct = view === 'product' && catalog ? catalog.find(p => productPath(p.name) === '/products/' + slug) : null;
   const retryAcc = useCallback(() => { if (meRef.current) loadAcc(meRef.current.cid); }, [loadAcc]);
 
   return (<>
     <Nav onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
     {view === 'home' && <main key="home" className={(quick.current ? 'accfade' : 'viewfade') + (opened.current ? ' again' : '')}>
-      <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={setDetail} />
+      <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={openDetail} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
-        onOrder={onOrder} onDetail={setDetail} cid={me ? me.cid : ''} />
+        onOrder={onOrder} onDetail={openDetail} cid={me ? me.cid : ''} />
       <LiveSales data={sales} />
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
     </main>}
+    {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} p={pageProduct} loading={!catalog && !catErr}
+      first={pageProduct && (pageProduct.plans[sel[pageProduct.productId] || 0] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
     {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')}
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
@@ -380,7 +385,7 @@ function App() {
     {view === 'account' && me && <Account acc={acc} me={me} err={accErr} direct={direct.current} onRetry={retryAcc} onBack={toStore} onShop={toProducts}
       onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} />}
     <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
-    <AskFab cid={me ? me.cid : ''} />
+    {view !== 'product' && <AskFab cid={me ? me.cid : ''} />}{/* a product page has its own WhatsApp button */}
     {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
@@ -441,7 +446,7 @@ const Nav = memo(function Nav({ onLink, live, me, onMyOrders, onLogin, onLogout,
     </header>);
 });
 
-/* Floating "Ask on WhatsApp" pill, bottom-right on every view. Adds the CID when signed in. */
+/* Floating "Ask on WhatsApp" pill, bottom-right on every view except product pages. Adds the CID when signed in. */
 function AskFab({ cid }) {
   return <a className="askfab" target="_blank" rel="noopener noreferrer" href={askHref('your plans', cid)}
     aria-label="Ask on WhatsApp" title="Ask us anything on WhatsApp"><WaIcon size={20} /><span>Ask<span className="askfab-x"> on WhatsApp</span></span></a>;
@@ -1112,7 +1117,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
         </div></div>
       : <form className="mform" onSubmit={submit}>
         <div className="osum"><ProductLogo name={p.name} image={p.image} /><div><b>{productTitle(p.name)}</b>
-          <div className="muted"><span className={'ptype ' + planType(plan)}>{planType(plan)}</span> {durText(plan.months)}</div></div>
+          <div className="muted"><span className={'ptype ' + planType(plan)}>{planOnPage(p, plan) || planType(plan)}</span> {durText(plan.months)}</div></div>
           <div className="oprice">{money(total)}</div></div>
         {plan.perSeat && <div className="seatrow">
           <div><div className="flabel">Seats</div><div className="muted small">{money(plan.price)} per seat · Min. {min} seats</div></div>
