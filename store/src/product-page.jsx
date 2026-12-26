@@ -3,9 +3,9 @@
  * Styles: "Product page" in legacy/Index.html (.pdp-*), plan rows and buttons shared with the cards (.pc-*). */
 import { memo, useEffect, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
-import { ProductPlanRow, SubscriptionAction, SubscriptionSummary } from './product-card.jsx';
+import { planWords, ProductPlanRow, SubscriptionAction, SubscriptionSummary } from './product-card.jsx';
 import { productTabs, productsConfig } from './products-config.js';
-import { askHref, durText, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
+import { askHref, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
 
 const NO_PRICE = { months: 1, isCustomPrice: true };   // a plan with no saved price yet
 
@@ -94,8 +94,8 @@ export function ProductPage({ slug, p, loading, first, cid, onBack, onOrder }) {
           <section className="pdp-card pdp-in" {...(tabs.length > 1 ? { id: uid + '-panel', role: 'tabpanel', 'aria-labelledby': uid + '-tab-' + tab.key } : {})}>
             <h2>Choose your subscription</h2>
             <div key={tab.key} className="pc-plans pdp-swap" role="radiogroup" aria-label={`Choose your ${title} subscription`}>
-              {tab.plans.map(x => <ProductPlanRow key={x.id} plan={x.saved || NO_PRICE} title={x.title} badge={x.badge} group={group + tab.key} on={x === plan}
-                note={x.note.replace('{time}', durText((x.saved || NO_PRICE).months))} onPick={() => setPicks(s => ({ ...s, [tab.key]: x.id }))} />)}
+              {tab.plans.map(x => <ProductPlanRow key={x.id} plan={x.saved || NO_PRICE} {...planWords(x, x.saved || NO_PRICE)} group={group + tab.key} on={x === plan}
+                onPick={() => setPicks(s => ({ ...s, [tab.key]: x.id }))} />)}
             </div>
           </section>
         </div>

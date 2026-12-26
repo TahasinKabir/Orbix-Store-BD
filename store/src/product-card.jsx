@@ -4,7 +4,7 @@
 /* global money, brandMark */
 import { memo, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
-import { cardRows } from './products-config.js';
+import { cardRows, planInfo } from './products-config.js';
 import { askHref, customPriced, durText, minSeats, planAbout, planType, ProductLogo, WaIcon } from './shared.jsx';
 
 const SHOW_PLANS = 4;    // a product with more plans than this first shows FIRST_PLANS and a "more plans" button, so rows of cards stay even
@@ -34,7 +34,7 @@ export function ProductPlanRow({ plan, title, note, badge, from, group, on, onPi
     <label className="pc-plan">
       <input type="radio" name={group} checked={on} onChange={onPick}
         {...(onOpen ? { onClick: e => { if (e.detail > 0) onOpen(); }, onKeyDown: e => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); if (!on) onPick(); onOpen(); }, 'aria-haspopup': 'dialog' } : {})} />
-      <span className="pc-plan-l"><b>{title || planType(plan)}{badge && <em className="pdp-badge">{badge}</em>}</b>
+      <span className="pc-plan-l"><b>{badge ? <span className="pdp-named">{title || planType(plan)}</span> : title || planType(plan)}{badge && <em className="pdp-badge">{badge}</em>}</b>
         <small>{note || plan.note || durText(plan.months)}{plan.perSeat ? ` · min. ${seats} seat${seats === 1 ? '' : 's'}` : ''}</small></span>
       <span className="pc-plan-p">{from && !customPriced(plan) ? <small className="pc-from">Starts from </small> : null}{customPriced(plan) ? ON_REQUEST : money(plan.price)}{plan.perSeat && !customPriced(plan) ? <small>/seat</small> : null}</span>
       <svg className="pc-dot" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -42,7 +42,14 @@ export function ProductPlanRow({ plan, title, note, badge, from, group, on, onPi
     </label>);
 }
 
-function SubscriptionPlanSelector({ title, plans, rows, k, onPick, onOpen }) {
+/** A plan's name, small line and badge as written in products-config.js: the same on the card and on the product's page */
+export const planWords = (def, plan) => ({ title: def.title, badge: def.badge, note: def.note.replace('{time}', durText(plan.months)) });
+/** The words of a card row; a plan that isn't in products-config.js keeps its saved ones */
+const rowWords = (p, plan, r) => {
+  if (r.count > 1) return { title: r.title, from: true, note: `${durText(plan.months)} · ${r.count} plans` };
+  const info = planInfo(p, plan); return info ? planWords(info.def, plan) : {};
+};
+function SubscriptionPlanSelector({ p, title, plans, rows, k, onPick, onOpen }) {
   const id = useId(), [all, setAll] = useState(false);
   const long = rows.length > SHOW_PLANS;
   const shown = (r, n) => all || !long || n < FIRST_PLANS || r.on.includes(k);   // the chosen plan is never hidden
@@ -51,8 +58,7 @@ function SubscriptionPlanSelector({ title, plans, rows, k, onPick, onOpen }) {
     <div className="pc-head"><h4 id={id}>Choose your subscription</h4>
       <button type="button" className="pc-details" onClick={onOpen} aria-label={'Details of ' + title} aria-haspopup="dialog">Details</button></div>
     <div className="pc-plans" role="radiogroup" aria-label={'Choose your ' + title + ' subscription'}>
-      {rows.map((r, n) => shown(r, n) && <ProductPlanRow key={r.on[0]} plan={plans[r.i]} group={id} on={r.on.includes(k)} onPick={() => onPick(r.i)} onOpen={onOpen}
-        {...(r.count > 1 ? { title: r.title, from: true, note: `${durText(plans[r.i].months)} · ${r.count} plans` } : {})} />)}
+      {rows.map((r, n) => shown(r, n) && <ProductPlanRow key={r.on[0]} plan={plans[r.i]} group={id} on={r.on.includes(k)} onPick={() => onPick(r.i)} onOpen={onOpen} {...rowWords(p, plans[r.i], r)} />)}
     </div>
     {long && (all || more > 0) && <button type="button" className="pc-more" aria-expanded={all} onClick={() => setAll(!all)}>
       {all ? 'Show fewer plans' : `Show ${more} more plan${more === 1 ? '' : 's'}`}</button>}
@@ -88,7 +94,7 @@ export const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, on
     <article className="pcard" style={brand.vars} data-reveal="" data-stagger="" data-away={away || undefined}>
       <ProductCover p={p} brand={brand} onDetail={onDetail} />
       <div className="pc-body">
-        <SubscriptionPlanSelector title={brand.title} plans={plans} rows={rows} k={k} onPick={i => onPick(p.productId, i)} onOpen={() => onOpen(p.productId)} />
+        <SubscriptionPlanSelector p={p} title={brand.title} plans={plans} rows={rows} k={k} onPick={i => onPick(p.productId, i)} onOpen={() => onOpen(p.productId)} />
         <div className="pc-foot">
           <SubscriptionSummary plan={plan} from={several} />
           {several ? <ChoosePlan about={about} onOpen={() => onOpen(p.productId)} />
