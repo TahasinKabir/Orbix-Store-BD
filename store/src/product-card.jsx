@@ -4,7 +4,7 @@
 /* global money, brandMark */
 import { memo, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
-import { ANY_PLAN, cardRows, planInfo } from './products-config.js';
+import { ANY_PLAN, cardRows, planInfo, vatNote } from './products-config.js';
 import { orderSum } from './plan-options.jsx';
 import { askHref, customPriced, durText, minSeats, planAbout, planType, ProductLogo, WaIcon } from './shared.jsx';
 
@@ -28,7 +28,7 @@ const ProductCover = memo(function ProductCover({ p, brand, onDetail }) {
  *  from = the row stands for several plans and shows the lowest price;
  *  onOpen = a tap (also on the chosen plan), Enter or Space opens its details. Arrow keys only move the choice.
  *  A native radio covers the whole row, so tapping anywhere, arrow keys and screen readers all work the browser's own way. */
-export function ProductPlanRow({ plan, title, note, badge, from, group, on, onPick, onOpen }) {
+export function ProductPlanRow({ plan, title, note, badge, vat, from, group, on, onPick, onOpen }) {
   const seats = minSeats(plan);
   return (
     <label className="pc-plan">
@@ -36,7 +36,7 @@ export function ProductPlanRow({ plan, title, note, badge, from, group, on, onPi
         {...(onOpen ? { onClick: e => { if (e.detail > 0) onOpen(); }, onKeyDown: e => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); if (!on) onPick(); onOpen(); }, 'aria-haspopup': 'dialog' } : {})} />
       <span className="pc-plan-l"><b>{badge ? <span className="pdp-named">{title || planType(plan)}</span> : title || planType(plan)}{badge && <em className="pdp-badge">{badge}</em>}</b>
         <small>{note || plan.note || durText(plan.months)}{plan.perSeat ? ` · min. ${seats} seat${seats === 1 ? '' : 's'}` : ''}</small></span>
-      <span className="pc-plan-p">{from && !customPriced(plan) ? <small className="pc-from">Starts from </small> : null}{customPriced(plan) ? ON_REQUEST : money(plan.price)}{plan.perSeat && !customPriced(plan) ? <small>/seat</small> : null}</span>
+      <span className="pc-plan-p">{from && !customPriced(plan) ? <small className="pc-from">Starts from </small> : null}{customPriced(plan) ? ON_REQUEST : money(plan.price)}{plan.perSeat && !customPriced(plan) ? <small>/seat</small> : null}{vat && <small className="pc-vat">{vat}</small>}</span>
       <svg className="pc-dot" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <circle className="off" cx="8" cy="8" r="7" /><g className="on"><circle cx="8" cy="8" r="6.4" /><path d="m5.3 8.2 1.9 1.8 3.5-3.8" /></g></svg>
     </label>);
@@ -60,7 +60,7 @@ function SubscriptionPlanSelector({ p, title, plans, rows, k, onPick, onOpen }) 
     <div className="pc-head"><h4 id={id}>Choose your subscription</h4>
       <button type="button" className="pc-details" onClick={onOpen} aria-label={'Details of ' + title} aria-haspopup="dialog">Details</button></div>
     <div className="pc-plans" role="radiogroup" aria-label={'Choose your ' + title + ' subscription'}>
-      {rows.map((r, n) => shown(r, n) && <ProductPlanRow key={r.on[0]} plan={plans[r.i]} group={id} on={r.on.includes(k)} onPick={() => onPick(r.i)} onOpen={onOpen} {...rowWords(p, plans[r.i], r)} />)}
+      {rows.map((r, n) => shown(r, n) && <ProductPlanRow key={r.on[0]} plan={plans[r.i]} group={id} on={r.on.includes(k)} onPick={() => onPick(r.i)} onOpen={onOpen} vat={vatNote(p, plans[r.i])} {...rowWords(p, plans[r.i], r)} />)}
     </div>
     {long && (all || more > 0) && <button type="button" className="pc-more" aria-expanded={all} onClick={() => setAll(!all)}>
       {all ? 'Show fewer plans' : `Show ${more} more plan${more === 1 ? '' : 's'}`}</button>}
@@ -68,10 +68,10 @@ function SubscriptionPlanSelector({ p, title, plans, rows, k, onPick, onOpen }) 
 }
 
 export const SubscriptionSummary = ({ p, plan, o, from }) => {
-  const { seats, email, total } = orderSum(p, plan, o), ask = customPriced(plan);
+  const { seats, email, total } = orderSum(p, plan, o), ask = customPriced(plan), vat = vatNote(p, plan);
   return (
     <div className="pc-sum"><span>{from && !ask ? 'Starts from' : 'Subscription total'}{seats > 1 && !ask ? <small>{seats} seats</small> : null}{email ? <small>with ready-made email</small> : null}</span>
-      <b className={ask ? 'pc-req' : ''} aria-live="polite">{ask ? ON_REQUEST : money(total)}</b></div>);
+      <b className={ask ? 'pc-req' : ''} aria-live="polite">{ask ? ON_REQUEST : money(total)}{vat && <small className="pc-vat">{vat}</small>}</b></div>);
 };
 
 const Arrow = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg>;
@@ -92,7 +92,7 @@ const ProductSupportLink = ({ about, cid }) => <a className="pc-help" target="_b
 export const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail, onOpen, away, cid, o }) {
   const brand = productBrand(p.name), plans = p.plans.length ? p.plans : ANY_PLAN, rows = cardRows(p, plans);
   const row = rows.find(r => r.on.includes(k)) || rows[0], several = row.count > 1, plan = plans[row.i];   // several: the exact plan is picked in the pop-up
-  const about = several ? `${brand.title} ${row.title}` : planAbout(p, p.plans.length ? plan : null);
+  const about = several ? `${brand.title} ${row.title.replace(/^GPT /, '')}` : planAbout(p, p.plans.length ? plan : null);
   return (
     <article className="pcard" style={brand.vars} data-reveal="" data-stagger="" data-away={away || undefined}>
       <ProductCover p={p} brand={brand} onDetail={onDetail} />

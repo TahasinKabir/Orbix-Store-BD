@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { productBrand } from './product-brands.js';
 import { ON_REQUEST, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
 import { PlanOptions } from './plan-options.jsx';
-import { ANY_PLAN, includedIn, firstPlan, cardRows, planInfo } from './products-config.js';
+import { ANY_PLAN, includedIn, firstPlan, cardRows, planInfo, vatNote } from './products-config.js';
 import { customPriced, durText, holdClass, minSeats, planAbout, planType, ProductLogo, reducedMotion, Rich, Seg } from './shared.jsx';
 
 /* ------------------------------ motion ------------------------------ */
@@ -199,7 +199,7 @@ export function PlanSheet({ p, k, cid, opts, onOpts, onClose, onPick, onOrder })
           {row.count > 1 && <Seg className="ps-tiers" aria-label={`Choose your ${row.title} plan`} value={kk} onValueChange={i => onPick(x.productId, i)}
             items={row.on.map(i => ({ value: i, label: (planInfo(x, plans[i]) || { def: { title: planType(plans[i]) } }).def.title }))} />}
           <div key={plan.name || w.name} className="ps-swap">
-            <p className="ps-price"><span>Selected Tier —</span> {ask ? <b>{ON_REQUEST}</b> : <><b>{money(plan.price)}</b> / {durText(plan.months).replace(/^1 /, '')}{plan.perSeat ? ' per seat' : ''}</>}</p>
+            <p className="ps-price"><span>Selected Tier —</span> {ask ? <><b>{ON_REQUEST}</b> {vatNote(x, plan)}</> : <><b>{money(plan.price)}</b> / {durText(plan.months).replace(/^1 /, '')}{plan.perSeat ? ' per seat' : ''}</>}</p>
             {w.quick.length > 0 && <ul className="ps-quick">{w.quick.map(q => <li key={q}>{q}</li>)}</ul>}
             <PlanOptions p={x} plan={plan} o={opts[x.productId]} onChange={v => onOpts(x.productId, v)} className="dark" />
             {x.description && !planInfo(x, plan) && <p className="ps-text">{x.description}</p>}

@@ -13,8 +13,8 @@ export const minSeats = pl => pl && pl.perSeat ? Math.max(1, Number(pl.minQuanti
  *  "Prime Video (3 months)" when the same plan is sold for several lengths */
 export const planAbout = (p, pl) => {
   const n = productTitle(p.name); if (!pl) return n;
-  const t = planType(pl), last = n.split(' ').pop();
-  const lengths = (p.plans || []).filter(x => planType(x) === t).length > 1 ? ` (${durText(pl.months)})` : '';
+  const t = planType(pl).replace(/^GPT /i, n === 'ChatGPT' ? '' : '$&'), last = n.split(' ').pop();
+  const lengths = (p.plans || []).filter(x => planType(x) === planType(pl)).length > 1 ? ` (${durText(pl.months)})` : '';
   if (t.toLowerCase() === n.toLowerCase()) return n + lengths;
   return n + ' ' + (t.toLowerCase().startsWith(last.toLowerCase() + ' ') ? t.slice(last.length + 1) : t) + lengths;
 };

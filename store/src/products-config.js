@@ -20,7 +20,7 @@
  *             quick     the pop-up's small badges      sheet   its spec grid: [icon (plan-sheet.jsx), label, value, small line]
  *             (facts() below writes specs and sheet from one list; {time} works there too)
  *             included  { title, items }: a list with ticks, instead of the features saved in admin
- *     cardRow name of the one row that stands for this tab's plans on the store's product card ("Starts from" the cheapest);
+ *     cardRow (also on a single plan) name of the one row that stands for this tab's plans on the store's product card ("Starts from" the cheapest);
  *             without it the card lists each plan
  *     partOf  a saved plan that stands for the whole tab: a plan of this tab that isn't saved on its own yet shows "On request"
  *             (without it, or once it is gone, plans that aren't saved are left out)
@@ -106,6 +106,13 @@ const CLAUDE_PAGE = { title: 'Claude', page: ['claude', 'claude-team'] };
 // ChatGPT: Plus and Pro from OpenAI's upgrade page as the owner sent it (Dec 27 2026); Go from chatgpt.com/pricing and help.openai.com (ads)
 const GPT_DOTS = 'Dots have extended usage for a **limited time**.';
 const GPT_LIMITS = 'Usage limits are set by OpenAI and can change.';
+// ChatGPT Pro 100 = the owner's screenshot. 200 / 500: chatgpt.com/pricing (all Pro levels) and openai.com/index/devday-2026-recap (25x, Ultrafast,
+// computer use on 500). Storage is only confirmed for 100, and OpenAI's usage number for 200 couldn't be read, so neither is written.
+const MAX_MEMORY = ['cloud', 'Memory', 'Maximum'];
+const gptPro = (level, usage, extra, quick, items) => facts(new RegExp(`^(gpt |chatgpt )?pro ${level}$`, 'i'), 'GPT Pro ' + level, '{time} · ' + usage[2] + (level === 200 ? '' : ' usage'),
+  [['spark', 'Models', 'Most capable', "OpenAI's frontier Pro model"], usage, extra, ['screen', 'Ads', 'No ads']],
+  { named: 'ChatGPT Pro ' + level, cardRow: 'GPT Pro', vat: 15, quick: ['Frontier Pro model', ...quick], terms: ['The price is **on request**, and **15% VAT** is added to it.', GPT_LIMITS, GPT_DOTS, ADDRESS('ChatGPT')],
+    included: { title: "What's included", items: ["OpenAI's most capable frontier Pro model", ...items, 'Early access to new tools and models', 'No ads'] } });
 // one.google.com/about/google-ai-plans, gemini.google/subscriptions
 const GOOGLE_TERMS = ['Usage limits are set by Google. They refresh every 5 hours until a weekly limit is reached.'];
 const DOCS = ['folder', 'Gemini in Google Apps', 'Docs, Sheets, Slides and Drive'];
@@ -148,10 +155,13 @@ export const productsConfig = {
       { named: 'ChatGPT Plus', quick: ['Advanced models', 'Codex', 'No Ads'], terms: [GPT_LIMITS, GPT_DOTS, ADDRESS('ChatGPT')],
         included: { title: "What's included", items: ['Advanced models for complex tasks', 'Dots, your proactive assistant', 'Higher quality image creation', 'Agentic actions across apps and files', 'Codex to automate coding',
           'Expanded memory and 20 GB of storage', 'Larger projects to organize your work', 'Tools for personal finance and data analysis', 'No ads'] } }),
-    // Not sold yet: shows by itself once "GPT Pro" is saved in admin. These are the facts of OpenAI's $100 level (it also has 200 and 500)
-    facts(/^(gpt |chatgpt )?pro$/i, 'GPT Pro', '{time} · Frontier intelligence', [['spark', 'Models', 'Most capable', "OpenAI's frontier Pro model"], ['cloud', 'Storage', '100 GB', 'with maximum memory'], ['chart', 'Usage', 'More than Plus', 'every week'], ['screen', 'Ads', 'No ads']],
-      { named: 'ChatGPT Pro', quick: ['Frontier Pro model', '100 GB', 'No Ads'], terms: [GPT_LIMITS, GPT_DOTS, ADDRESS('ChatGPT')],
-        included: { title: "What's included", items: ["OpenAI's most capable frontier Pro model", 'Dots that can take on more', 'More weekly usage than Plus', 'Maximum memory and 100 GB of storage', 'Early access to new tools and models', 'No ads'] } }),
+    // Pro is sold at OpenAI's three levels. 100, 200 and 500 are level names (US dollars a month at OpenAI), never an Orbix price: no $ sign here.
+    gptPro(100, ['chart', 'Usage', 'More than Plus', 'every week'], ['cloud', 'Storage', '100 GB', 'with maximum memory'], ['100 GB'],
+      ['Dots that can take on more', 'More weekly usage than Plus', 'Maximum memory and 100 GB of storage']),
+    gptPro(200, ['chart', 'Usage', 'More than Pro 100', 'every week'], MAX_MEMORY, ['More usage'],
+      ['More weekly usage than Pro 100', 'Dots that can take on more', 'Maximum memory']),
+    gptPro(500, ['chart', 'Usage', '25x Plus', "OpenAI's highest"], ['time', 'Speed', 'Ultrafast', 'in Codex and ChatGPT Work'], ['25x Plus usage', 'Ultrafast'],
+      ['25x the usage of Plus', 'Ultrafast speed in Codex and ChatGPT Work', 'Computer use in Codex and ChatGPT Work', 'Dots that can take on more', 'Maximum memory']),
   ]) },
   gemini: { match: /^(gemini|google ai)/i, tabs: single('Google AI plans', [
     facts(/^google ai plus$/i, 'Google AI Plus', '{time} · 400 GB storage', [['chart', 'Gemini Usage', '2x Free'], storage('400 GB'), ['spark', 'Deep Research', INCLUDED], ['folder', 'Gemini in Gmail', INCLUDED]], { quick: ['2x Free usage', '400 GB'], terms: GOOGLE_TERMS }),
@@ -263,16 +273,16 @@ export function storePlans(p) {
   const gone = f[1].tabs.filter(t => t.partOf && t.plans.every(d => typed(d.type))).map(t => t.partOf);
   return gone.length ? { ...p, plans: p.plans.filter(x => !gone.some(re => re.test(String(x.type || '').trim()))) } : p;
 }
-/** The rows of the product's card: [{ i, on: [plan indexes], title, count }]. i = the plan the row picks. A tab with a cardRow becomes
- *  one row (title, count) on its cheapest plan; the exact plan is picked in the Plan Details pop-up. */
+/** The rows of the product's card: [{ i, on: [plan indexes], title, count }]. i = the plan the row picks. Plans with the same cardRow (on
+ *  the plan or its tab) become one row (title, count) on the cheapest; the exact plan is picked in the Plan Details pop-up. */
 export function cardRows(p, plans) {
   const f = pageOf(p.name), rows = [], groups = new Map();
   const price = i => plans[i].isCustomPrice || !(Number(plans[i].price) > 0) ? Infinity : Number(plans[i].price);
   plans.forEach((x, i) => {
-    const tab = f && f[1].tabs.find(t => t.cardRow && t.plans.some(d => d.type.test(String(x.type || '').trim())));
-    const row = tab && groups.get(tab);
-    if (row) { row.on.push(i); row.count++; row.title = tab.cardRow; if (price(i) < price(row.i)) row.i = i; return; }
-    const one = { i, on: [i], count: 1 }; rows.push(one); if (tab) groups.set(tab, one);
+    const info = f && planInfo(p, x), name = info && (info.def.cardRow || info.tab.cardRow);
+    const row = name && groups.get(name);
+    if (row) { row.on.push(i); row.count++; row.title = name; if (price(i) < price(row.i)) row.i = i; return; }
+    const one = { i, on: [i], count: 1 }; rows.push(one); if (name) groups.set(name, one);
   });
   return rows;
 }
@@ -282,6 +292,8 @@ export function planOnPage(p, saved) {
 }
 /** Index of the plan a product opens on: the first one with a badge written here ("Most Popular"), else the first plan */
 export const firstPlan = p => Math.max(0, p.plans.findIndex(x => { const f = planInfo(p, x); return f && f.def.badge; }));
+/** "+ 15% VAT" beside a plan's price, wording only (no total or invoice uses it); '' for most plans */
+export const vatNote = (p, saved) => { const f = p && planInfo(p, saved); return f && f.def.vat ? `+ ${f.def.vat}% VAT` : ''; };
 /** { tab, def }: what this file says about a saved plan, or null */
 export function planInfo(p, saved) {
   const f = pageOf(p.name), type = String(saved && saved.type || '').trim();

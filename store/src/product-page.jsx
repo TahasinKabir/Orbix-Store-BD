@@ -6,7 +6,7 @@ import { productBrand } from './product-brands.js';
 import { Tick } from './plan-sheet.jsx';
 import { planWords, ProductPlanRow, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
 import { PlanOptions } from './plan-options.jsx';
-import { includedIn, pageTabs, productsConfig } from './products-config.js';
+import { vatNote, includedIn, pageTabs, productsConfig } from './products-config.js';
 import { askHref, durText, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
 
 const NO_PRICE = { months: 1, isCustomPrice: true };   // a plan with no saved price yet
@@ -97,7 +97,7 @@ export function ProductPage({ slug, catalog, siteOf, loading, chosen, cid, opts,
           <section className="pdp-card pdp-in" {...(tabs.length > 1 ? { id: uid + '-panel', role: 'tabpanel', 'aria-labelledby': uid + '-tab-' + tab.key } : {})}>
             <h2>Choose your subscription</h2>
             <div key={tab.key} className="pc-plans pdp-swap" role="radiogroup" aria-label={`Choose your ${title} subscription`}>
-              {tab.plans.map(x => <ProductPlanRow key={x.id} plan={x.saved || NO_PRICE} {...planWords(x, x.saved || NO_PRICE)} group={group + tab.key} on={x === plan}
+              {tab.plans.map(x => <ProductPlanRow key={x.id} plan={x.saved || NO_PRICE} {...planWords(x, x.saved || NO_PRICE)} vat={vatNote(p, x.saved)} group={group + tab.key} on={x === plan}
                 onPick={() => setPicks(s => ({ ...s, [tab.key]: x.id }))} />)}
             </div>
           </section>
