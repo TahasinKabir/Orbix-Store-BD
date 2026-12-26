@@ -101,7 +101,9 @@ const TEAM_ADMIN = ['tag', 'Admin', 'Central billing and SSO'];
 const TEAM = { quick: ['Claude Code', 'Admin controls'], terms: [CLAUDE_OFFICIAL, 'Usage limits apply, and they count for each seat.', ...CLAUDE_TERMS],
   included: { title: "What's included", items: ['Claude Duet', 'Claude Code', 'Claude Design, Slides, and Docs', 'Claude Data and Motion', 'Claude Science', 'Connect Microsoft 365, @Claude, and more',
     'Enterprise search across your organization', 'Central billing and administration', 'Single sign-on (SSO)', 'Admin controls for remote and local connectors',
-    'Enterprise deployment for the Claude desktop app', 'No model training on your content by default', 'Mix and match seat types'] } };
+    'Enterprise deployment for the Claude desktop app', 'No model training on your content by default', 'Mix and match seat types'],
+    card: ['Claude Duet', 'Claude Code', 'Design, Slides, Docs', 'Data and Motion', 'Claude Science', 'Microsoft 365, @Claude', 'Enterprise search', 'Central billing', 'Single sign-on (SSO)', 'Admin controls',
+      'Desktop deployment', 'No training by default', 'Mix seat types'] } };   // card = the same 13 in short, under the plans on the store card
 const CLAUDE_PAGE = { title: 'Claude', page: ['claude', 'claude-team'] };
 // ChatGPT: Plus and Pro from OpenAI's upgrade page as the owner sent it (Dec 27 2026); Go from chatgpt.com/pricing and help.openai.com (ads)
 const GPT_DOTS = 'Dots have extended usage for a **limited time**.';
@@ -233,7 +235,7 @@ export const productsConfig = {
 
 /** The store's product order (every tab, search and the pickers fed by the catalog), by saved name. Products not listed here follow
  *  in the order they are saved in (the products' `sort` value, which admin has no field for). */
-export const productOrder = [/^claude$/i, /^chat\s*gpt$/i, /^netflix$/i, /^(amazon )?prime video$/i, /^youtube premium$/i, /^spotify/i];
+export const productOrder = [/^claude$/i, /^claude team$/i, /^chat\s*gpt$/i, /^netflix$/i, /^(amazon )?prime video$/i, /^youtube premium$/i, /^spotify/i];
 const orderOf = p => { const i = productOrder.findIndex(re => re.test(String(p.name || '').trim())); return i < 0 ? productOrder.length : i; };
 export const sortProducts = list => list.map((p, i) => [orderOf(p), i, p]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 

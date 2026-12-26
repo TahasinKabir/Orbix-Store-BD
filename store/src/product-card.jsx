@@ -74,6 +74,7 @@ export const SubscriptionSummary = ({ p, plan, o, from }) => {
       <b className={ask ? 'pc-req' : ''} aria-live="polite">{ask ? ON_REQUEST : money(total)}{vat && <small className="pc-vat">{vat}</small>}</b></div>);
 };
 
+const Check = () => <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 8.4 3.2 3.1L13 4.8" /></svg>;
 const Arrow = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg>;
 /** Fixed price: opens the order form with this plan. No fixed price: asks on WhatsApp about this plan. */
 export const SubscriptionAction = ({ plan, about, cid, onOrder }) => customPriced(plan)
@@ -92,12 +93,14 @@ const ProductSupportLink = ({ about, cid }) => <a className="pc-help" target="_b
 export const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail, onOpen, away, cid, o }) {
   const brand = productBrand(p.name), plans = p.plans.length ? p.plans : ANY_PLAN, rows = cardRows(p, plans);
   const row = rows.find(r => r.on.includes(k)) || rows[0], several = row.count > 1, plan = plans[row.i];   // several: the exact plan is picked in the pop-up
+  const info = planInfo(p, plan), feats = info && info.def.included && info.def.included.card;   // short feature list, only where products-config.js has one
   const about = several ? `${brand.title} ${row.title.replace(/^GPT /, '')}` : planAbout(p, p.plans.length ? plan : null);
   return (
     <article className="pcard" style={brand.vars} data-reveal="" data-stagger="" data-away={away || undefined}>
       <ProductCover p={p} brand={brand} onDetail={onDetail} />
       <div className="pc-body">
         <SubscriptionPlanSelector p={p} title={brand.title} plans={plans} rows={rows} k={k} onPick={i => onPick(p.productId, i)} onOpen={() => onOpen(p.productId)} />
+        {feats && <ul className="pc-feats" aria-label={'Included in ' + brand.title}>{feats.map(f => <li key={f}><Check />{f}</li>)}</ul>}
         <div className="pc-foot">
           <SubscriptionSummary p={p} plan={plan} o={o} from={several} />
           {several ? <ChoosePlan about={about} onOpen={() => onOpen(p.productId)} />
