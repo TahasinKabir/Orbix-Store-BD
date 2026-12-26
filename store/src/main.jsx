@@ -11,10 +11,11 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
 import { ProductCard } from './product-card.jsx';
+import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
 import { productTitle } from './product-brands.js';
 import { planOnPage, productPath, productsConfig, storePlans } from './products-config.js';
-import { askHref, customPriced, durText, Html, Ico, minSeats, planAbout, planType, ProductLogo, Seg, wa, WaIcon } from './shared.jsx';
+import { askHref, customPriced, durText, holdClass, Html, Ico, minSeats, planAbout, planType, ProductLogo, reducedMotion, Seg, wa, WaIcon } from './shared.jsx';
 import { Button, Glass, Input, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
 
 /* ------------------------------ helpers ------------------------------ */
@@ -77,7 +78,6 @@ const Stars = ({ n, size }) => <span className="stars" aria-label={`${n} of 5 st
  * Same look as the Glisse ones, but moved by CSS transform/opacity only. Glisse draws its rims and runs its springs from script
  * on the main thread; these run on the compositor, so they stay smooth while the page is busy. Styles: "Customer profile" in
  * Index.html. */
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Keeps something in the page for `ms` after it closes, so its closing animation can play. */
 function useLinger(open, ms) {
   const [shown, setShown] = useState(open);
@@ -93,11 +93,6 @@ function useLinger(open, ms) {
 const Btn = ({ variant, size, loading, className = '', children, ...props }) =>
   <button type="button" {...props} className={'lg-glass lg-button btn-l ' + className} data-variant={variant} data-size={size} disabled={loading || props.disabled} aria-busy={loading || undefined}>
     {loading && <span className="btn-spin" aria-hidden="true" />}{children}</button>;
-/** Puts a class on <html> while at least one window needs it: om-lock stops the page scrolling, om-dim darkens the strip kept
- *  for the scrollbar, which a dialog cannot cover. */
-const holds = {};
-const holdClass = c => { holds[c] = (holds[c] || 0) + 1; document.documentElement.classList.add(c);
-  return () => { if (!--holds[c]) document.documentElement.classList.remove(c); }; };
 /** Pop-up window: a native <dialog> (focus stays inside, Esc closes, focus goes back to the button that opened it) over a plain
  *  dark backdrop. Opens and closes with a CSS fade + scale; its content stays until the closing animation is over. */
 function Modal({ open, onOpenChange, title, size, footer, children }) {
@@ -221,6 +216,8 @@ function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [regPreset, setRegPreset] = useState(null);   // { productId, plan } when coming from an order
   const [detail, setDetail] = useState(null);         // product shown in the details sheet
+  const [sheet, setSheet] = useState('');             // productId whose Plan Details pop-up is open
+  const closeSheet = useCallback(() => setSheet(''), []);
   const [stale, setStale] = useState(false);          // a newer version of the store is live
   const viewRef = useRef(view); viewRef.current = view;
   const opened = useRef(false);                       // the hero's entrance plays when the site opens, not each time someone comes back to the store
@@ -255,7 +252,7 @@ function App() {
   const meRef = useRef(me); meRef.current = me;
   const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setCidOpen(true); }, []);
   const openRegister = useCallback(preset => { setRegPreset(preset && preset.productId ? preset : null); setOrder(null); setDetail(null); setCidOpen(false); showView('new'); }, [showView]);
-  const onOrder = useCallback((p, plan) => { setDetail(null); setOrder({ p, plan }); }, []);
+  const onOrder = useCallback((p, plan) => { setDetail(null); setSheet(''); setOrder({ p, plan }); }, []);
   const onPick = useCallback((id, k) => setSel(s => ({ ...s, [id]: k })), []);
   const onWrite = useCallback(() => setReviewOpen(true), []);
 
@@ -371,7 +368,7 @@ function App() {
     {view === 'home' && <main key="home" className={(quick.current ? 'accfade' : 'viewfade') + (opened.current ? ' again' : '')}>
       <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={openDetail} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
-        onOrder={onOrder} onDetail={openDetail} cid={me ? me.cid : ''} />
+        onOrder={onOrder} onDetail={openDetail} onOpen={setSheet} open={sheet} cid={me ? me.cid : ''} />
       <LiveSales data={sales} />
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
@@ -390,6 +387,7 @@ function App() {
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
     <LoginModal open={cidOpen} onOpenChange={setCidOpen} onLogin={signIn} onDone={onLoggedIn} onRegister={openRegister} />
+    <PlanSheet p={sheet && view === 'home' && catalog ? catalog.find(p => p.productId === sheet) : null} k={sel[sheet] || 0} cid={me ? me.cid : ''} onClose={closeSheet} onPick={onPick} onOrder={onOrder} />
     <DetailSheet p={detail} k={detail ? sel[detail.productId] || 0 : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
     {order && <OrderModal key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
       onLogin={() => openLogin()} onLogout={signOut} onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
@@ -664,7 +662,7 @@ function Chev() {
 }
 
 /* ------------------------------ products ------------------------------ */
-const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, sel, onPick, onOrder, onDetail, cid }) {
+const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, sel, onPick, onOrder, onDetail, onOpen, open, cid }) {
   const all = catalog || [];
   const n = k => all.filter(p => k === 'all' || catKey(p.category) === k).length;
   const ql = q.trim().toLowerCase();
@@ -685,7 +683,7 @@ const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, se
           {err ? <div className="empty">{err}</div>
             : !catalog ? [0, 1, 2, 3].map(i => <div key={i} className="ph-card" />)
             : list.length ? list.map(p => <ProductCard key={p.productId} p={p} k={Math.min(sel[p.productId] || 0, Math.max(0, p.plans.length - 1))}
-                onPick={onPick} onOrder={onOrder} onDetail={onDetail} cid={cid} />)
+                onPick={onPick} onOrder={onOrder} onDetail={onDetail} onOpen={onOpen} away={open === p.productId} cid={cid} />)
             : <div className="empty">No products match. <a href="#" onClick={e => { e.preventDefault(); setQ(''); setCat('all'); }}>Show all products</a> or message us on WhatsApp.</div>}
         </div>
       </div>

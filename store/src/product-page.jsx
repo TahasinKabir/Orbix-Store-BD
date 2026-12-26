@@ -5,11 +5,9 @@ import { memo, useEffect, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
 import { ProductPlanRow, SubscriptionAction, SubscriptionSummary } from './product-card.jsx';
 import { productTabs, productsConfig } from './products-config.js';
-import { askHref, durText, ProductLogo, Seg, WaIcon } from './shared.jsx';
+import { askHref, durText, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
 
 const NO_PRICE = { months: 1, isCustomPrice: true };   // a plan with no saved price yet
-/** "**bold**" in the terms */
-const Rich = ({ text }) => text.split('**').map((x, i) => i % 2 ? <b key={i}>{x}</b> : x);
 
 /** Flowing ribbon, drawn once as vectors. ribbon = [light, main, shade] */
 const Ribbon = memo(function Ribbon({ ribbon: [light, main, shade] }) {

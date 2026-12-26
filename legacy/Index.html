@@ -216,6 +216,46 @@
       .pc-plan:hover:not(:has(input:checked)){border-color:#4A4A4F}
     }
     @media(prefers-reduced-motion:reduce){.pcard,.pcard *,.pcard::after,.pcard *::before{transition:none!important}.pcard:hover,.pc-btn:active{transform:none}.pcard:hover .pc-mark{transform:rotate(var(--pc-tilt))}}
+    /* Plan Details pop-up (store/src/plan-sheet.jsx, which moves it). Window on desktop, bottom sheet on phones and touch screens. */
+    .ps{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;color:#F4F4F5;color-scheme:dark;overflow:hidden;overflow:clip}
+    .ps,.pc-plan{-webkit-tap-highlight-color:transparent}
+    .ps[open]{display:grid;place-items:center} .ps::backdrop{background:none} .ps:not([data-open]){pointer-events:none}
+    .ps-scrim{position:absolute;inset:0;background:rgba(0,0,0,.65);will-change:opacity}
+    .ps-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;width:min(100% - 32px,540px);max-height:calc(100% - 48px);border-radius:16px;overflow:hidden;background:#121215;border:1px solid rgba(255,255,255,.1);will-change:transform}
+    .ps-grip,.ps-hint{display:none}
+    .ps-head{display:flex;align-items:center;gap:12px;padding:16px 16px 14px 20px;border-bottom:1px solid rgba(255,255,255,.08)}
+    .ps-logo .bicon{width:44px;height:44px;margin:0;border-radius:12px;box-sizing:border-box;background:#000;border:1px solid rgba(255,255,255,.12)} .ps-logo .bicon svg{width:58%;height:58%}
+    .ps-id{flex:1;min-width:0} .ps-id h2{margin:0;font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-.01em;color:#fff;overflow-wrap:anywhere}
+    .ps-pill{display:inline-block;margin-top:4px;padding:2px 9px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:#0A0A0C;font-size:12px;line-height:1.45;font-weight:500;color:#D4D4D8}
+    .ps-x{all:unset;box-sizing:border-box;flex:none;align-self:flex-start;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#26262B;color:#F4F4F5;cursor:pointer;transition:transform .15s ease-out}
+    .ps-x:active,.ps .pc-btn:active{transform:scale(.98)} .ps-x:focus-visible,.ps-tiers button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+    .ps-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 20px 20px}
+    .ps-tiers.pseg{--seg-h:40px;--seg-w:minmax(0,1fr);display:grid;margin-bottom:16px;background:#1F1F23} .ps-tiers.pseg button{color:#B4B4BC} .ps-tiers.pseg button[aria-checked=true]{color:#fff} .ps-tiers .pseg-pill::before{background:#3F3F46}
+    .ps-price{margin:0;font-size:14px;line-height:1.4;color:#C9C9CF} .ps-price b{font-size:20px;font-weight:700;letter-spacing:-.01em;color:#fff;font-variant-numeric:tabular-nums}
+    .ps-quick{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none} .ps-quick li{padding:4px 10px;border-radius:999px;border:1px solid var(--pc-plan-line);background:var(--pc-plan);font-size:12px;line-height:1.4;font-weight:500;color:#F4F4F5}
+    .ps-text{margin:12px 0 0;font-size:14px;line-height:1.5;color:#C9C9CF}
+    .ps h3{margin:20px 0 10px;font-size:14px;line-height:1.35;font-weight:600;color:#fff}
+    .ps-specs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0} .ps-specs>div{display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 10px;align-content:start;padding:11px 12px;border-radius:12px;background:#1A1A1E}
+    .ps-specs>div:last-child:nth-child(odd){grid-column:1/-1}
+    .ps-specs svg{grid-row:1/3;color:#A1A1AA} .ps-specs dt{font-size:12px;line-height:1.45;color:#A9A9B1} .ps-specs dd{margin:0;font-size:13.5px;line-height:1.4;font-weight:600;color:#F4F4F5} .ps-specs small{display:block;font-size:12px;font-weight:400;color:#A9A9B1}
+    .ps-feats{display:grid;gap:8px;margin:0;padding:0;list-style:none} .ps-feats li{display:flex;gap:8px;font-size:14px;line-height:1.45;color:#E4E4E7} .ps-feats svg{flex:none;margin-top:2px;color:var(--pc-accent)}
+    .ps-terms{margin-top:20px;padding:14px;border-radius:12px;border:1px solid rgba(239,68,68,.2);background:rgba(239,68,68,.05)} .ps-terms h3{margin:0 0 10px}
+    .ps-terms ol{display:grid;gap:9px;margin:0;padding:0;list-style:none;counter-reset:t} .ps-terms li{counter-increment:t;position:relative;padding-left:24px;font-size:13.5px;line-height:1.5;color:#D4D4D8} .ps-terms li b{color:#fff;font-weight:600}
+    .ps-terms li::before{content:counter(t) ".";position:absolute;left:2px;font-weight:600;color:#FCA5A5}
+    .ps-foot{flex:none;padding:0 20px 20px} .ps-foot .pc-sum{margin-bottom:8px}
+    .ps-swap{animation:pdpIn .15s ease-out}
+    @media(max-width:640px),(hover:none) and (pointer:coarse){
+      .ps[open]{place-items:end center}
+      /* the shadow below is the sheet's own colour: pulling it up never shows a gap */
+      .ps-card{width:100%;max-width:600px;max-height:92%;border-radius:24px 24px 0 0;border-bottom:0;box-shadow:0 200px 0 #121215}
+      .ps-top,.ps-foot{touch-action:none;user-select:none;-webkit-user-select:none} .ps-body{padding:14px 16px 16px;touch-action:pan-y}
+      .ps-grip{display:block;width:36px;height:4px;margin:8px auto 0;border-radius:99px;background:#5A5A61}
+      .ps-head{padding:10px 12px 12px 16px} .ps-foot{padding:0 16px max(12px,env(safe-area-inset-bottom))}
+      .ps-hint{margin:8px 0 0;font-size:12px;line-height:1.4;text-align:center;color:#8E8E96}
+      .pcard[data-away]{transform:scale(.97)}
+    }
+    @media(hover:none) and (pointer:coarse){.ps-hint{display:block}}
+    @media(prefers-reduced-motion:reduce){.ps-swap{animation:none}.ps *{transition:none!important}.pcard[data-away]{transform:none}}
     /* Product page (store/src/product-page.jsx, /products/<slug>). Dark cards in both themes, like the product cards.
        Plan changes fade in with opacity + transform only. */
     .pdp.page{padding-top:28px;padding-bottom:80px}

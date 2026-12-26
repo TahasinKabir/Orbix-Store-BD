@@ -57,3 +57,13 @@ export const Seg = memo(function Seg({ items, value, onValueChange, className = 
       onClick={() => onValueChange(x.value)}>{x.label}</button>)}
   </div>;
 });
+
+export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Puts a class on <html> while at least one window needs it: om-lock stops the page scrolling, om-dim darkens the strip kept
+ *  for the scrollbar, which a dialog cannot cover. */
+const holds = {};
+export const holdClass = c => { holds[c] = (holds[c] || 0) + 1; document.documentElement.classList.add(c);
+  return () => { if (!--holds[c]) document.documentElement.classList.remove(c); }; };
+
+/** "**bold**" in the terms */
+export const Rich = ({ text }) => text.split('**').map((x, i) => i % 2 ? <b key={i}>{x}</b> : x);
