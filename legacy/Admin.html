@@ -1795,6 +1795,9 @@
       GPT:    { requiresBillingAddress: true, accountEmail: true },
     },
   };
+  /** Extras a store order was charged for (CONFIG.ADDONS in Code.gs): [{ key, name, price }] */
+  const addonsOf = r => (CFG.addons || []).filter(x => Number(r[x.key]) > 0).map(x => ({ key: x.key, name: x.name, price: Number(r[x.key]) }));
+  const addonSum = r => addonsOf(r).reduce((n, x) => n + x.price, 0);
   const itemChosen = it => !!(it.service || it.other);
   function fieldsFor(it){
     const p = productByName(it.service);
@@ -2309,7 +2312,7 @@
             ${it.other ? `<input data-k="service" value="${esc(it.service)}" placeholder="Product / website name" style="margin-top:6px">` : ''}</div>`;
       if (it.addon) return `
       <div class="item oline${stagger ? ' ol-stag' : ''}" data-i="${i}">${head}
-        <div class="muted ol-hint">One-time extra the customer picked. Not part of renewals. <a href="#" data-mails>Assign one in Ready Mails</a> after you create the order.</div>
+        <div class="muted ol-hint">One-time extra the customer picked. Not part of renewals.${it.addon === 'readyEmail' ? ' <a href="#" data-mails>Assign one in Ready Mails</a> after you create the order.' : ''}</div>
         <div class="grid g2"><div class="field"><label>Costing Price (${cur})</label><input type="number" min="0" step="0.01" data-k="cost" value="${esc(it.cost)}" placeholder="0"></div>
           <div class="field"><label>Selling Price (${cur})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}"></div></div></div>`;
       if (!chosen) return `
@@ -2435,7 +2438,7 @@
     INV.discount = r2c(sub * pct / 100);                     // % of the subtotal → amount the server stores
     // Coupon, referral discount or reward on the store order being billed. Shown here; the server works it out again (adminCreateInvoice).
     const promo = INV.promo && INV.promo.cid === INV.cid ? INV.promo : null;
-    const promoAmt = promo ? promoOff(promo, Math.min(INV.items.reduce((s, it) => s + (it.addon ? 0 : Number(it.price) || 0), 0), promo.price))   /* not on the ready-made email */ : 0;
+    const promoAmt = promo ? promoOff(promo, Math.min(INV.items.reduce((s, it) => s + (it.addon ? 0 : Number(it.price) || 0), 0), promo.price))   /* not on the extras */ : 0;
     const c = calc(sub, r2c(INV.discount + promoAmt), INV.method);
     if (INV.payStatus === 'due') INV.paid = 0;
     if (INV.payStatus === 'full') INV.paid = c.total;
@@ -3427,11 +3430,11 @@
     $('#reqCountTxt').textContent = `${list.length} of ${D.requests.length} request(s)`;
     $('#reqClear').classList.toggle('hidden', !(REQ_Q || REQ_P || REQ_T || REQ_LIVE || dateOn(REQ_D) || REQ_F === 'Done'));
     // Clean rows: order, customer, product / plan, price, status, View + one main action. Emails, CID, payment, Email live in View.
-    const emailTag = r => Number(r.readyEmail) ? '<div style="margin-top:4px"><span class="tag-co-sm" style="margin-left:0">+ Ready-made email</span></div>' : '';
+    const addonTags = r => addonsOf(r).map(x => `<div style="margin-top:4px"><span class="tag-co-sm" style="margin-left:0">+ ${esc(x.name)}</span></div>`).join('');
     const reqRow = r => `<tr class="${isVendor(r) ? 'req-vendor' : ''}">
           <td class="nowrap oid-col"><div class="oid-stack">${r.orderId ? oidTag(r.orderId) : `<b class="mono">${esc(r.requestId)}</b>`}<div class="muted" style="font-size:11px">${esc(String(r.date || '').slice(0, 10))}</div></div></td>
           <td><div class="row req-who">${isCompanyReq(r) ? `<b>${esc(r.name)}</b><span class="tag-co-sm">Company</span>` : isVendor(r) ? `<b>${esc(r.accountEmail)}</b><span class="tag-co-sm">Vendor</span>` : `<b>${esc(r.name)}</b>${isCoOrder(r) ? '<span class="tag-co-sm">Company</span>' : ''}`}${demoTag(r)}</div></td>
-          <td>${isCompanyReq(r) ? svcCell(r.product || 'Claude').replace(/<b>[^<]*<\/b>/, () => `<b>${esc(coLabel(r))}</b>`) : isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : svcCell(r.product, r.plan) + emailTag(r)}</td>
+          <td>${isCompanyReq(r) ? svcCell(r.product || 'Claude').replace(/<b>[^<]*<\/b>/, () => `<b>${esc(coLabel(r))}</b>`) : isVendor(r) ? `<b>${esc(coLabel(r))}</b>` : svcCell(r.product, r.plan) + addonTags(r)}</td>
           <td class="right nowrap">${isVendor(r) ? payDot(r) : ''}${reqMoney(r)}</td>
           <td>${badge(r.status)}</td>
           <td class="nowrap"><div class="live-cell">${liveAllowed(r) ? `<span class="ch-mini" title="Order source: ${esc(reqChannel(r))}">${chIcon(reqChannel(r))}</span>` : ''}${liveBtn(r)}</div></td>
@@ -3548,7 +3551,7 @@
     const feeCost = r.feeCost !== '' && r.feeCost != null ? Number(r.feeCost) || 0 : Math.round(sell * (Number(mm.costPct) || 0)) / 100;
     const total = r.promoType ? reqTotal(r) : Number(r.total) || sell + fee, net = r.profit !== '' && r.profit != null ? Number(r.profit) : sell - cost + fee - feeCost;
     const row = (k, v, cls = '') => `<div class="sumrow ${cls}"><span>${k}</span><span>${v}</span></div>`;
-    const mailAdd = Number(r.readyEmail) || 0, mailFree = (D.readyMails || []).filter(x => x.status === 'Available').length;   // the customer asked for a ready-made email
+    const extras = addonsOf(r), extra = addonSum(r), mailFree = (D.readyMails || []).filter(x => x.status === 'Available').length;
     const when = String(r.date || '');
     const m = modal(`<div class="row between"><div><h3 style="margin:0" class="row">${r.orderId ? oidTag(r.orderId, 'lg') : esc(r.requestId)} ${badge(r.status)}</h3>
         <div class="muted">${r.orderId ? 'Request ' + esc(r.requestId) + ' · ' : ''}Requested ${esc(when.slice(0, 10))}${when.length > 10 ? ' at ' + esc(time12(when.slice(11, 16))) : ''}</div></div>
@@ -3558,13 +3561,13 @@
           ${row('Name', esc(c.name || r.name))}${row('CID', copyVal(r.cid, 'CID', 'mono') || '—')}${phoneRow(row, c.whatsapp)}
           ${row('Contact', contactCell(Object.assign({}, c, { name: c.name || r.name })))}</div>
         <div class="item"><b>Request</b>
-          ${row('Product', svcName(r.product))}${row('Plan', esc(r.plan))}${mailAdd ? row('Ready-made email', `<b>Yes</b> · <a href="#" id="rvMails">${mailFree} available</a>`) : ''}
+          ${row('Product', svcName(r.product))}${row('Plan', esc(r.plan))}${extras.map(x => row(esc(x.name), `<b>Yes</b>${x.key === 'readyEmail' ? ` · <a href="#" id="rvMails">${mailFree} available</a>` : ''}`)).join('')}
           ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}${r.orderId ? row('Order ID', oidTag(r.orderId)) : ''}${billAddr ? row('Billing address', `<span class="cp">${esc(billAddr)}${copyBtn(billAddr, 'billing address')}</span>`) : ''}</div>
       </div>
       <div class="item"><b>Price breakdown</b>
-        ${row(off || mailAdd ? 'Plan price' : 'Selling price', money(sell - mailAdd))}
+        ${row(off || extra ? 'Plan price' : 'Selling price', money(sell - extra))}
         ${off ? row(`${esc(promoLabel(r))}${r.promoType === 'code' ? ` <span class="muted">· from ${esc(custOf(r.promoCid).name === '?' ? r.promoCid : custOf(r.promoCid).name)}</span>` : ''}`, `<span style="color:var(--pos)">− ${money(off)}</span>`) : ''}
-        ${mailAdd ? row('Ready-made email <span class="muted">· one time</span>', '+ ' + money(mailAdd)) : ''}
+        ${extras.map(x => row(esc(x.name) + ' <span class="muted">· one time</span>', '+ ' + money(x.price))).join('')}
         ${row('Costing price' + (feeCost ? ` <span class="muted">· ${money(cost)} + ${money(feeCost)} ${esc(pmLabel(r.method))} ${esc(mm.costPct ?? '')}%</span>` : ''), money(cost + feeCost))}
         ${fee ? row(`${pmLogo(r.method)}${esc(pmLabel(r.method))} fee (${esc(mm.fee ?? '')}%) <span class="muted">· paid by customer</span>`, '+ ' + money(fee)) : row(`${pmLogo(r.method)}${esc(pmLabel(r.method))} charge <span class="muted">· no extra fee</span>`, money(0))}
         ${row('Net profit' + (fee ? ` <span class="muted">· ${money(sell - off - cost)} base + ${money(fee - feeCost)} fee share</span>` : ''), `<b style="color:${net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(net)}</b>`)}
@@ -3604,10 +3607,10 @@
       const months = Number(r.months) || 1, dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
       renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
         notes: r.note ? 'Request note: ' + r.note : '',
-        promo: r.promoType ? { promoType: r.promoType, promoCode: r.promoCode, promoPct: r.promoPct, promoDiscount: r.promoDiscount, cid: r.cid, price: (Number(r.price) || 0) - (Number(r.readyEmail) || 0) } : null,
+        promo: r.promoType ? { promoType: r.promoType, promoCode: r.promoCode, promoPct: r.promoPct, promoDiscount: r.promoDiscount, cid: r.cid, price: (Number(r.price) || 0) - addonSum(r) } : null,
         items: [{ service: r.product, plan: String(r.plan || '').replace(/ · \d+ seats?$/, ''), qty: (String(r.plan || '').match(/ · (\d+) seats?$/) || [])[1] ? +String(r.plan).match(/ · (\d+) seats?$/)[1] : undefined, dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
-                  price: r2c((Number(r.price) || 0) - (Number(r.readyEmail) || 0)), cost: r.cost || '', details: r.note || '', accountEmail: '' },
-          ...(Number(r.readyEmail) ? [{ addon: true, service: 'Ready-made email', plan: '', price: Number(r.readyEmail), cost: '' }] : [])] });
+                  price: r2c((Number(r.price) || 0) - addonSum(r)), cost: r.cost || '', details: r.note || '', accountEmail: '' },
+          ...addonsOf(r).map(x => ({ addon: x.key, service: x.name, plan: '', price: x.price, cost: '' }))] });
       go('newinv');
     };
   }

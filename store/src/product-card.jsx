@@ -68,9 +68,9 @@ function SubscriptionPlanSelector({ p, title, plans, rows, k, onPick, onOpen }) 
 }
 
 export const SubscriptionSummary = ({ p, plan, o, from }) => {
-  const { seats, email, total } = orderSum(p, plan, o), ask = customPriced(plan), vat = vatNote(p, plan);
+  const { seats, addons, total } = orderSum(p, plan, o), ask = customPriced(plan), vat = vatNote(p, plan);
   return (
-    <div className="pc-sum"><span>{from && !ask ? 'Starts from' : 'Subscription total'}{seats > 1 && !ask ? <small>{seats} seats</small> : null}{email ? <small>with ready-made email</small> : null}</span>
+    <div className="pc-sum"><span>{from && !ask ? 'Starts from' : 'Subscription total'}{seats > 1 && !ask ? <small>{seats} seats</small> : null}{addons.map(x => <small key={x.key}>+ {x.name}</small>)}</span>
       <b className={ask ? 'pc-req' : ''} aria-live="polite">{ask ? ON_REQUEST : money(total)}{vat && <small className="pc-vat">{vat}</small>}</b></div>);
 };
 
