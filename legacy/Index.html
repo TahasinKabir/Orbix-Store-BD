@@ -260,6 +260,9 @@
        Plan changes fade in with opacity + transform only. */
     .pdp.page{padding-top:28px;padding-bottom:80px}
     .pdp-back{display:inline-flex;align-items:center;gap:7px;margin:0 0 16px -8px;padding:6px 8px;border-radius:8px;font-size:14px;font-weight:500;color:var(--muted);text-decoration:none!important}
+    .pdp-links .pdp-back{white-space:nowrap} @media (max-width:359px){.pdp-links .pdp-back{font-size:12px}}
+    .pdp-links{display:flex;align-items:center;justify-content:space-between;gap:12px} .pdp-links .pdp-back:last-child:not(:first-child){margin-right:-8px}
+    .pdp-more{padding:14px 0 16px;border-top:1px solid #26262B}
     .pdp-back:hover{color:var(--text)} .pdp-back:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
     .pdp-grid{display:grid;grid-template-columns:minmax(0,1fr) 384px;grid-template-rows:auto 1fr;gap:16px 20px;align-items:start}
     .pdp-main{display:grid;gap:16px;min-width:0} .pdp-sum{grid-column:2;grid-row:1/3}

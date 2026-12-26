@@ -3,9 +3,10 @@
  * Styles: "Product page" in legacy/Index.html (.pdp-*), plan rows and buttons shared with the cards (.pc-*). */
 import { memo, useEffect, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
-import { planWords, ProductPlanRow, SubscriptionAction, SubscriptionSummary } from './product-card.jsx';
+import { Tick } from './plan-sheet.jsx';
+import { ANY_PLAN, planWords, ProductPlanRow, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
 import { productTabs, productsConfig } from './products-config.js';
-import { askHref, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
+import { askHref, durText, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
 
 const NO_PRICE = { months: 1, isCustomPrice: true };   // a plan with no saved price yet
 
@@ -30,13 +31,13 @@ const Ribbon = memo(function Ribbon({ ribbon: [light, main, shade] }) {
     </svg>);
 });
 
-const Banner = ({ p, cfg, title, pill }) => (
-  <header className="pdp-banner" style={{ '--pdp-glow': cfg.banner.glow }}>
-    <Ribbon ribbon={cfg.banner.ribbon} />
+const Banner = ({ p, cfg, brand, pill }) => (
+  <header className="pdp-banner" style={{ '--pdp-glow': cfg.banner ? cfg.banner.glow : brand.glow }}>
+    <Ribbon ribbon={cfg.banner ? cfg.banner.ribbon : [brand.accent, brand.glow, brand.mid]} />
     <span className="pdp-tile" aria-hidden="true"><ProductLogo name={p.name} image={p.image} /></span>
     <div className="pdp-id">
-      <div className="pdp-title"><h1>{title}</h1><span className="pdp-pill" key={pill}>{pill}</span></div>
-      <p>{cfg.subtitle}</p>
+      <div className="pdp-title"><h1>{brand.title}</h1><span className="pdp-pill" key={pill}>{pill}</span></div>
+      <p>{cfg.subtitle || `${brand.tagline.replace(/\.$/, '')} · ${brand.category}`}</p>
     </div>
   </header>);
 
@@ -49,8 +50,9 @@ const PlanDetails = ({ plan, about, cid, onOrder }) => {
       <div className="pdp-in">
         <h2>Plan Details</h2>
         <dl key={plan.id} className="pdp-swap">
-          {plan.specs.map(([k, v, more]) => <div key={k}><dt>{k}</dt><dd>{v}{more && <small>{more}</small>}</dd></div>)}
+          {plan.specs.map(([k, v, more]) => <div key={k}><dt>{k}</dt><dd>{v.replace('{time}', durText(saved.months))}{more && <small>{more}</small>}</dd></div>)}
         </dl>
+        {saved.features && saved.features.length > 0 && <div key={plan.id + 'f'} className="pdp-more pdp-swap"><h2>What's included</h2><ul className="ps-feats">{saved.features.map(f => <li key={f}><Tick />{f}</li>)}</ul></div>}
         <SubscriptionSummary plan={saved} />
         <SubscriptionAction plan={saved} about={about} cid={cid} onOrder={onOrder} />
         <a className="pdp-wa" target="_blank" rel="noopener noreferrer" href={askHref(about, cid)} aria-label={`Chat with our team about ${about} on WhatsApp`}>
@@ -60,8 +62,9 @@ const PlanDetails = ({ plan, about, cid, onOrder }) => {
 };
 
 /** first = name of the plan chosen on the product's card, so the page opens on it */
-export function ProductPage({ slug, p, loading, first, cid, onBack, onOrder }) {
+export function ProductPage({ slug, p: product, site, loading, first, cid, onBack, onOrder }) {
   const cfg = productsConfig[slug], uid = useId(), group = useId();
+  const p = product && !product.plans.length ? { ...product, plans: ANY_PLAN } : product;   // nothing saved yet: one "on request" plan
   const title = p ? productBrand(p.name).title : '';
   const tabs = p ? productTabs(cfg, p) : [];
   const [tabKey, setTab] = useState(() => {
@@ -82,13 +85,13 @@ export function ProductPage({ slug, p, loading, first, cid, onBack, onOrder }) {
 
   const tab = tabs.find(x => x.key === tabKey) || tabs[0];
   const plan = tab.plans.find(x => x.id === picks[tab.key]) || tab.plans.find(x => x.badge) || tab.plans[0];
-  const about = `${title} ${tab.about} (${plan.title})`;
+  const about = tabAbout(product, tab, plan, plan.saved);
   return (
     <main className="shell page pdp viewfade" style={productBrand(p.name).vars}>
-      {back}
+      <div className="pdp-links">{back}{site && <a className="pdp-back" href={site} target="_blank" rel="noopener noreferrer">Official website <span aria-hidden="true">↗</span></a>}</div>
       <div className="pdp-grid">
         <div className="pdp-main">
-          <Banner p={p} cfg={cfg} title={title} pill={tab.pill} />
+          <Banner p={p} cfg={cfg} brand={productBrand(p.name)} pill={tab.pill} />
           {tabs.length > 1 && <Seg className="pdp-tabs" tabs={uid} aria-label="Account type" value={tab.key} onValueChange={setTab}
             items={tabs.map(t => ({ value: t.key, label: <span>{t.label}{t.labelMore && <i> {t.labelMore}</i>}</span> }))} />}
           <section className="pdp-card pdp-in" {...(tabs.length > 1 ? { id: uid + '-panel', role: 'tabpanel', 'aria-labelledby': uid + '-tab-' + tab.key } : {})}>
@@ -100,10 +103,10 @@ export function ProductPage({ slug, p, loading, first, cid, onBack, onOrder }) {
           </section>
         </div>
         <PlanDetails plan={plan} about={about} cid={cid} onOrder={() => onOrder(p, plan.saved)} />
-        <section className="pdp-card pdp-in pdp-terms">
+        {plan.terms.length > 0 && <section className="pdp-card pdp-in pdp-terms">
           <h2>Terms and Conditions</h2>
           <ol key={plan.terms === tab.plans[0].terms ? tab.key : plan.id} className="pdp-swap">{plan.terms.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ol>
-        </section>
+        </section>}
       </div>
     </main>);
 }

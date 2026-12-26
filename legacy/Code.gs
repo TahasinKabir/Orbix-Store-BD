@@ -133,7 +133,7 @@ const CONFIG = {
   CATALOG_REV: '2026-12-20c',
   PRODUCT_CATALOG: [
     { match: /^netflix$/i, name: 'Netflix', category: 'OTT', url: 'https://www.netflix.com', plans: [
-      ['Single Screen', 1, 350], ['TV', 1, 450],
+      ['Shared Profile', 1, 270], ['Single Screen', 1, 350], ['TV', 1, 450],
       // Personal plans. Their costing prices are saved in Admin → Products only (this file is public); plans keep them by name.
       ['Full Account Mobile', 1, 476], ['Full Account Basic', 1, 600], ['Full Account Standard', 1, 1124], ['Full Account Premium', 1, 1455],
       // The general plan from before those four: kept for renewing old orders, hidden on the store (storePlans in products-config.js)
@@ -172,7 +172,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.95';
+const SERVER_VERSION = '3.96';
 
 const SHEETS = {
   CUSTOMERS: {

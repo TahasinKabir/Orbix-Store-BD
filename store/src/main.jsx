@@ -14,7 +14,7 @@ import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
 import { productTitle } from './product-brands.js';
-import { planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
+import { firstPlan, planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
 import { askHref, customPriced, durText, holdClass, Html, Ico, minSeats, planAbout, planType, ProductLogo, reducedMotion, Seg, wa, WaIcon } from './shared.jsx';
 import { Button, Glass, Input, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
 
@@ -373,8 +373,8 @@ function App() {
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
     </main>}
-    {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} p={pageProduct} loading={!catalog && !catErr}
-      first={pageProduct && (pageProduct.plans[sel[pageProduct.productId] || 0] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
+    {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} p={pageProduct} site={pageProduct ? plansUrl(pageProduct) : ''} loading={!catalog && !catErr}
+      first={pageProduct && (pageProduct.plans[sel[pageProduct.productId] ?? firstPlan(pageProduct)] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
     {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')}
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
@@ -387,8 +387,8 @@ function App() {
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
     <LoginModal open={cidOpen} onOpenChange={setCidOpen} onLogin={signIn} onDone={onLoggedIn} onRegister={openRegister} />
-    <PlanSheet p={sheet && view === 'home' && catalog ? catalog.find(p => p.productId === sheet) : null} k={sel[sheet] || 0} cid={me ? me.cid : ''} onClose={closeSheet} onPick={onPick} onOrder={onOrder} />
-    <DetailSheet p={detail} k={detail ? sel[detail.productId] || 0 : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
+    <PlanSheet p={sheet && view === 'home' && catalog ? catalog.find(p => p.productId === sheet) : null} k={sel[sheet]} cid={me ? me.cid : ''} onClose={closeSheet} onPick={onPick} onOrder={onOrder} />
+    <DetailSheet p={detail} k={detail ? sel[detail.productId] ?? firstPlan(detail) : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
     {order && <OrderModal key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
       onLogin={() => openLogin()} onLogout={signOut} onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
     <ReviewModal open={reviewOpen} onOpenChange={setReviewOpen} cid={myCid} />
@@ -682,7 +682,7 @@ const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, se
         <div className="pgrid">
           {err ? <div className="empty">{err}</div>
             : !catalog ? [0, 1, 2, 3].map(i => <div key={i} className="ph-card" />)
-            : list.length ? list.map(p => <ProductCard key={p.productId} p={p} k={Math.min(sel[p.productId] || 0, Math.max(0, p.plans.length - 1))}
+            : list.length ? list.map(p => <ProductCard key={p.productId} p={p} k={Math.min(sel[p.productId] ?? firstPlan(p), Math.max(0, p.plans.length - 1))}
                 onPick={onPick} onOrder={onOrder} onDetail={onDetail} onOpen={onOpen} away={open === p.productId} cid={cid} />)
             : <div className="empty">No products match. <a href="#" onClick={e => { e.preventDefault(); setQ(''); setCat('all'); }}>Show all products</a> or message us on WhatsApp.</div>}
         </div>
@@ -1399,7 +1399,7 @@ const MFS_FEE = 0.0185;
 const round2 = n => Math.round(n * 100) / 100;
 /** What the buyer gets: seats, the kind of account named by the plan ("Full Account", "Family"), else one account per email */
 const coAccountType = pl => { if (pl.perSeat) return 'Team (one seat per email)';
-  const m = /full account|single screen|two-person|personal|shared|individual|family|student|duo|team|tv\b/i.exec(pl.type || pl.name || '');
+  const m = /full account|single screen|shared profile|two-person|personal|shared|individual|family|student|duo|team|tv\b/i.exec(pl.type || pl.name || '');
   return m ? (m[0].toLowerCase() === 'tv' ? 'TV' : m[0].replace(/\b[a-z]/g, c => c.toUpperCase())) : 'One account per email'; };
 /** Summary of the chosen product and plan, under the two dropdowns */
 function CoDetails({ prod, plan, count, fee, total, cid }) {
