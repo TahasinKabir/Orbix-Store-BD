@@ -1,5 +1,5 @@
 /* Issue Tracker page (/issues): report a problem, get an Issue ID, and chat with Orbix Support on the website.
- * Server: lib/issues.js. An issue opens only with its private key, never with the Issue ID, phone or CID alone. The key is saved on this
+ * Server: lib/issues.js. A WhatsApp number finds its issues (ID, product, status); a chat opens only with its private key. The key is saved on this
  * device (ISSUES_KEY) and in the private link /issues/ISS-001#key; it is taken out of the address bar as soon as the page has read it. */
 /* global errMsg, toast */
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -138,19 +138,39 @@ function Report({ catalog, Picker, phone, onDone }) {
   </form>;
 }
 
-/* ---------- issues on this device ---------- */
-function Mine({ onOpen }) {
-  const [list, setList] = useState(null);
+/* ---------- issues on this device, and issues found by WhatsApp number ---------- */
+/** x comes from /mine (this device: with the last message) or from /find (by number: no message, its chat may not open here) */
+const Row = ({ x, onOpen }) => <button type="button" className={'is-row' + (x.unread ? ' unread' : '')} onClick={() => onOpen(x.id)}>
+  <span className="is-r1"><b className="mono">{x.id}</b><Status s={x.status} /><span className="is-ago">{ago(x.updated)}</span></span>
+  {x.product && <span className="is-r2"><ProductLogo name={x.product} size={18} />{x.product}</span>}
+  <span className="is-r3">{x.unread && <i className="is-dot" role="img" aria-label="New reply" />}<span>{x.preview === undefined ? 'Reported from another device' : (x.previewFrom === 'support' ? 'Orbix Support: ' : '') + x.preview}</span></span>
+</button>;
+function Mine({ onOpen, phone, look, setLook }) {
+  const [list, setList] = useState(null), [number, setNumber] = useState(look ? look.number : phone || ''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const touched = useRef(!!look);
   usePoll(() => loadMine().then(setList, () => setList(l => l || [])), 10000);
+  const find = async n => {
+    if (n.replace(/\D/g, '').length < 10) return setErr('Enter your WhatsApp number, for example 017XXXXXXXX.');
+    setErr(''); setBusy(true);
+    try { setLook({ number: n.trim(), issues: (await call('/find', { body: { whatsapp: n } })).issues }); }
+    catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+  };
+  useEffect(() => { if (phone && !touched.current) { touched.current = true; setNumber(phone); find(phone); } }, [phone]);   // signed in: found without typing
+  const clear = () => { setLook(null); setNumber(''); setErr(''); };
+  const own = new Map((list || []).map(x => [x.id, x])), rows = look ? look.issues.map(x => own.get(x.id) || x) : list;
   return <section className="is-mine" aria-labelledby="isMineH">
     <h2 id="isMineH">Your issues</h2>
-    {!list ? <div className="is-list"><div className="is-row"><span className="sk" style={{ width: '60%', height: 14 }} /></div></div>
-      : !list.length ? <div className="is-none muted">Issues you report from this device show up here, with every reply from Orbix Support.</div>
-      : <div className="is-list">{list.map(x => <button type="button" className={'is-row' + (x.unread ? ' unread' : '')} key={x.id} onClick={() => onOpen(x.id)}>
-        <span className="is-r1"><b className="mono">{x.id}</b><Status s={x.status} /><span className="is-ago">{ago(x.updated)}</span></span>
-        {x.product && <span className="is-r2"><ProductLogo name={x.product} size={18} />{x.product}</span>}
-        <span className="is-r3">{x.unread && <i className="is-dot" role="img" aria-label="New reply" />}<span>{x.previewFrom === 'support' ? 'Orbix Support: ' : ''}{x.preview}</span></span>
-      </button>)}</div>}
+    <form className="is-find" noValidate onSubmit={e => { e.preventDefault(); if (!busy) find(number); }}>
+      <label className="flabel" htmlFor="isFind">Find by WhatsApp number</label>
+      <div><input id="isFind" className="is-in" type="tel" inputMode="tel" autoComplete="tel" placeholder="017XXXXXXXX" value={number} onChange={e => { touched.current = true; setNumber(e.target.value); }} />
+        <button type="submit" className="btn" disabled={busy}>{busy ? 'Finding…' : 'Find'}</button></div>
+      <Err>{err}</Err>
+    </form>
+    {look && <div className="is-found" role="status"><span>{look.issues.length ? `${look.issues.length} ${look.issues.length === 1 ? 'issue' : 'issues'} for ${look.number}` : `No issues found for ${look.number}`}</span>
+      <button type="button" className="is-link" onClick={clear}>Clear</button></div>}
+    {!rows ? <div className="is-list"><div className="is-row"><span className="sk" style={{ width: '60%', height: 14 }} /></div></div>
+      : rows.length ? <div className="is-list">{rows.map(x => <Row key={x.id} x={x} onOpen={onOpen} />)}</div>
+      : <div className="is-none muted">{look ? 'Check the number, or report a new issue with it.' : 'Issues you report from this device show up here, with every reply from Orbix Support.'}</div>}
   </section>;
 }
 
@@ -173,17 +193,17 @@ const Bubble = memo(function Bubble({ id, m, first, onReady }) {
         <small>{clock(m.at)}</small></div>}</>;
 });
 function Thread({ id, isNew, onBack }) {
-  const [issue, setIssue] = useState(null), [msgs, setMsgs] = useState(null), [gone, setGone] = useState(''), [err, setErr] = useState('');
+  const [issue, setIssue] = useState(null), [msgs, setMsgs] = useState(null), [gone, setGone] = useState(false), [err, setErr] = useState('');
   const [text, setText] = useState(''), [busy, setBusy] = useState(false);
   const s = useShot(), log = useRef(null), ta = useRef(null), last = useRef(0), low = useRef(true);
   const load = useCallback(async () => {
-    if (!keyOf(id)) return setGone('This issue can only be opened on the device that reported it, or with its private link.');
+    if (!keyOf(id)) return setGone(true);
     try {
       const d = await call(`/${id}?after=${last.current}`, { key: keyOf(id) });
-      setIssue(o => o && o.status === d.issue.status && o.updated === d.issue.updated ? o : d.issue); setGone('');
+      setIssue(o => o && o.status === d.issue.status && o.updated === d.issue.updated ? o : d.issue); setGone(false);
       setMsgs(l => { const have = new Set((l || []).map(m => m.id)), add = d.messages.filter(m => !have.has(m.id)); return l && !add.length ? l : (l || []).concat(add); });
       if (d.messages.length) last.current = Math.max(last.current, d.messages[d.messages.length - 1].id);
-    } catch (e) { if (e.status === 404) setGone(errMsg(e)); else if (!last.current) setErr(errMsg(e)); }
+    } catch (e) { if (e.status === 404) setGone(true); else if (!last.current) setErr(errMsg(e)); }
   }, [id]);
   usePoll(load, 2000);
   const down = useCallback(() => { const l = log.current; if (l && low.current) l.scrollTop = l.scrollHeight; }, []);
@@ -196,8 +216,8 @@ function Thread({ id, isNew, onBack }) {
     catch (x) { setErr(errMsg(x)); } finally { setBusy(false); ta.current && ta.current.focus({ preventScroll: true }); }
   };
   const back = <button className="back" type="button" onClick={onBack}><Ico d={HI.back} size={16} sw={2} />All issues</button>;
-  if (gone) return <>{back}<div className="card is-gone"><h2>{id} can't be opened here</h2><p className="muted">{gone}</p>
-    <a className="btn line" target="_blank" rel="noopener noreferrer" href={wa(`Hi Orbix Store, I need help with my issue ${id}.`)}>Ask on WhatsApp</a></div></>;
+  if (gone) return <>{back}<div className="card is-gone"><h2>This chat can't be opened here</h2><p className="muted">To keep your messages private, {id} opens only on the device that reported it, or with its private link. You can also continue on WhatsApp.</p>
+    <a className="btn line" target="_blank" rel="noopener noreferrer" href={wa(`Hi Orbix Store, I need help with my issue ${id}.`)}>Continue on WhatsApp</a></div></>;
   return <>{back}
     {isNew && <div className="is-ok" role="status"><div><b>We got it. Your Issue ID is {id}.</b><span>Orbix Support will reply right here. This chat is saved on this device. To open it on another one, keep its private link.</span></div>
       <button type="button" className="btn line sm" onClick={() => copy(linkOf(id), 'Private link copied')}>Copy private link</button></div>}
@@ -222,6 +242,7 @@ function Thread({ id, isNew, onBack }) {
 /** id = open conversation ('' = the page itself). Picker = the store's product dropdown (main.jsx). phone = the signed-in customer's number */
 export const Issues = memo(function Issues({ id, onOpen, onHome, catalog, Picker, phone }) {
   const [fresh, setFresh] = useState('');             // just reported on this visit
+  const [look, setLook] = useState(null);            // last search by number, kept while a chat is open
   const done = useCallback(n => { setFresh(n); onOpen(n); }, [onOpen]);
   return <main className="shell page widepage issues viewfade">
     <div key={id} className={reducedMotion() ? '' : 'tabfade'}>
@@ -229,7 +250,7 @@ export const Issues = memo(function Issues({ id, onOpen, onHome, catalog, Picker
         <button className="back" type="button" onClick={onHome}><Ico d={HI.back} size={16} sw={2} />Back to store</button>
         <h1>Issue Tracker</h1>
         <p className="lead">Something not working? Tell us here and chat with Orbix Support until it's fixed.</p>
-        <div className="is-grid"><Report catalog={catalog} Picker={Picker} phone={phone} onDone={done} /><Mine onOpen={onOpen} /></div></>}
+        <div className="is-grid"><Report catalog={catalog} Picker={Picker} phone={phone} onDone={done} /><Mine onOpen={onOpen} phone={phone} look={look} setLook={setLook} /></div></>}
     </div>
   </main>;
 });
