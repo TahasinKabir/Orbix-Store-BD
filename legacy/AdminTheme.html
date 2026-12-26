@@ -1263,9 +1263,15 @@ body:has(.iss-dr) #nfPops{right:500px}   /* pop-ups never cover the reply box */
 .iss-pic{display:block;margin:-4px -8px;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--hover);cursor:zoom-in} .iss-pic+p{margin-top:12px} .iss-pic img{display:block;max-width:100%;max-height:300px;min-width:120px;min-height:80px}
 .iss-pic:focus-visible{outline:2px solid var(--accent)} .iss-full{display:block;max-width:100%;max-height:76vh;margin:14px auto 0;border-radius:12px}
 .iss-m.new,.iss-sys.new{animation:issMsg 180ms cubic-bezier(.16,1,.3,1) both} @keyframes issMsg{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.iss-f{flex:none;display:flex;align-items:flex-end;gap:8px;padding:12px 18px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.iss-f{flex:none;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:12px 18px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .iss-f textarea{flex:1;min-width:0;min-height:42px;max-height:150px;resize:none;border-radius:20px;padding:10px 15px;line-height:1.4;font-family:inherit;font-size:14px}
 .iss-f .btn{flex:none;width:42px;height:42px;padding:0;border-radius:50%;display:grid;place-items:center} .iss-f .btn svg{width:19px;height:19px} .iss-f.busy .btn{opacity:.5;pointer-events:none}
+.iss-f .iss-clip{width:36px;margin:0 -2px 0 -8px;color:var(--muted)} .iss-f .iss-clip:hover{color:var(--text)} .iss-f .iss-clip svg{width:21px;height:21px}
+.iss-att{flex:1 0 100%;display:flex;align-items:center;gap:10px;min-width:0;box-sizing:border-box;padding:8px 8px 8px 10px;border:1px solid var(--line2);border-radius:14px;font-size:13px} .iss-att[hidden]{display:none}
+.iss-att img{flex:none;width:40px;height:40px;object-fit:cover;border-radius:8px} .iss-att .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500} .iss-att small{flex:none;color:var(--muted)} .iss-att .btn{margin-left:auto;width:30px;height:30px} .iss-att .btn svg{width:14px;height:14px}
+.iss-fi{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:color-mix(in srgb,currentColor 12%,transparent)} .iss-fi svg{width:19px;height:19px}
+.iss-file{display:flex;align-items:center;gap:10px;max-width:100%;margin:-1px -4px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer} .iss-file+p{margin-top:8px} .iss-file>span:last-child{min-width:0} .iss-file b{display:block;overflow-wrap:anywhere;font-weight:500} .iss-file:hover b{text-decoration:underline} .iss-file small{padding:0;color:inherit;opacity:.65} .iss-file:disabled{opacity:.5} .iss-file:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:10px}
+.iss-panel.drop .iss-log{outline:2px dashed var(--accent);outline-offset:-8px} .iss-tbl .tag-del{margin-top:6px} .iss-h>.tag-del{align-self:flex-start;margin:0}
 @media(max-width:900px){.iss-seg{max-width:100%;overflow-x:auto;scrollbar-width:none} .iss-seg::-webkit-scrollbar{display:none}}
 @media(max-width:600px){
   .iss-kpi{grid-template-columns:1fr 1fr;gap:10px} .iss-seg .cd-seg-opt{flex:1 0 auto;gap:4px;padding:0 6px;font-size:12px} .iss-seg .cd-seg-opt .n{font-size:11px}

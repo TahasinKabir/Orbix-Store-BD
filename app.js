@@ -311,7 +311,7 @@ app.get('/api/live-sales', async (req, res) => {
 });
 
 /* ------------------------- admin notifications -------------------------
- * GET /api/admin-live           →  {"ok":true,"v":<newest log id>,"issues":<newest Issue Tracker revision>}   polled by the admin panel every few seconds
+ * GET /api/admin-live           →  {"ok":true,"v":<newest log id>,"issues":<newest Issue Tracker revision>,"issueCount":<issues left>}   polled by the admin panel every few seconds
  * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
@@ -329,8 +329,8 @@ app.get('/api/admin-live', async (req, res) => {
   try {
     if (!(await adminSession(req, res))) return;
     await maybePurge();
-    const { rows } = await getPool().query('SELECT (SELECT coalesce(max(id), 0) FROM activity_log)::text AS v, (SELECT coalesce(max(rev), 0) FROM issues)::int AS issues');
-    res.json({ ok: true, v: rows[0].v, issues: rows[0].issues });
+    const { rows } = await getPool().query('SELECT (SELECT coalesce(max(id), 0) FROM activity_log)::text AS v, (SELECT coalesce(max(rev), 0) FROM issues)::int AS issues, (SELECT count(*) FROM issues)::int AS n');
+    res.json({ ok: true, v: rows[0].v, issues: rows[0].issues, issueCount: rows[0].n });
   } catch (e) { console.error('[admin-live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 app.get('/api/admin-notifications', async (req, res) => {
@@ -358,9 +358,10 @@ app.use('/api/admin-issues', issues.adm);
  *   - at most once an hour on live traffic (store /api/live and admin /api/admin-live polls):
  *     the first poll after the hour claims PURGE_TICK in app_cache atomically, so only one request runs it
  *   - in dailyJob and on every admin panel load/refresh (adminDashboard)
- * The same run deletes renewal invoices left unpaid for 72 hours (purgeRenewalInvoices_).
+ * The same run deletes issues that were resolved 7 days ago (lib/issues.js) and renewal invoices left unpaid for 72 hours (purgeRenewalInvoices_).
  */
 async function runPurge() {
+  await issues.tidy();   // Issue Tracker: resolved for 7 days
   const { result } = await withStore(s => { call(s, 'purgeRenewalInvoices_', []); return call(s, 'purgeUnconvertedCustomers_', []); }, '');
   return result || 0;
 }
@@ -385,6 +386,7 @@ app.all('/api/cron/daily', async (req, res) => {
   if (!secret || !safeEq(given, secret)) return res.status(401).json({ ok: false, error: 'Unauthorized' });
   try {
     await ensureSchema();
+    await issues.tidy();
     const { store } = await withStore(s => call(s, 'dailyJob', []), baseUrl(req));
     res.json({ ok: true, emailsSent: store.sent });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: e.message }); }

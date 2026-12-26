@@ -251,6 +251,7 @@ CREATE TABLE IF NOT EXISTS requests (
   promo_discount numeric,
   coupon_id text NOT NULL DEFAULT '',
   ready_email numeric,
+  verify_fix numeric,
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS request_id text NOT NULL DEFAULT '';
@@ -293,6 +294,7 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_pct numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_discount numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS coupon_id text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS ready_email numeric;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS verify_fix numeric;
 CREATE TABLE IF NOT EXISTS expenses (
   expense_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -454,6 +456,7 @@ CREATE TABLE IF NOT EXISTS issues (
   preview text NOT NULL DEFAULT '', preview_from text NOT NULL DEFAULT 'customer', rev bigint NOT NULL,
   last_customer bigint NOT NULL DEFAULT 0, last_staff bigint NOT NULL DEFAULT 0, admin_seen bigint NOT NULL DEFAULT 0, customer_seen bigint NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE issues ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
 CREATE INDEX IF NOT EXISTS issues_rev_idx ON issues (rev);
 CREATE INDEX IF NOT EXISTS issues_whatsapp_idx ON issues (whatsapp);
 CREATE TABLE IF NOT EXISTS issue_messages (
@@ -463,6 +466,9 @@ CREATE INDEX IF NOT EXISTS issue_messages_issue_idx ON issue_messages (issue_id,
 CREATE TABLE IF NOT EXISTS issue_images (
   id bigserial PRIMARY KEY, issue_id int NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
   message_id bigint NOT NULL UNIQUE REFERENCES issue_messages(id) ON DELETE CASCADE, type text NOT NULL, data bytea NOT NULL);
+ALTER TABLE issue_images ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
+ALTER TABLE issue_images ADD COLUMN IF NOT EXISTS size int NOT NULL DEFAULT 0;
+UPDATE issue_images SET size = octet_length(data) WHERE size = 0;
 CREATE INDEX IF NOT EXISTS issue_images_issue_idx ON issue_images (issue_id);
 CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value text NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS app_cache (key text PRIMARY KEY, value text NOT NULL, expires_at timestamptz NOT NULL);

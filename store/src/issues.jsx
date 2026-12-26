@@ -63,13 +63,12 @@ function usePoll(fn, ms) {
   }, [ms]);
 }
 
-/* ---------- screenshots: made smaller here before sending (at most 1600 px, JPEG), which also drops the photo's location data ---------- */
+/* ---------- attachments: pictures are made smaller here before sending (at most 1600 px, JPEG), which also drops their location data ---------- */
 async function shrink(file) {
-  if (!/^image\//.test(file.type)) throw new Error('That file is not a picture. Use a JPG, PNG or WebP screenshot.');
   const url = URL.createObjectURL(file);
   try {
     const img = new Image(); img.src = url;
-    await img.decode().catch(() => { throw new Error('This picture could not be read. Use a JPG, PNG or WebP screenshot.'); });
+    await img.decode().catch(() => { throw new Error('This picture could not be read. Use a JPG, PNG or WebP picture.'); });
     const draw = (max, q) => {
       const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
@@ -80,18 +79,30 @@ async function shrink(file) {
     return out;
   } finally { URL.revokeObjectURL(url); }
 }
-function useShot() {
-  const [shot, setShot] = useState(''), [err, setErr] = useState('');
+const size = n => n < 1e6 ? Math.max(1, Math.round(n / 1000)) + ' KB' : (n / 1e6).toFixed(1) + ' MB';
+/** A chosen file, ready to send: { name, data, image } or { name, data, size } */
+async function readFile(f) {
+  if (/^image\//.test(f.type)) return { name: f.name || 'picture.jpg', image: true, data: await shrink(f) };
+  if (!/\.(pdf|docx|xlsx|txt|csv)$/i.test(f.name)) throw new Error('You can send pictures, PDF, Word (.docx), Excel (.xlsx), TXT and CSV files.');
+  if (f.size > 3e6) throw new Error('That file is too large. Please use one under 3 MB.');
+  if (!f.size) throw new Error('That file is empty.');
+  return { name: f.name, size: f.size, data: await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('That file could not be read.')); r.readAsDataURL(f); }) };
+}
+function useFile() {
+  const [file, setFile] = useState(null), [err, setErr] = useState('');
   const input = useRef(null);
-  const take = async f => { setErr(''); if (!f) return; try { setShot(await shrink(f)); } catch (e) { setErr(errMsg(e)); } };
-  const onPaste = e => { const f = [...(e.clipboardData && e.clipboardData.files || [])].find(x => /^image\//.test(x.type)); if (f) { e.preventDefault(); take(f); } };
-  const field = <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { take(e.target.files[0]); e.target.value = ''; }} />;
-  return { shot, err, field, onPaste, open: () => input.current.click(), clear: () => { setShot(''); setErr(''); } };
+  const take = async f => { setErr(''); if (!f) return; try { setFile(await readFile(f)); } catch (e) { setErr(errMsg(e)); } };
+  const onPaste = e => { const f = [...(e.clipboardData && e.clipboardData.files || [])][0]; if (f) { e.preventDefault(); take(f); } };
+  const field = <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,.pdf,.docx,.xlsx,.txt,.csv" hidden onChange={e => { take(e.target.files[0]); e.target.value = ''; }} />;
+  return { file, body: file ? { name: file.name, data: file.data } : undefined, err, field, onPaste, open: () => input.current.click(), clear: () => { setFile(null); setErr(''); } };
 }
 const CLIP = ['m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13'];
 const SEND = ['M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5'];
 const X = ['M6 18 18 6M6 6l12 12'];
-const ShotChip = ({ s }) => s.shot ? <div className="is-shot"><img src={s.shot} alt="Your screenshot" /><button type="button" onClick={s.clear} aria-label="Remove screenshot"><Ico d={X} size={14} sw={2} /></button></div> : null;
+const FILE = ['M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z'];
+const Chip = ({ s }) => !s.file ? null : <div className={'is-shot' + (s.file.image ? '' : ' doc')}>
+  {s.file.image ? <img src={s.file.data} alt="Your picture" /> : <><span className="is-fi"><Ico d={FILE} size={19} /></span><span><b>{s.file.name}</b><small>{size(s.file.size)}</small></span></>}
+  <button type="button" onClick={s.clear} aria-label={'Remove ' + s.file.name}><Ico d={X} size={14} sw={2} /></button></div>;
 
 /* ---------- small pieces ---------- */
 const ST = { Open: 'open', 'In Progress': 'prog', Resolved: 'done' };
@@ -99,6 +110,7 @@ const Status = ({ s }) => <span className={'is-st ' + (ST[s] || '')}><i aria-hid
 const Err = ({ children }) => children ? <div className="msg err" role="alert">{children}</div> : null;
 const ago = iso => { const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
   return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : s < 7 * 86400 ? Math.floor(s / 86400) + 'd ago' : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+const left = iso => { const h = Math.ceil((new Date(iso) - Date.now()) / 36e5), d = Math.round(h / 24); return h <= 1 ? 'within an hour' : h < 24 ? `in ${h} hours` : `in ${d} day${d === 1 ? '' : 's'}`; };
 const clock = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const day = iso => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
 async function copy(text, say) {
@@ -111,14 +123,14 @@ function Report({ catalog, Picker, phone, onDone }) {
   const [number, setNumber] = useState(phone || ''), touched = useRef(false);
   useEffect(() => { if (phone && !touched.current) setNumber(phone); }, [phone]);   // the account arrives a moment after the page
   const [product, setProduct] = useState(''), [text, setText] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
-  const s = useShot();
+  const s = useFile();
   const items = (catalog || []).map(p => ({ key: p.name, name: p.name, image: p.image, category: p.category }));
   const submit = async e => {
     e.preventDefault(); if (busy) return;
     if (number.replace(/\D/g, '').length < 10) return setErr('Enter your WhatsApp number, for example 017XXXXXXXX.');
     if (text.trim().length < 5) return setErr('Tell us what went wrong in a few words.');
     setErr(''); setBusy(true);
-    try { const d = await call('', { body: { whatsapp: number, product, message: text, image: s.shot || undefined } }); keepIssue(d.id, d.key); onDone(d.id); }
+    try { const d = await call('', { body: { whatsapp: number, product, message: text, file: s.body } }); keepIssue(d.id, d.key); onDone(d.id); }
     catch (x) { setErr(errMsg(x)); setBusy(false); }
   };
   return <form className="card is-form" onSubmit={submit} noValidate>
@@ -130,8 +142,8 @@ function Report({ catalog, Picker, phone, onDone }) {
     <Picker id="isProd" labelId="isProdL" items={items} value={product} onPick={setProduct} />
     <label className="flabel" htmlFor="isText">What went wrong?</label>
     <textarea id="isText" className="is-in" rows={5} maxLength={2000} value={text} onChange={e => setText(e.target.value)} onPaste={s.onPaste} placeholder="For example: I can't log in to my Netflix profile since this morning." />
-    {s.field}<ShotChip s={s} />
-    {!s.shot && <button type="button" className="is-attach" onClick={s.open}><Ico d={CLIP} size={18} />Add a screenshot <span className="muted">(optional)</span></button>}
+    {s.field}<Chip s={s} />
+    {!s.file && <button type="button" className="is-attach" onClick={s.open}><Ico d={CLIP} size={18} />Add a picture or file <span className="muted">(optional)</span></button>}
     <p className="muted small is-note">Never send a password or a payment PIN.</p>
     <Err>{err || s.err}</Err>
     <button type="submit" className="btn lg" disabled={busy}>{busy ? 'Sending…' : 'Send issue'}</button>
@@ -142,6 +154,7 @@ function Report({ catalog, Picker, phone, onDone }) {
 /** x comes from /mine (this device: with the last message) or from /find (by number: no message, its chat may not open here) */
 const Row = ({ x, onOpen }) => <button type="button" className={'is-row' + (x.unread ? ' unread' : '')} onClick={() => onOpen(x.id)}>
   <span className="is-r1"><b className="mono">{x.id}</b><Status s={x.status} /><span className="is-ago">{ago(x.updated)}</span></span>
+  {x.deletes && <span className="is-del">Deletes {left(x.deletes)}</span>}
   {x.product && <span className="is-r2"><ProductLogo name={x.product} size={18} />{x.product}</span>}
   <span className="is-r3">{x.unread && <i className="is-dot" role="img" aria-label="New reply" />}<span>{x.preview === undefined ? 'Reported from another device' : (x.previewFrom === 'support' ? 'Orbix Support: ' : '') + x.preview}</span></span>
 </button>;
@@ -179,23 +192,29 @@ const Pic = memo(function Pic({ id, n, onReady }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let url = '', on = true;
-    fetch(`/api/issues/${id}/image/${n}`, { headers: { 'X-Issue-Key': keyOf(id) } }).then(r => r.ok ? r.blob() : Promise.reject()).then(b => { if (on) setSrc(url = URL.createObjectURL(b)); }, () => {});
+    fetch(`/api/issues/${id}/file/${n}`, { headers: { 'X-Issue-Key': keyOf(id) } }).then(r => r.ok ? r.blob() : Promise.reject()).then(b => { if (on) setSrc(url = URL.createObjectURL(b)); }, () => {});
     return () => { on = false; if (url) URL.revokeObjectURL(url); };
   }, [id, n]);
-  return src ? <a href={src} target="_blank" rel="noopener" className="is-pic" aria-label="Open screenshot"><img src={src} alt="Screenshot" onLoad={onReady} /></a> : <span className="is-pic wait sk" />;
+  return src ? <a href={src} target="_blank" rel="noopener" className="is-pic" aria-label="Open picture"><img src={src} alt="Picture" onLoad={onReady} /></a> : <span className="is-pic wait sk" />;
 });
+async function save(id, f) {
+  try {
+    const r = await fetch(`/api/issues/${id}/file/${f.id}`, { headers: { 'X-Issue-Key': keyOf(id) } }); if (!r.ok) throw new Error('This file could not be downloaded. Please try again.');
+    const a = document.createElement('a'), u = URL.createObjectURL(await r.blob()); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+  } catch (e) { toast(errMsg(e)); }
+}
 const Bubble = memo(function Bubble({ id, m, first, onReady }) {
   return <>{first && <div className="is-day">{day(m.at)}</div>}
     {m.from === 'system' ? <div className="is-sys">{m.text} · {clock(m.at)}</div>
       : <div className={'is-m ' + (m.from === 'customer' ? 'me' : 'them')}>
         {m.from === 'support' && <small className="is-by">Orbix Support</small>}
-        <div className="is-b">{m.image && <Pic id={id} n={m.image} onReady={onReady} />}{m.text && <p>{m.text}</p>}</div>
+        <div className="is-b">{m.image && <Pic id={id} n={m.image} onReady={onReady} />}{m.file && <button type="button" className="is-file" title={'Download ' + m.file.name} onClick={() => save(id, m.file)}><span className="is-fi"><Ico d={FILE} size={19} /></span><span><b>{m.file.name}</b><small>{m.file.type.toUpperCase()} · {size(m.file.size)}</small></span></button>}{m.text && <p>{m.text}</p>}</div>
         <small>{clock(m.at)}</small></div>}</>;
 });
 function Thread({ id, isNew, onBack }) {
   const [issue, setIssue] = useState(null), [msgs, setMsgs] = useState(null), [gone, setGone] = useState(false), [err, setErr] = useState('');
   const [text, setText] = useState(''), [busy, setBusy] = useState(false);
-  const s = useShot(), log = useRef(null), ta = useRef(null), last = useRef(0), low = useRef(true);
+  const s = useFile(), log = useRef(null), ta = useRef(null), last = useRef(0), low = useRef(true);
   const load = useCallback(async () => {
     if (!keyOf(id)) return setGone(true);
     try {
@@ -207,16 +226,16 @@ function Thread({ id, isNew, onBack }) {
   }, [id]);
   usePoll(load, 2000);
   const down = useCallback(() => { const l = log.current; if (l && low.current) l.scrollTop = l.scrollHeight; }, []);
-  useLayoutEffect(down, [msgs, s.shot, down]);
+  useLayoutEffect(down, [msgs, s.file, down]);
   useLayoutEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(150, t.scrollHeight + 2) + 'px'; } }, [text, gone]);
   const send = async e => {
-    e.preventDefault(); if (busy || (!text.trim() && !s.shot)) return;
+    e.preventDefault(); if (busy || (!text.trim() && !s.file)) return;
     setBusy(true); setErr('');
-    try { await call(`/${id}/reply`, { key: keyOf(id), body: { message: text, image: s.shot || undefined } }); setText(''); s.clear(); low.current = true; await load(); }
+    try { await call(`/${id}/reply`, { key: keyOf(id), body: { message: text, file: s.body } }); setText(''); s.clear(); low.current = true; await load(); }
     catch (x) { setErr(errMsg(x)); } finally { setBusy(false); ta.current && ta.current.focus({ preventScroll: true }); }
   };
   const back = <button className="back" type="button" onClick={onBack}><Ico d={HI.back} size={16} sw={2} />All issues</button>;
-  if (gone) return <>{back}<div className="card is-gone"><h2>This chat can't be opened here</h2><p className="muted">To keep your messages private, {id} opens only on the device that reported it, or with its private link. You can also continue on WhatsApp.</p>
+  if (gone) return <>{back}<div className="card is-gone"><h2>This chat can't be opened here</h2><p className="muted">To keep your messages private, {id} opens only on the device that reported it, or with its private link. Resolved issues are deleted after 7 days. You can also continue on WhatsApp.</p>
     <a className="btn line" target="_blank" rel="noopener noreferrer" href={wa(`Hi Orbix Store, I need help with my issue ${id}.`)}>Continue on WhatsApp</a></div></>;
   return <>{back}
     {isNew && <div className="is-ok" role="status"><div><b>We got it. Your Issue ID is {id}.</b><span>Orbix Support will reply right here. This chat is saved on this device. To open it on another one, keep its private link.</span></div>
@@ -228,13 +247,14 @@ function Thread({ id, isNew, onBack }) {
       <div className="is-log" ref={log} role="log" aria-label="Messages" tabIndex={0} onScroll={e => { const l = e.currentTarget; low.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80; }}>
         {msgs ? msgs.map((m, i) => <Bubble key={m.id} id={id} m={m} first={!i || day(msgs[i - 1].at) !== day(m.at)} onReady={down} />) : <div className="is-wait muted">Loading messages…</div>}
       </div>
+      {issue && issue.status === 'Resolved' && issue.deletes && <div className="is-end" role="status"><b>Resolved.</b> This chat and its files will be deleted {left(issue.deletes)}. Still need help? Send a message and it opens again.</div>}
       <form onSubmit={send}>
-        <ShotChip s={s} /><Err>{err || s.err}</Err>
+        <Chip s={s} /><Err>{err || s.err}</Err>
         <div className="is-bar">{s.field}
-          <button type="button" className="is-round" onClick={s.open} aria-label="Add a screenshot" title="Add a screenshot"><Ico d={CLIP} size={20} /></button>
+          <button type="button" className="is-round" onClick={s.open} aria-label="Add a picture or file" title="Add a picture or file"><Ico d={CLIP} size={20} /></button>
           <textarea ref={ta} rows={1} maxLength={2000} placeholder="Write a message…" aria-label="Write a message" value={text} onChange={e => setText(e.target.value)} onPaste={s.onPaste}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }} />
-          <button type="submit" className="is-round send" disabled={busy || (!text.trim() && !s.shot)} aria-label="Send"><Ico d={SEND} size={19} /></button></div>
+          <button type="submit" className="is-round send" disabled={busy || (!text.trim() && !s.file)} aria-label="Send"><Ico d={SEND} size={19} /></button></div>
       </form>
     </div></>;
 }

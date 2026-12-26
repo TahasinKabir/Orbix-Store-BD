@@ -473,7 +473,7 @@
     try {
       const r = await fetch('/api/admin-live', { headers: { 'X-Admin-Token': TOKEN }, cache: 'no-store' }).then(x => x.json());
       if (!r || !r.ok) return;
-      if (r.issues !== ISS.v) issPull();
+      if (r.issues > ISS.v || (ISS.ready && r.issueCount !== ISS.map.size)) issPull();   // something new, or something deleted
       if (r.v !== NF.v) { const first = NF.v === null; NF.v = r.v; await nfPull(!first); }
       else if (NF.stale) nfRefreshData();
     } catch (e) { /* offline for a moment: try again on the next tick */ }
@@ -4113,7 +4113,7 @@
    * nfTick asks /api/admin-live every 2 s; when its `issues` revision grows, issPull fetches only what changed since ISS.v.
    * The customer is matched here by WhatsApp number, so a new customer or a new number shows up by itself.
    */
-  const ISS = { v: -1, map: new Map(), msgs: new Map(), draft: new Map(), pics: new Map(), ready: false, err: '', busy: false, f: 'all', q: '', id: '', el: null, back: null };
+  const ISS = { v: -1, map: new Map(), msgs: new Map(), draft: new Map(), files: new Map(), pics: new Map(), ready: false, err: '', busy: false, f: 'all', q: '', id: '', el: null, back: null };
   const ISS_ST = ['Open', 'In Progress', 'Resolved'], ISS_DOT = { Open: 'amber', 'In Progress': 'blue', Resolved: 'green' };
   const ISS_FILTERS = [['all', 'All'], ['Open', 'Open'], ['In Progress', 'In Progress'], ['Resolved', 'Resolved'], ['unread', 'Unread']];
   const issMatch = (x, f) => f === 'all' || (f === 'unread' ? x.unread : x.status === f);
@@ -4143,8 +4143,11 @@
       : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   }
   const issFull = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
-  const issTimes = root => $$('[data-ago]', root).forEach(e => { const t = issAgo(e.dataset.ago); if (e.textContent !== t) e.textContent = t; });
-  setInterval(() => { if (!document.hidden && TAB === 'issues' && $('#issRows')) issTimes($('#issRows')); }, 20000);
+  /** Resolved issues delete themselves 7 days after they were resolved (tidy in lib/issues.js) */
+  const issLeft = iso => { const h = Math.ceil((new Date(iso) - Date.now()) / 36e5); return h <= 1 ? 'within an hour' : h < 24 ? `in ${h}h` : `in ${Math.floor(h / 24)}d${h % 24 ? ` ${h % 24}h` : ''}`; };
+  const issDel = x => x.status === 'Resolved' && x.deletes ? `<span class="tag-del" title="Resolved issues are deleted for good after 7 days, with their messages and files. Moving it back to Open or In Progress stops this, and so does a new customer message.">${ICON_CLOCK}Deletes <span data-del="${esc(x.deletes)}"></span></span>` : '';
+  const issTimes = root => $$('[data-ago],[data-del]', root).forEach(e => { const t = e.dataset.del ? issLeft(e.dataset.del) : issAgo(e.dataset.ago); if (e.textContent !== t) e.textContent = t; });
+  setInterval(() => { if (document.hidden) return; if (TAB === 'issues' && $('#issRows')) issTimes($('#issRows')); if (ISS.el) issTimes(ISS.el); }, 20000);
 
   /** A row is replaced only by the same or a newer revision, so a slow answer can't bring an old status back */
   function issMerge(rows){
@@ -4157,13 +4160,15 @@
     try {
       const d = await issApi('?since=' + Math.max(0, ISS.v));
       ISS.v = d.issues.reduce((m, x) => Math.max(m, x.rev), Math.max(0, ISS.v)); ISS.err = '';
-      const first = !ISS.ready; ISS.ready = true;
-      issMerge(d.issues); if (first) issDraw();
+      const first = !ISS.ready, here = new Set(d.ids), gone = [...ISS.map.keys()].filter(id => !here.has(id)); ISS.ready = true;
+      gone.forEach(id => [ISS.map, ISS.msgs, ISS.draft, ISS.files].forEach(m => m.delete(id)));
+      if (gone.includes(ISS.id)) { toast(`${ISS.id} was deleted: it was resolved 7 days ago.`); issClose(); }
+      issMerge(d.issues); if (first || gone.length) issDraw();
       if (ISS.id && d.issues.some(x => x.id === ISS.id)) issLoad(ISS.id);
     } catch (e) { if (!ISS.ready) { ISS.err = errMsg(e); issDraw(); } }
     finally { ISS.busy = false; }
   }
-  function issReset(){ issClose(true); ISS.v = -1; ISS.ready = false; ISS.err = ''; ISS.q = ''; ISS.f = 'all'; [ISS.map, ISS.msgs, ISS.draft].forEach(m => m.clear());
+  function issReset(){ issClose(true); ISS.v = -1; ISS.ready = false; ISS.err = ''; ISS.q = ''; ISS.f = 'all'; [ISS.map, ISS.msgs, ISS.draft, ISS.files].forEach(m => m.clear());
     ISS.pics.forEach(p => p.then(u => URL.revokeObjectURL(u), () => {})); ISS.pics.clear(); $('#issCount').innerHTML = ''; $('#tab-issues').innerHTML = ''; }
 
   /** Everything that shows issues: tab badge, Overview shortcut, cards + table, open chat's header */
@@ -4202,7 +4207,7 @@
       <td>${copyVal(x.id, 'Issue ID', 'mono iss-id')}</td>
       <td>${issWho(x)}</td>
       <td><div class="iss-sum">${issProd(x.product)}<div class="iss-pv">${x.unread ? '<i class="iss-dot" title="New message from the customer"></i><span class="sr">Unread. </span>' : ''}<span>${x.previewFrom === 'support' ? '<b>You:</b> ' : ''}${esc(x.preview)}</span></div></div></td>
-      <td><div class="iss-st">${issSel(x, 'ist-' + x.id)}</div></td>
+      <td><div class="iss-st">${issSel(x, 'ist-' + x.id)}</div>${issDel(x)}</td>
       <td><span class="iss-ago" data-ago="${esc(x.updated)}" title="${esc(issFull(x.updated))}"></span></td>
       <td class="r"><button type="button" class="cd-btn inv iss-open" data-iopen="${esc(x.id)}" aria-label="Open chat for ${esc(x.id)}">${ICON_CHAT}Open Chat</button></td></tr>`;
   function issUpdate(refresh){
@@ -4259,12 +4264,13 @@
   /** The new status shows at once and is put back if the save fails */
   async function issStatus(id, status){
     const x = ISS.map.get(id), was = x && x.status; if (!x || was === status) return;
-    x.status = status; issDraw();
+    x.status = status; if (status !== 'Resolved') x.deletes = null; issDraw();
     try { const d = await issApi(`/${id}/status?after=${issLast(id)}`, { status }); issMerge([d.issue]); issAdd(id, d.messages); }
     catch (e) { const now = ISS.map.get(id); if (now) { now.status = was; issDraw(); $$('select[data-ist]').forEach(s => { if (s.dataset.ist === id) s.value = was; }); } toast(errMsg(e)); }
   }
 
   /* ---- chat drawer ---- */
+  const ISS_ACCEPT = 'image/png,image/jpeg,image/webp,.pdf,.docx,.xlsx,.txt,.csv';
   const issLast = id => { const l = ISS.msgs.get(id); return l && l.length ? l[l.length - 1].id : 0; };
   function issOpen(id, opener){
     const x = ISS.map.get(id); if (!x) return toast('That issue is still loading. Try again in a moment.');
@@ -4276,7 +4282,9 @@
       <aside class="iss-panel" role="dialog" aria-modal="true" aria-label="Chat for ${esc(id)}" tabindex="-1">
         <header class="iss-h"></header>
         <div class="iss-log" role="log" aria-label="Messages" tabindex="0"><div class="iss-wait">Loading messages…</div></div>
-        <form class="iss-f"><textarea rows="1" maxlength="2000" placeholder="Reply as Orbix Support…" aria-label="Reply as Orbix Support"></textarea>
+        <form class="iss-f"><div class="iss-att" hidden></div>
+          <input type="file" hidden accept="${ISS_ACCEPT}"><button type="button" class="btn ghost iss-clip" aria-label="Add a picture or file" title="Add a picture or file">${ICON_OF('<path d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13"/>')}</button>
+          <textarea rows="1" maxlength="2000" placeholder="Reply as Orbix Support…" aria-label="Reply as Orbix Support"></textarea>
           <button type="submit" class="btn" aria-label="Send reply">${ICON_OF('<path d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"/>')}</button></form>
       </aside>`;
     document.body.appendChild(el); document.documentElement.style.overflow = 'hidden';
@@ -4284,13 +4292,25 @@
     ta.value = ISS.draft.get(id) || ''; grow();
     ta.oninput = () => { ISS.draft.set(id, ta.value); grow(); };
     ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); form.requestSubmit(); } };
+    const pick = $('input', form), att = $('.iss-att', form);
+    const drawAtt = () => { const f = ISS.files.get(id); att.hidden = !f;
+      att.innerHTML = f ? `${f.image ? `<img src="${esc(f.data)}" alt="">` : `<span class="iss-fi">${ICON_FILE}</span>`}<span class="nm">${esc(f.name)}</span><small>${f.image ? 'Picture' : issSize(f.size)}</small><button type="button" class="btn ghost sm icon-only" aria-label="Remove ${esc(f.name)}">${ICON_XS}</button>` : ''; };
+    const take = async f => { if (!f) return; try { ISS.files.set(id, await issRead1(f)); drawAtt(); } catch (err) { toast(errMsg(err)); } ta.focus({ preventScroll: true }); };
+    $('.iss-clip', form).onclick = () => pick.click(); pick.onchange = () => { take(pick.files[0]); pick.value = ''; };
+    att.onclick = e => { if (e.target.closest('button')) { ISS.files.delete(id); drawAtt(); ta.focus({ preventScroll: true }); } };
+    ta.onpaste = e => { const f = [...(e.clipboardData && e.clipboardData.files || [])][0]; if (f) { e.preventDefault(); take(f); } };
+    const panel = $('.iss-panel', el);   // a file dropped anywhere on the chat is attached
+    panel.ondragover = e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); panel.classList.add('drop'); } };
+    panel.ondragleave = e => { if (!panel.contains(e.relatedTarget)) panel.classList.remove('drop'); };
+    panel.ondrop = e => { panel.classList.remove('drop'); if (e.dataTransfer.files.length) { e.preventDefault(); take(e.dataTransfer.files[0]); } };
+    drawAtt();
     let sending = false;
     form.onsubmit = async e => {
-      e.preventDefault(); const message = ta.value.trim(); if (!message || sending) return;
+      e.preventDefault(); const message = ta.value.trim(), file = ISS.files.get(id); if ((!message && !file) || sending) return;
       sending = true; form.classList.add('busy');
       try {
-        const d = await issApi(`/${id}/reply?after=${issLast(id)}`, { message });
-        ISS.draft.delete(id); ta.value = ''; grow(); issMerge([d.issue]); issAdd(id, d.messages, true);
+        const d = await issApi(`/${id}/reply?after=${issLast(id)}`, { message, file: file && { name: file.name, data: file.data } });
+        ISS.draft.delete(id); ISS.files.delete(id); drawAtt(); ta.value = ''; grow(); issMerge([d.issue]); issAdd(id, d.messages, true);
       } catch (err) { toast(errMsg(err)); }
       finally { sending = false; form.classList.remove('busy'); if (ISS.id === id) ta.focus({ preventScroll: true }); }
     };
@@ -4298,6 +4318,7 @@
       if (e.target.closest('[data-iclose]')) return issClose();
       const v = e.target.closest('[data-icust]'), p = e.target.closest('[data-ipic]');
       if (v) customerView(v.dataset.icust, v); else if (p && p.src) issPic(p.src);
+      else if (e.target.closest('[data-ifile]')) issSave(id, e.target.closest('[data-ifile]'));
       else if (e.target.closest('[data-iretry]')) issLoad(id);
     };
     issHead(); if (ISS.msgs.has(id)) issLog(id, true);
@@ -4325,9 +4346,9 @@
     const html = `<div class="iss-h1">${copyVal(x.id, 'Issue ID', 'mono iss-id')}${issProd(x.product)}<button type="button" class="btn ghost sm icon-only" data-iclose aria-label="Close chat" title="Close (Esc)">${ICON_XS}</button></div>
       ${issWho(x)}
       <div class="iss-h2"><div class="iss-st">${issSel(x, 'issDrSt')}</div>
-        <a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waUrl(x.whatsapp, `Hi, this is ${CFG.brand} Support about your issue ${x.id}. `))}">${ICON_WA}Open in WhatsApp</a></div>`;
+        <a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waUrl(x.whatsapp, `Hi, this is ${CFG.brand} Support about your issue ${x.id}. `))}">${ICON_WA}Open in WhatsApp</a></div>${issDel(x)}`;
     const sig = rowSig(html); if (h._sig === sig) return;
-    h._sig = sig; h.innerHTML = html; issBindSel($('select', h));
+    h._sig = sig; h.innerHTML = html; issTimes(h); issBindSel($('select', h));
   }
   async function issLoad(id){
     try { const d = await issApi(`/${id}?after=${issLast(id)}`); issMerge([d.issue]); issAdd(id, d.messages); }
@@ -4349,25 +4370,53 @@
       add.forEach(m => {
         const d = issDay(m.at); if (d !== day) { html += `<div class="iss-day">${esc(d)}</div>`; day = d; }
         html += m.from === 'system' ? `<div class="iss-sys">${esc(m.text)} · ${esc(issTime(m.at))}</div>`
-          : `<div class="iss-m ${m.from === 'support' ? 'us' : 'them'}"><div class="iss-b">${m.image ? `<button type="button" class="iss-pic" aria-label="Open screenshot"><img data-ipic="${m.image}" alt="Screenshot from the customer"></button>` : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>
+          : `<div class="iss-m ${m.from === 'support' ? 'us' : 'them'}"><div class="iss-b">${m.image ? `<button type="button" class="iss-pic" aria-label="Open picture"><img data-ipic="${m.image}" alt="${m.from === 'support' ? 'Picture from Orbix Support' : 'Picture from the customer'}"></button>` : ''}${m.file ? `<button type="button" class="iss-file" data-ifile="${m.file.id}" data-name="${esc(m.file.name)}" title="Download ${esc(m.file.name)}"><span class="iss-fi">${ICON_FILE}</span><span><b>${esc(m.file.name)}</b><small>${esc(m.file.type.toUpperCase())} · ${issSize(m.file.size)}</small></span></button>` : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>
             <small title="${esc(issFull(m.at))}">${m.from === 'support' ? 'Orbix Support · ' : ''}${esc(issTime(m.at))}</small></div>`;
       });
       log._last = add[add.length - 1].id; log._day = day;
       const tpl = document.createElement('template'); tpl.innerHTML = html;
-      $$('img[data-ipic]', tpl.content).forEach(i => issImg(id, i.dataset.ipic).then(u => { const end = log.scrollHeight - log.scrollTop - log.clientHeight < 80; i.onload = () => { if (end) log.scrollTop = log.scrollHeight; }; i.src = u; }, () => { i.closest('.iss-pic').outerHTML = '<p class="muted">Screenshot could not be loaded.</p>'; }));
+      $$('img[data-ipic]', tpl.content).forEach(i => issImg(id, i.dataset.ipic).then(u => { const end = log.scrollHeight - log.scrollTop - log.clientHeight < 80; i.onload = () => { if (end) log.scrollTop = log.scrollHeight; }; i.src = u; }, () => { i.closest('.iss-pic').outerHTML = '<p class="muted">Picture could not be loaded.</p>'; }));
       if (at && !MOTION_OFF()) [...tpl.content.children].forEach(n => n.classList.add('new'));
       log.append(tpl.content);
     }
     if (low) log.scrollTop = log.scrollHeight;
     issRead(id);
   }
+  const ICON_FILE = ICON_OF('<path d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/>');
+  const issSize = n => n < 1e6 ? Math.max(1, Math.round(n / 1000)) + ' KB' : (n / 1e6).toFixed(1) + ' MB';
+  const asData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('That file could not be read.')); r.readAsDataURL(b); });
+  /** A chosen file, ready to send. Pictures are made smaller first (at most 1600 px, JPEG), which also drops their location data. */
+  async function issRead1(f){
+    if (!/^image\//.test(f.type)) {
+      if (!/\.(pdf|docx|xlsx|txt|csv)$/i.test(f.name)) throw new Error('You can send pictures, PDF, Word (.docx), Excel (.xlsx), TXT and CSV files.');
+      if (f.size > 3e6) throw new Error('That file is too large. Please use one under 3 MB.');
+      if (!f.size) throw new Error('That file is empty.');
+      return { name: f.name, size: f.size, data: await asData(f) };
+    }
+    const url = URL.createObjectURL(f);
+    try {
+      const img = new Image(); img.src = url; await img.decode().catch(() => { throw new Error('This picture could not be read. Use a JPG, PNG or WebP picture.'); });
+      const draw = (max, q) => { const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
+      let data = draw(1600, .85); if (data.length > 1.9e6) data = draw(1200, .7);
+      return { name: f.name || 'picture.jpg', image: true, data };
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function issSave(id, b){
+    if (b.disabled) return; b.disabled = true;
+    try {
+      const r = await fetch(`/api/admin-issues/${id}/file/${b.dataset.ifile}`, { headers: { 'X-Admin-Token': TOKEN } }); if (!r.ok) throw new Error('This file could not be downloaded. Please try again.');
+      const a = document.createElement('a'), u = URL.createObjectURL(await r.blob()); a.href = u; a.download = b.dataset.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    } catch (e) { toast(errMsg(e)); } finally { b.disabled = false; }
+  }
   /** Pictures need the admin's session, so they are fetched with it and kept as object URLs */
   function issImg(id, n){
     const k = id + '/' + n; if (ISS.pics.has(k)) return ISS.pics.get(k);
-    const p = fetch(`/api/admin-issues/${id}/image/${n}`, { headers: { 'X-Admin-Token': TOKEN } }).then(r => { if (!r.ok) throw new Error('image'); return r.blob(); }).then(b => URL.createObjectURL(b));
+    const p = fetch(`/api/admin-issues/${id}/file/${n}`, { headers: { 'X-Admin-Token': TOKEN } }).then(r => { if (!r.ok) throw new Error('image'); return r.blob(); }).then(b => URL.createObjectURL(b));
     ISS.pics.set(k, p); p.catch(() => ISS.pics.delete(k)); return p;
   }
-  function issPic(src){ const m = modal(`<div class="row between"><b>Screenshot</b><button type="button" class="btn ghost sm icon-only" data-close aria-label="Close">${ICON_XS}</button></div><img class="iss-full" alt="Screenshot from the customer">`);
+  function issPic(src){ const m = modal(`<div class="row between"><b>Picture</b><button type="button" class="btn ghost sm icon-only" data-close aria-label="Close">${ICON_XS}</button></div><img class="iss-full" alt="Picture from the chat">`);
     $('.iss-full', m).src = src; $('[data-close]', m).focus();
     const esc_ = e => { if (!m.isConnected || m.classList.contains('modal-out')) return document.removeEventListener('keydown', esc_, true); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); m.remove(); document.removeEventListener('keydown', esc_, true); } };
     document.addEventListener('keydown', esc_, true); }
