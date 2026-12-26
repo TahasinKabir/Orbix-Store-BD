@@ -14,7 +14,7 @@ import { orderSum, PlanOptions, priceOf } from './plan-options.jsx';
 import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
-import { Issues, ISSUES_PATH, pathIssue, takeIssueLink, useIssueNews } from './issues.jsx';
+import { Issues, ISSUES_PATH, PersonalChat, pathIssue, takeIssueLink, useIssueNews } from './issues.jsx';
 import { productTitle } from './product-brands.js';
 import { badgeOf, firstPlan, planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
 import { askHref, customPriced, durText, holdClass, Html, Ico, minSeats, planAbout, planType, ProductLogo, reducedMotion, Seg, wa, WaIcon } from './shared.jsx';
@@ -254,7 +254,9 @@ function App() {
     homeY.current = window.scrollY; setSlug(path.split('/').pop()); showView('product');
   }, [showView]);
   const openIssues = useCallback(id => { setIssue(typeof id === 'string' ? id : ''); showView('issues'); }, [showView]);
-  const news = useIssueNews(view === 'issues');        // unread replies: a dot in the menu
+  const myPhone = acc ? localPhone(acc.customer.whatsapp) : '';
+  const [news, chatNews] = useIssueNews(view === 'issues', myPhone);   // unread replies: dots in the menus
+  const [accTab, setAccTab] = useState('subs');
   const accOpen = useRef(false); accOpen.current = !!acc;
   const meRef = useRef(me); meRef.current = me;
   const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setCidOpen(true); }, []);
@@ -298,9 +300,11 @@ function App() {
   const accErrRef = useRef(''); accErrRef.current = accErr;
   const openMyOrders = useCallback(() => {
     if (!meRef.current) return openLogin('orders');
+    setAccTab('subs');
     if (viewRef.current !== 'account') showView('account'); else window.scrollTo(0, 0);
     if (!accOpen.current && accErrRef.current) loadAcc(meRef.current.cid);   // else it is loaded, or on its way since the page opened
   }, [showView, openLogin, loadAcc]);
+  const openChat = useCallback(() => { openMyOrders(); setAccTab('chat'); }, [openMyOrders]);
 
   /* Keep the address in step with the view (back / forward work), and open /login and /my-orders links. */
   const firstNav = useRef(true);
@@ -371,7 +375,7 @@ function App() {
   const retryAcc = useCallback(() => { if (meRef.current) loadAcc(meRef.current.cid); }, [loadAcc]);
 
   return (<>
-    <Nav onIssues={openIssues} news={news} issues={view === 'issues'} onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
+    <Nav onChat={openChat} chatNews={chatNews} onIssues={openIssues} news={news} issues={view === 'issues'} onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
     {view === 'home' && <main key="home" className={(quick.current ? 'accfade' : 'viewfade') + (opened.current ? ' again' : '')}>
       <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={openDetail} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} opts={opts} onPick={onPick}
@@ -387,10 +391,10 @@ function App() {
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && me && <Account acc={acc} me={me} err={accErr} direct={direct.current} onRetry={retryAcc} onBack={toStore} onShop={toProducts}
-      onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} />}
-    {view === 'issues' && <Issues id={issue} onOpen={openIssues} onHome={toStore} catalog={catalog} Picker={ProductPicker} phone={acc ? localPhone(acc.customer.whatsapp) : ''} />}
+      onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} tab={accTab} setTab={setAccTab} chatNews={chatNews} />}
+    {view === 'issues' && <Issues id={issue} onOpen={openIssues} onHome={toStore} catalog={catalog} Picker={ProductPicker} phone={myPhone} />}
     <Footer onIssues={openIssues} onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
-    {view !== 'product' && view !== 'issues' && <AskFab cid={me ? me.cid : ''} />}{/* a product page has its own WhatsApp button; on the Issue Tracker it would cover the chat */}
+    {view !== 'product' && view !== 'issues' && !(view === 'account' && accTab === 'chat') && <AskFab cid={me ? me.cid : ''} />}{/* a product page has its own WhatsApp button; on the Issue Tracker and the personal chat it would cover the messages */}
     {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
@@ -427,7 +431,7 @@ const SUN = HI.sun;
 const MOON = HI.moon;
 
 /* ------------------------------ nav (floating Liquid Glass) ------------------------------ */
-const Nav = memo(function Nav({ onIssues, news, issues, onLink, live, me, onMyOrders, onLogin, onLogout, onRegister }) {
+const Nav = memo(function Nav({ onChat, chatNews, onIssues, news, issues, onLink, live, me, onMyOrders, onLogin, onLogout, onRegister }) {
   const [theme, toggleTheme] = useTheme();
   return (
     <header className="navwrap">
@@ -445,7 +449,7 @@ const Nav = memo(function Nav({ onIssues, news, issues, onLink, live, me, onMyOr
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light mode' : 'Dark mode'}><Ico d={theme === 'dark' ? SUN : MOON} size={20} /></button>
           <Button size="md" className="nav-orders" onClick={onMyOrders}>My Orders</Button>
-          {me ? <ProfileMenu onIssues={onIssues} me={me} onMyOrders={onMyOrders} onLogout={onLogout} />
+          {me ? <ProfileMenu onChat={onChat} chatNews={chatNews} onIssues={onIssues} me={me} onMyOrders={onMyOrders} onLogout={onLogout} />
             : <><Button size="md" className="nav-login" onClick={() => onLogin()}>Login</Button>
               <Button variant="filled" size="md" className="nav-new" onClick={onRegister}>New User</Button></>}
         </div>
@@ -460,7 +464,7 @@ function AskFab({ cid }) {
 }
 
 /* Signed-in pill: avatar + first name, a small flat menu with My Orders and Log out. Esc / outside click closes it. */
-function ProfileMenu({ onIssues, me, onMyOrders, onLogout }) {
+function ProfileMenu({ onChat, chatNews, onIssues, me, onMyOrders, onLogout }) {
   const [open, setOpen] = useState(false);
   const shown = useLinger(open, 160);
   const box = useRef(null), btn = useRef(null);
@@ -484,12 +488,13 @@ function ProfileMenu({ onIssues, me, onMyOrders, onLogout }) {
     <button type="button" ref={btn} className={'ppill' + (open ? ' on' : '')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}
       title={me.name ? me.name + ' · ' + me.cid : me.cid}>
       {src ? <img className="ppill-av" src={src} alt="" /> : <span className="ppill-av ini">{initials(me.name || 'C')}</span>}
-      <span className="ppill-t">{firstName(me.name) || me.cid}</span>
+      <span className="ppill-t">{firstName(me.name) || me.cid}</span>{chatNews > 0 && <i className="is-dot" role="img" aria-label="New message from Orbix Support Team" />}
       <svg className="ppill-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{HI.chevDown.map((d, i) => <path key={i} d={d} />)}</svg>
     </button>
     {shown && <div className="pmenu-card" data-state={open ? 'open' : 'closed'} inert={!open} role="menu" aria-label="Account" onKeyDown={onMenuKey}>
       <div className="pmenu-who"><b>{me.name || 'Customer'}</b><span className="mono">{me.cid}</span></div>
       <button type="button" role="menuitem" onClick={pick(onMyOrders)}><Ico d={I.bag} size={18} />My Orders</button>
+      <button type="button" role="menuitem" onClick={pick(onChat)}><Ico d={I.chat} size={18} />Personal chat{chatNews > 0 && <i className="is-dot" role="img" aria-label="New message" />}</button>
       <button type="button" role="menuitem" onClick={pick(onIssues)}><Ico d={I.chat} size={18} />Issue Tracker</button>
       <button type="button" role="menuitem" onClick={pick(onLogout)}><Ico d={I.logout} size={18} />Log out</button>
     </div>}
@@ -1662,9 +1667,11 @@ const ReqPanel = memo(function ReqPanel({ list, onShop }) {
 const SkPanel = ({ title }) => <><h3>{title}</h3><div className="sk-list">{[0, 1].map(i => <div className="sk-row" key={i}>
   <Sk w={28} h={28} r={8} /><span className="sk-2"><Sk w="58%" /><Sk w="38%" h={11} /></span><span className="sk-2"><Sk w="52%" /><Sk w="34%" h={11} /></span><Sk w={64} h={24} r={6} /><Sk w={66} h={34} r={999} /></div>)}</div></>;
 
-const ACC_TABS = [{ value: 'subs', label: 'Plans', title: 'My subscriptions' }, { value: 'inv', label: 'Invoices', title: 'My invoices' }, { value: 'req', label: 'Requests', title: 'My product requests' }];
-const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, onShop, onReview, onLogout, onAvatar }) {
-  const [tab, setTab] = useState('subs');
+const ACC_TABS = [{ value: 'subs', label: 'Plans', title: 'My subscriptions' }, { value: 'inv', label: 'Invoices', title: 'My invoices' }, { value: 'req', label: 'Requests', title: 'My product requests' }, { value: 'chat', label: 'Chat', title: 'Personal chat' }];
+const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, onShop, onReview, onLogout, onAvatar, tab, setTab, chatNews }) {
+  const panel = useRef(null), ready = !!acc;
+  useEffect(() => { if (ready && tab === 'chat' && panel.current) panel.current.previousElementSibling.scrollIntoView({ block: 'start' }); }, [ready, tab]);   // from the profile menu: straight to the messages
+  const tabs = useMemo(() => chatNews ? ACC_TABS.map(t => t.value === 'chat' ? { ...t, label: <>{t.label}<i className="is-dot" role="img" aria-label="New message" /></> } : t) : ACC_TABS, [chatNews]);
   const [enter] = useState(direct ? 'accfade' : 'viewfade');   // the 1.5s page transition plays between pages, not on a direct open
   const c = acc && acc.customer, purchases = acc ? acc.purchases : NONE, s = acc ? acc.summary : {};
   const kept = useRef({});                                    // last invoice objects, so an unchanged invoice row isn't drawn again
@@ -1687,12 +1694,13 @@ const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, o
       </div>
       {(!acc || acc.referral) && <ReferCard r={acc && acc.referral} />}
       <CouponStrip list={acc ? acc.coupons : NONE} />
-      <Seg className="acc-tabs" tabs="acc" aria-label="Account sections" value={tab} onValueChange={setTab} items={ACC_TABS} />
-      <div className="card acc-panel" id="acc-panel" role="tabpanel" aria-labelledby={'acc-tab-' + tab}>
+      <Seg className="acc-tabs" tabs="acc" aria-label="Account sections" value={tab} onValueChange={setTab} items={tabs} />
+      <div ref={panel} className={'card acc-panel' + (tab === 'chat' ? ' has-chat issues' : '')} id="acc-panel" role="tabpanel" aria-labelledby={'acc-tab-' + tab}>
         <div key={tab + (acc ? '' : '-sk')} className="tabfade">
           {!acc ? <SkPanel title={ACC_TABS.find(x => x.value === tab).title} />
             : tab === 'subs' ? <SubsPanel subs={acc.subscriptions} cid={c.cid} />
             : tab === 'inv' ? <InvPanel list={invList} cid={c.cid} />
+            : tab === 'chat' ? <PersonalChat key={c.cid} cid={c.cid} phone={localPhone(c.whatsapp)} />
             : <ReqPanel list={acc.requests} onShop={onShop} />}
         </div>
       </div></>}

@@ -457,6 +457,11 @@ CREATE TABLE IF NOT EXISTS issues (
   last_customer bigint NOT NULL DEFAULT 0, last_staff bigint NOT NULL DEFAULT 0, admin_seen bigint NOT NULL DEFAULT 0, customer_seen bigint NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE issues ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
+ALTER TABLE issues ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'issue';
+CREATE SEQUENCE IF NOT EXISTS chats_id;
+CREATE TABLE IF NOT EXISTS issue_keys (
+  id bigserial PRIMARY KEY, issue_id int NOT NULL REFERENCES issues(id) ON DELETE CASCADE, key_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS issue_keys_issue_idx ON issue_keys (issue_id);
 CREATE INDEX IF NOT EXISTS issues_rev_idx ON issues (rev);
 CREATE INDEX IF NOT EXISTS issues_whatsapp_idx ON issues (whatsapp);
 CREATE TABLE IF NOT EXISTS issue_messages (
