@@ -14,7 +14,7 @@ import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
 import { productTitle } from './product-brands.js';
-import { planOnPage, productPath, productsConfig, storePlans } from './products-config.js';
+import { planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
 import { askHref, customPriced, durText, holdClass, Html, Ico, minSeats, planAbout, planType, ProductLogo, reducedMotion, Seg, wa, WaIcon } from './shared.jsx';
 import { Button, Glass, Input, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
 
@@ -196,7 +196,7 @@ const BOOT = window.ORBIX_BOOT && Array.isArray(window.ORBIX_BOOT.catalog) ? win
 /* ------------------------------ app ------------------------------ */
 function App() {
   const [saved, setCatalog] = useState(BOOT ? BOOT.catalog : null);
-  const catalog = useMemo(() => saved && saved.map(storePlans), [saved]);
+  const catalog = useMemo(() => saved && sortProducts(saved.map(storePlans)), [saved]);
   const [catErr, setCatErr] = useState('');
   const [cat, setCat] = useState('all');
   const [q, setQ] = useState('');

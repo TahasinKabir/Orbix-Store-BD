@@ -100,6 +100,12 @@ export const productsConfig = {
   },
 };
 
+/** The store's product order (every tab, search and the pickers fed by the catalog), by saved name. Products not listed here follow
+ *  in the order they are saved in (the products' `sort` value, which admin has no field for). */
+export const productOrder = [/^claude$/i, /^chat\s*gpt$/i, /^netflix$/i, /^(amazon )?prime video$/i, /^youtube premium$/i, /^spotify/i];
+const orderOf = p => { const i = productOrder.findIndex(re => re.test(String(p.name || '').trim())); return i < 0 ? productOrder.length : i; };
+export const sortProducts = list => list.map((p, i) => [orderOf(p), i, p]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+
 const pageOf = name => Object.entries(productsConfig).find(([, c]) => c.match.test(String(name || '').trim()));
 /** '/products/netflix' for a product that has a page, else '' */
 export const productPath = name => { const f = pageOf(name); return f ? '/products/' + f[0] : ''; };
