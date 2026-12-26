@@ -1094,7 +1094,7 @@ function LoginProof({ who, by, at, onBack, onRight, onRegister }) {
   const [step, setStep] = useState(''); const [forgot, setForgot] = useState(at === 'forgot');
   const [val, setVal] = useState(''); const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
   const ref = useRef(null), asked = useRef(false);
-  const load = () => { setErr(''); otpApi('/options', { who, by }).then(d => { setInfo(d); setStep(at || !d.password ? (d.ways.length ? 'code' : d.password && at === 'code' ? 'pw' : 'ask') : 'pw'); }, x => setErr(errMsg(x))); };
+  const load = () => { setErr(''); otpApi('/options', { who, by, for: at === 'forgot' ? 'password' : '' }).then(d => { setInfo(d); setStep(at || !d.password ? (d.ways.length ? 'code' : d.password && at === 'code' ? 'pw' : 'ask') : 'pw'); }, x => setErr(errMsg(x))); };
   useEffect(() => { if (asked.current) return; asked.current = true; load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (step === 'pw' && ref.current) ref.current.focus(); }, [step]);
   const back = <button type="button" className="linkbtn" onClick={onBack}>Use other details</button>;
@@ -1108,7 +1108,7 @@ function LoginProof({ who, by, at, onBack, onRight, onRegister }) {
   };
   if (!info) return <div className="mform login"><p className="muted">{err ? 'We could not open the login for this account.' : 'One moment…'}</p><Msg err={err} />{err && <Btn variant="filled" size="lg" className="wide" onClick={load}>Try again</Btn>}
     <div className="login-foot">{back}</div></div>;
-  if (step === 'code') return <LoginCode who={who} by={by} ways={info.ways} onBack={onBack} onRegister={onRegister} onRight={a => onRight(a, forgot)} onPassword={info.password && at !== 'code' ? () => to('pw') : null} />;
+  if (step === 'code') return <LoginCode who={who} by={by} ways={info.ways} onBack={onBack} onRegister={onRegister} forPw={at === 'forgot'} onRight={a => onRight(a, forgot)} onPassword={info.password && at !== 'code' ? () => to('pw') : null} />;
   if (step === 'ask') return <div className="mform login">
     <AskLinkBox who={who}>{info.password ? 'Forgot your password, or never set one?' : 'This account is protected.'}</AskLinkBox>
     <div className="login-foot">{info.password && <button type="button" className="linkbtn" onClick={() => to('pw')}>I know my password</button>}{back}</div></div>;
@@ -1134,6 +1134,9 @@ function PasswordModal({ o, acc, me, onClose, onForgot, onDone }) {
   const [err, setErr] = useState(''); const [dead, setDead] = useState(false); const [busyNow, setBusy] = useState(false);
   useEffect(() => { if (o) { setCur(''); setA(''); setB(''); setErr(''); setDead(w.token === ''); } }, [o]);   // eslint-disable-line react-hooks/exhaustive-deps
   const link = w.token != null, ask = !link && l && !l.proven, needCur = !link && l && l.password && !w.fresh;
+  /* With SMS or email set up, a code proves who they are, without asking an admin */
+  const [ways, setWays] = useState(NONE);
+  useEffect(() => { setWays(NONE); if (o && ask && cid) otpApi('/options', { who: cid, by: 'cid', for: 'password' }).then(d => setWays(d.ways), () => {}); }, [o, ask, cid]);
   const submit = async e => {
     e.preventDefault();
     if (needCur && !cur) return setErr('Type your current password.');
@@ -1146,7 +1149,8 @@ function PasswordModal({ o, acc, me, onClose, onForgot, onDone }) {
   return <Modal open={!!o} onOpenChange={v => { if (!v) onClose(); }} title={link ? 'Choose your password' : l && l.password ? 'Change password' : 'Set a password'} size="lg">
     {dead ? <div className="mform login"><Msg err={err || 'This link is not complete. Open it again from the message we sent you.'} /><AskLinkBox who={cid || 'my phone number is '}>You need a new link.</AskLinkBox></div>
     : !link && !l ? <div className="mform login"><p className="muted">Loading your account…</p></div>
-    : ask ? <div className="mform login"><AskLinkBox who={cid}>With a password, only you can open your profile and orders.</AskLinkBox></div>
+    : ask ? <div className="mform login"><AskLinkBox who={cid}>With a password, only you can open your profile and orders.</AskLinkBox>
+      {ways.length > 0 && <div className="login-foot"><button type="button" className="linkbtn" onClick={() => onForgot(cid)}>Get a 4-digit code instead</button></div>}</div>
     : <form className="mform login" onSubmit={submit} noValidate>
       <p className="muted">{link || !l.password ? 'With a password, only you can open your profile and orders.' : 'Other phones and computers will be logged out.'}</p>
       <input type="text" name="username" autoComplete="username" value={cid} readOnly hidden />
@@ -1161,7 +1165,7 @@ function PasswordModal({ o, acc, me, onClose, onForgot, onDone }) {
 }
 
 /** Login with a code: choose where to send it (only when there is a choice), then type it. */
-function LoginCode({ who, by, ways, onBack, onRight, onRegister, onPassword }) {
+function LoginCode({ who, by, ways, forPw, onBack, onRight, onRegister, onPassword }) {
   const [way, setWay] = useState(ways[0]);
   const [sent, setSent] = useState(null);              // { id, way, until, again } once a code was asked for
   const [code, setCode] = useState(''); const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(''); const [none, setNone] = useState(false);
@@ -1170,7 +1174,7 @@ function LoginCode({ who, by, ways, onBack, onRight, onRegister, onPassword }) {
   const send = async w => {
     setErr(''); setCode(''); setBusy('send');
     try {
-      const d = await otpApi('/start', { who, by, way: w }), t = Date.now();
+      const d = await otpApi('/start', { who, by, way: w, for: forPw ? 'password' : '' }), t = Date.now();
       setNow(t); setSent({ id: d.id, way: d.way, until: t + d.expires * 1000, again: t + d.wait * 1000 });
     } catch (x) { setErr(errMsg(x)); }
     finally { setBusy(''); }

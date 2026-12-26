@@ -555,11 +555,13 @@
       ${opt('all', 'Everyone', d.without ? `${d.without} of ${d.customers} customers have no password and can’t get a code. They would need your private link first` : 'Every customer needs a password or a code')}
       ${d.without ? `<div class="otp-s" style="margin:4px 0 0 27px">Use “Send password link” in Customers for: ${esc(d.list.join(', '))}${d.without > d.list.length ? ' and ' + (d.without - d.list.length) + ' more' : ''}</div>` : ''}
       <div class="field" style="margin-top:12px"><label for="otpNums">Demo numbers</label><input id="otpNums" ${dis} value="${esc(d.numbers.map(n => '0' + n.slice(3)).join(', '))}" placeholder="01XXXXXXXXX, 01XXXXXXXXX" autocomplete="off"></div>
+      ${d.sms ? `<div class="field" style="margin-top:12px"><label for="otpCap">Daily SMS limit (all customers together)</label><input id="otpCap" ${dis} type="number" min="0" max="10000" step="1" inputmode="numeric" value="${d.cap}"></div>
+        <div class="otp-s" style="margin:0 0 12px"><b>${d.sms.today}</b> of ${d.cap} SMS used today.</div>${d.sms.error ? `<div class="msg err">The last SMS that failed today: ${esc(d.sms.error)}.</div>` : ''}` : ''}
       ${d.main ? '<button class="btn" type="submit">Save login codes</button>' : '<span class="muted">Only the Main admin can change this.</span>'}<div id="otpMsg"></div></form>`;
     $('#otpForm').onsubmit = async e => { e.preventDefault();
       const mode = (el.querySelector('[name=otpMode]:checked') || {}).value;
       if (mode === 'all' && d.mode !== 'all' && !confirm('Every customer will need a password or a code to log in.' + (d.without ? ' ' + d.without + ' of them will have to ask you for a private link first.' : '') + ' Switch on for everyone?')) return;
-      try { await busy(e.submitter, () => otpReq({ mode, numbers: $('#otpNums').value })); await otpCard(); $('#otpMsg').innerHTML = '<div class="msg ok">Saved. The store uses it now.</div>'; }
+      try { await busy(e.submitter, () => otpReq({ mode, numbers: $('#otpNums').value, cap: $('#otpCap') ? $('#otpCap').value : null })); await otpCard(); $('#otpMsg').innerHTML = '<div class="msg ok">Saved. The store uses it now.</div>'; }
       catch (x) { $('#otpMsg').innerHTML = `<div class="msg err">${esc(errMsg(x))}</div>`; } };
   }
   function nfStart(){

@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.16';
+const SERVER_VERSION = '4.17';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -624,8 +624,8 @@ function otpTarget_(who, by) {
   let hits = [];
   if (p) hits = readRows_(SHEETS.CUSTOMERS).filter(function (c) { return otpPhone_(c.whatsapp) === p; });
   else { try { hits = matchCustomers_(who, by); } catch (e) { if (!/^No customer found/.test(e.message)) throw e; } }
-  const c = hits.filter(protected_)[0], email = c ? String(c.email || '').trim().toLowerCase() : '';
-  return { needed: !!c || codeNeeded_(p), exists: !!c, cid: c ? c.cid : '', phone: c ? otpPhone_(c.whatsapp) : p, email: EMAIL_RX_.test(email) ? email : '',
+  const need = hits.filter(protected_)[0], c = need || hits[0], email = c ? String(c.email || '').trim().toLowerCase() : '';
+  return { needed: !!need || codeNeeded_(p), exists: !!c, cid: c ? c.cid : '', phone: c ? otpPhone_(c.whatsapp) : p, email: EMAIL_RX_.test(email) ? email : '',
     locked: hits.filter(function (x) { return hasPassword_(x.cid); }).map(function (x) { return x.cid; }) };
 }
 /** My Orders: find the customer by CID, phone number or email. `by` is 'cid' | 'phone' | 'email' (blank = detect). */
