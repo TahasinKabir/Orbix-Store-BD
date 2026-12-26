@@ -14,6 +14,7 @@ import { orderSum, PlanOptions, priceOf } from './plan-options.jsx';
 import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
+import { Issues, ISSUES_PATH, pathIssue, takeIssueLink, useIssueNews } from './issues.jsx';
 import { productTitle } from './product-brands.js';
 import { badgeOf, firstPlan, planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
 import { askHref, customPriced, durText, holdClass, Html, Ico, minSeats, planAbout, planType, ProductLogo, reducedMotion, Seg, wa, WaIcon } from './shared.jsx';
@@ -165,12 +166,12 @@ const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
 const NOT_FOUND = /^No customer found/i;
 const localPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; };
 
-/* Direct links: /signup (or /new-user, /register), /login, /my-orders, /products/<slug> (products-config.js). The address follows the view so links can be shared. */
+/* Direct links: /signup (or /new-user, /register), /login, /my-orders, /issues and /issues/<Issue ID> (issues.jsx), /products/<slug> (products-config.js). The address follows the view so links can be shared. */
 const SIGNUP_PATH = /^\/(signup|new-user|register)\/?$/i;
 const ORDERS_PATH = /^\/my-orders\/?$/i;
 const PRODUCT_PATH = /^\/products(?:\/([^/]*))?\/?$/i;
 const pathSlug = () => { const m = location.pathname.match(PRODUCT_PATH), s = m && String(m[1] || '').toLowerCase(); return s && Object.hasOwn(productsConfig, s) ? s : ''; };
-const pathView = () => SIGNUP_PATH.test(location.pathname) ? 'new' : pathSlug() ? 'product' : ORDERS_PATH.test(location.pathname) && readSession() ? 'account' : 'home';
+const pathView = () => SIGNUP_PATH.test(location.pathname) ? 'new' : pathSlug() ? 'product' : ORDERS_PATH.test(location.pathname) && readSession() ? 'account' : ISSUES_PATH.test(location.pathname) ? 'issues' : 'home';
 const VIEW_PATH = { new: '/signup', account: '/my-orders', home: '/' };
 
 /** A refreshed account keeps every row that didn't change as the same object, so only changed rows are drawn again. */
@@ -206,6 +207,7 @@ function App() {
   const onOpts = useCallback((id, x) => setOpts(s => ({ ...s, [id]: x ? { ...s[id], ...x } : undefined })), []);
   const [view, setView] = useState(pathView);
   const [slug, setSlug] = useState(pathSlug);         // which product page is open (view 'product')
+  const [issue, setIssue] = useState(() => { takeIssueLink(); return pathIssue(); });   // which conversation is open (view 'issues'); '' = the Issue Tracker page
   const [acc, setAcc] = useState(null);
   const [accErr, setAccErr] = useState('');           // My Orders could not be loaded (shown with a Try again button)
   const direct = useRef(view === 'account');          // opened straight on /my-orders: no page change to animate
@@ -251,6 +253,8 @@ function App() {
     if (!path) return setDetail(p);
     homeY.current = window.scrollY; setSlug(path.split('/').pop()); showView('product');
   }, [showView]);
+  const openIssues = useCallback(id => { setIssue(typeof id === 'string' ? id : ''); showView('issues'); }, [showView]);
+  const news = useIssueNews(view === 'issues');        // unread replies: a dot in the menu
   const accOpen = useRef(false); accOpen.current = !!acc;
   const meRef = useRef(me); meRef.current = me;
   const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setCidOpen(true); }, []);
@@ -302,17 +306,17 @@ function App() {
   const firstNav = useRef(true);
   const unknownProduct = useRef(PRODUCT_PATH.test(location.pathname) && !pathSlug());   // no such page: show all products
   useEffect(() => {
-    const want = view === 'product' ? '/products/' + slug : VIEW_PATH[view] || '/';
+    const want = view === 'product' ? '/products/' + slug : view === 'issues' ? '/issues' + (issue ? '/' + issue : '') : VIEW_PATH[view] || '/';
     if (location.pathname !== want) {
       const first = firstNav.current && (/^\/login\/?$/i.test(location.pathname) || ORDERS_PATH.test(location.pathname));
       if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + location.search);
     }
     firstNav.current = false;
-  }, [view, slug]);
+  }, [view, slug, issue]);
   useEffect(() => {
     const onPop = () => {
       const from = viewRef.current, to = pathView();
-      direct.current = false; if (to === 'product') setSlug(pathSlug()); setView(to);
+      direct.current = false; if (to === 'product') setSlug(pathSlug()); if (to === 'issues') { takeIssueLink(); setIssue(pathIssue()); } setView(to);
       if (from === 'product' && to === 'home' && !location.hash) requestAnimationFrame(() => window.scrollTo({ top: homeY.current, behavior: 'instant' }));
     };
     if (unknownProduct.current) goHome('#products');
@@ -339,7 +343,7 @@ function App() {
         if (!v || !v.ok) return;
         if (v.build && BUILD && v.build !== BUILD) {
           // Reload straight away unless the person is filling in a form; then offer a Reload button instead.
-          if (viewRef.current !== 'new' && !typing() && reloadedFor() !== v.build && !document.querySelector('[role=dialog],dialog[open]')) { try { sessionStorage.setItem('orbix_build', v.build); } catch (e) {} location.reload(); return; }
+          if (viewRef.current !== 'new' && viewRef.current !== 'issues' && !typing() && reloadedFor() !== v.build && !document.querySelector('[role=dialog],dialog[open]')) { try { sessionStorage.setItem('orbix_build', v.build); } catch (e) {} location.reload(); return; }
           setStale(true);
         }
         if (last.config !== null && v.config !== last.config) Object.assign(CFG, await run('getStoreConfig'));   // settings changed: used from the next window or page drawn
@@ -367,7 +371,7 @@ function App() {
   const retryAcc = useCallback(() => { if (meRef.current) loadAcc(meRef.current.cid); }, [loadAcc]);
 
   return (<>
-    <Nav onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
+    <Nav onIssues={openIssues} news={news} issues={view === 'issues'} onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
     {view === 'home' && <main key="home" className={(quick.current ? 'accfade' : 'viewfade') + (opened.current ? ' again' : '')}>
       <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={openDetail} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} opts={opts} onPick={onPick}
@@ -384,8 +388,9 @@ function App() {
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && me && <Account acc={acc} me={me} err={accErr} direct={direct.current} onRetry={retryAcc} onBack={toStore} onShop={toProducts}
       onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} />}
-    <Footer onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
-    {view !== 'product' && <AskFab cid={me ? me.cid : ''} />}{/* a product page has its own WhatsApp button */}
+    {view === 'issues' && <Issues id={issue} onOpen={openIssues} onHome={toStore} catalog={catalog} Picker={ProductPicker} phone={acc ? localPhone(acc.customer.whatsapp) : ''} />}
+    <Footer onIssues={openIssues} onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
+    {view !== 'product' && view !== 'issues' && <AskFab cid={me ? me.cid : ''} />}{/* a product page has its own WhatsApp button; on the Issue Tracker it would cover the chat */}
     {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
@@ -422,7 +427,7 @@ const SUN = HI.sun;
 const MOON = HI.moon;
 
 /* ------------------------------ nav (floating Liquid Glass) ------------------------------ */
-const Nav = memo(function Nav({ onLink, live, me, onMyOrders, onLogin, onLogout, onRegister }) {
+const Nav = memo(function Nav({ onIssues, news, issues, onLink, live, me, onMyOrders, onLogin, onLogout, onRegister }) {
   const [theme, toggleTheme] = useTheme();
   return (
     <header className="navwrap">
@@ -434,12 +439,13 @@ const Nav = memo(function Nav({ onLink, live, me, onMyOrders, onLogin, onLogout,
           {live && <a href="#live" onClick={onLink('#live')}><span className="lv-dot sm" aria-hidden="true" />Live Orders</a>}
           <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
           <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
+          <a href="/issues" aria-current={issues ? 'page' : undefined} onClick={e => { e.preventDefault(); onIssues(); }}>Issue Tracker{news > 0 && <i className="is-dot" role="img" aria-label="New reply" />}</a>
         </nav>
         <div className="nav-cta">
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light mode' : 'Dark mode'}><Ico d={theme === 'dark' ? SUN : MOON} size={20} /></button>
           <Button size="md" className="nav-orders" onClick={onMyOrders}>My Orders</Button>
-          {me ? <ProfileMenu me={me} onMyOrders={onMyOrders} onLogout={onLogout} />
+          {me ? <ProfileMenu onIssues={onIssues} me={me} onMyOrders={onMyOrders} onLogout={onLogout} />
             : <><Button size="md" className="nav-login" onClick={() => onLogin()}>Login</Button>
               <Button variant="filled" size="md" className="nav-new" onClick={onRegister}>New User</Button></>}
         </div>
@@ -454,7 +460,7 @@ function AskFab({ cid }) {
 }
 
 /* Signed-in pill: avatar + first name, a small flat menu with My Orders and Log out. Esc / outside click closes it. */
-function ProfileMenu({ me, onMyOrders, onLogout }) {
+function ProfileMenu({ onIssues, me, onMyOrders, onLogout }) {
   const [open, setOpen] = useState(false);
   const shown = useLinger(open, 160);
   const box = useRef(null), btn = useRef(null);
@@ -484,6 +490,7 @@ function ProfileMenu({ me, onMyOrders, onLogout }) {
     {shown && <div className="pmenu-card" data-state={open ? 'open' : 'closed'} inert={!open} role="menu" aria-label="Account" onKeyDown={onMenuKey}>
       <div className="pmenu-who"><b>{me.name || 'Customer'}</b><span className="mono">{me.cid}</span></div>
       <button type="button" role="menuitem" onClick={pick(onMyOrders)}><Ico d={I.bag} size={18} />My Orders</button>
+      <button type="button" role="menuitem" onClick={pick(onIssues)}><Ico d={I.chat} size={18} />Issue Tracker</button>
       <button type="button" role="menuitem" onClick={pick(onLogout)}><Ico d={I.logout} size={18} />Log out</button>
     </div>}
   </div>);
@@ -951,7 +958,7 @@ function PaymentMethodPicker({ value, onChange }) {
 }
 
 /* ------------------------------ footer ------------------------------ */
-const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
+const Footer = memo(function Footer({ onIssues, onLink, onMyOrders, onRegister }) {
   const pd = fn => e => { e.preventDefault(); fn(); };
   const social = [
     ['Messenger', CONTACTS.messenger, INV_ICONS.ms],
@@ -974,7 +981,8 @@ const Footer = memo(function Footer({ onLink, onMyOrders, onRegister }) {
             <a href="#products" onClick={onLink('#products')}>Products</a>
             <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a></div>
           <div className="fcol"><h4>Orbix</h4>
-            <a href="#why" onClick={onLink('#why')}>Why Orbix</a></div>
+            <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
+            <a href="/issues" onClick={pd(onIssues)}>Issue Tracker</a></div>
           <div className="fcol"><h4>Account</h4>
             <a href="#" onClick={pd(onMyOrders)}>My Orders</a>
             <a href="#" onClick={pd(onRegister)}>Create account</a></div>

@@ -20,6 +20,13 @@ async function readBody(req, limit) {
   return Buffer.concat(chunks);
 }
 
+async function jsonBody(req, limit) {
+  let body = await readBody(req, limit);
+  if (Buffer.isBuffer(body)) body = body.toString('utf8');
+  if (typeof body === 'string') body = JSON.parse(body || '{}');
+  return body || {};
+}
+
 const baseUrl = req => process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
 
 /* ------------------------------ pages ------------------------------ */
@@ -138,7 +145,8 @@ const toAdminHost = (req, res, next) => {
 };
 app.get('/admin', toAdminHost, adminPage);
 /* Store direct links (shareable): /signup (also /new-user, /register) opens New User sign-up, /login the Log in window,
-   /my-orders the customer's orders, /products/<slug> a product's own page (store/src/products-config.js). Same page as /; the store reads the path. */
+   /my-orders the customer's orders, /products/<slug> a product's own page (store/src/products-config.js),
+   /issues the Issue Tracker and /issues/ISS-001#<private key> one conversation (the key after # never reaches the server). Same page as /; the store reads the path. */
 app.get('/invoice/:id', async (req, res) => {
   res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
   try {
@@ -150,7 +158,7 @@ app.get('/invoice/:id', async (req, res) => {
     res.status(inv ? 200 : 404).type('html').send(inv ? invoicePage(inv) : missingPage(CONFIG));
   } catch (e) { console.error('[invoice] ' + e.message); res.status(500).type('text').send('This invoice could not be opened. Please try again in a minute.'); }
 });
-app.get(['/signup', '/new-user', '/register', '/login', '/my-orders', '/products', '/products/:slug'], storePage);
+app.get(['/signup', '/new-user', '/register', '/login', '/my-orders', '/issues', '/issues/:id', '/products', '/products/:slug'], storePage);
 
 /* ------------------------------- API -------------------------------
  * Same format as the Apps Script doPost, so the desktop app works too:
@@ -166,12 +174,12 @@ app.use('/api', (req, res, next) => {
 const LIMITED = new Set(['reviewProducts', 'submitReview']), LIMIT_MAX = 15, LIMIT_SEC = 600;
 /* Same limit, counted apart, for coupons and Refer IDs: they could be guessed through the Apply button or by placing orders. */
 const triesCode = (fn, args) => fn === 'checkPromoCode' || (fn === 'requestProduct' && !!(args && args[0] && (args[0].promoCode || args[0].referralCode)));
-async function limitVisitor(req, prefix) {
+async function limitVisitor(req, prefix, max = LIMIT_MAX, sec = LIMIT_SEC) {
   const key = prefix + crypto.createHash('sha256').update('orbix|' + (req.ip || '')).digest('hex').slice(0, 32);
   const { rows } = await getPool().query(`INSERT INTO app_cache AS a (key, value, expires_at) VALUES ($1, '1', now() + make_interval(secs => $2))
     ON CONFLICT (key) DO UPDATE SET value = CASE WHEN a.expires_at > now() THEN (a.value::int + 1)::text ELSE '1' END,
-      expires_at = CASE WHEN a.expires_at > now() THEN a.expires_at ELSE EXCLUDED.expires_at END RETURNING value::int AS n`, [key, LIMIT_SEC]);
-  if (rows[0].n > LIMIT_MAX) throw new Error('Too many tries. Please wait 10 minutes and try again.');
+      expires_at = CASE WHEN a.expires_at > now() THEN a.expires_at ELSE EXCLUDED.expires_at END RETURNING value::int AS n`, [key, sec]);
+  if (rows[0].n > max) throw new Error('Too many tries. Please wait ' + (sec > 3600 ? 'until tomorrow' : '10 minutes') + ' and try again.');
 }
 /* Store functions that only read: they run without the global lock (readStore in lib/db.js), so My Orders loads
  * without queueing behind the catalog, the reviews or an admin save. */
@@ -187,10 +195,7 @@ function withDash(s, fn, args) {
 app.post(['/api', '/exec'], async (req, res) => {
   let out;
   try {
-    let body = await readBody(req, 5e6);
-    if (Buffer.isBuffer(body)) body = body.toString('utf8');
-    if (typeof body === 'string') body = JSON.parse(body || '{}');
-    body = body || {};
+    const body = await jsonBody(req, 5e6);
     const fn = String(body.fn || '');
     if (!ALLOWED.has(fn)) throw new Error('Unknown action "' + fn + '".');
     await ensureSchema();
@@ -306,7 +311,7 @@ app.get('/api/live-sales', async (req, res) => {
 });
 
 /* ------------------------- admin notifications -------------------------
- * GET /api/admin-live           →  {"ok":true,"v":<newest log id>}       polled by the admin panel every few seconds
+ * GET /api/admin-live           →  {"ok":true,"v":<newest log id>,"issues":<newest Issue Tracker revision>}   polled by the admin panel every few seconds
  * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
@@ -316,16 +321,16 @@ async function adminSession(req, res) {
   res.set('Cache-Control', 'no-store');
   if (!token) { res.status(401).json({ ok: false, error: 'SESSION_EXPIRED' }); return false; }
   await ensureSchema();
-  const { rows } = await getPool().query('SELECT 1 FROM app_cache WHERE key = $1 AND expires_at > now()', ['S_' + token]);
+  const { rows } = await getPool().query('SELECT value FROM app_cache WHERE key = $1 AND expires_at > now()', ['S_' + token]);
   if (!rows.length) { res.status(401).json({ ok: false, error: 'SESSION_EXPIRED' }); return false; }
-  return true;
+  return rows[0].value || 'admin';   // who is signed in
 }
 app.get('/api/admin-live', async (req, res) => {
   try {
     if (!(await adminSession(req, res))) return;
     await maybePurge();
-    const { rows } = await getPool().query('SELECT coalesce(max(id), 0)::text AS v FROM activity_log');
-    res.json({ ok: true, v: rows[0].v });
+    const { rows } = await getPool().query('SELECT (SELECT coalesce(max(id), 0) FROM activity_log)::text AS v, (SELECT coalesce(max(rev), 0) FROM issues)::int AS issues');
+    res.json({ ok: true, v: rows[0].v, issues: rows[0].issues });
   } catch (e) { console.error('[admin-live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 app.get('/api/admin-notifications', async (req, res) => {
@@ -336,6 +341,11 @@ app.get('/api/admin-notifications', async (req, res) => {
     res.json({ ok: true, items: rows });
   } catch (e) { console.error('[admin-notifications] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
+
+/* Issue Tracker: store page /issues and the admin panel's Issues tab (lib/issues.js) */
+const issues = require('./lib/issues')({ jsonBody, adminSession, limitVisitor });
+app.use('/api/issues', issues.pub);
+app.use('/api/admin-issues', issues.adm);
 
 /* --------------------------- daily job ---------------------------
  * Runs reminders, inactive customers and the monthly P&L email (Code.gs dailyJob).

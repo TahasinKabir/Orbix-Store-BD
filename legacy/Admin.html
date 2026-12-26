@@ -76,6 +76,7 @@
     <div class="tabs">
       <button class="tab on" data-tab="overview">Overview</button>
       <button class="tab" data-tab="requests">Order Updates <span id="reqCount"></span></button>
+      <button class="tab" data-tab="issues">Issues <span id="issCount"></span></button>
       <button class="tab" data-tab="customers">Customers</button>
       <button class="tab" data-tab="newinv">New Order</button>
       <button class="tab" data-tab="invoices">Invoices</button>
@@ -94,6 +95,7 @@
     <section id="tab-subs" class="hidden"></section>
     <section id="tab-mails" class="hidden"></section>
     <section id="tab-requests" class="hidden"></section>
+    <section id="tab-issues" class="hidden"></section>
     <section id="tab-reviews" class="hidden"></section>
     <section id="tab-products" class="hidden"></section>
     <section id="tab-coupons" class="hidden"></section>
@@ -194,7 +196,7 @@
     if (on) setAvatar(store.get('orbix_n') || ADMIN, store.get('orbix_r'), store.get('orbix_av'));
     if (on) requestAnimationFrame(() => tabInd(true));
   }
-  function logout(){ nfReset(); FRESH = null;
+  function logout(){ nfReset(); issReset(); FRESH = null;
     // The screen changes at once; the session is ended on the server behind it (keepalive: also when the tab is closed right away)
     if (TOKEN) { const body = JSON.stringify({ fn: 'adminLogout', args: [TOKEN] }), end = () => fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }); end().catch(() => setTimeout(() => end().catch(() => {}), 2000)); }
     TOKEN = ''; ADMIN = ''; TEAM = null; store.set('orbix_t', null); store.set('orbix_a', null); showApp(false); }
@@ -360,6 +362,8 @@
     REQUEST:    { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
     EMAIL_FAIL: { ico: NF_ICO.warn, cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
     AUTO_RELEASE_READY_MAIL: { ico: NF_ICO.mail, cls: 'sys', tab: 'mails', t: () => 'Ready mail auto-released' },
+    NEW_ISSUE:  { ico: NF_ICO.warn, cls: 'order', tab: 'issues', issue: true, t: () => 'New issue reported' },
+    ISSUE_REPLY: { ico: NF_ICO.mail, cls: 'order', tab: 'issues', issue: true, t: () => 'New reply on an issue' },
     REVIEW:     { ico: NF_ICO.edit, cls: 'order', tab: 'reviews', t: () => 'New customer review' },
     REVIEW_STATUS: { tab: 'reviews' }, DELETE_REVIEW: { tab: 'reviews' },
     MARK_INACTIVE: { ico: NF_ICO.sleep, cls: 'sys', tab: 'customers', t: () => 'Customers marked inactive' },
@@ -381,9 +385,11 @@
   function nfInfo(a){
     const k = NF_KIND[a.action] || {};
     const sys = a.actor === 'system';
-    return { ico: k.ico || (sys ? NF_ICO.sys : NF_ICO.edit), cls: k.cls || (sys ? (/FAIL/.test(a.action) ? 'warn' : 'sys') : 'change'), tab: k.tab || '',
+    return { ico: k.ico || (sys ? NF_ICO.sys : NF_ICO.edit), cls: k.cls || (sys ? (/FAIL/.test(a.action) ? 'warn' : 'sys') : 'change'), tab: k.tab || '', issue: k.issue ? String(a.details || '').split(' ')[0] : '',
              title: k.t ? k.t(a) : (sys ? 'System: ' + nfWords(a.action) : a.actor + ' ' + nfWords(a.action)) };
   }
+  /** Where a notification leads: its tab, and for an issue straight to its chat */
+  function nfGo(tab, issue){ if (tab) go(tab); if (issue) issOpen(issue); }
   /** Notifications worth showing: everything except your own actions. */
   const nfMine = a => a.actor && a.actor.toLowerCase() === String(ADMIN).toLowerCase();
   const nfSeenKey = () => 'orbix_nf_seen_' + String(ADMIN).toLowerCase();
@@ -405,11 +411,11 @@
     document.title = (unread ? '(' + unread + ') ' : '') + NF.title;
     $('#nfDesk').classList.toggle('hidden', !('Notification' in window) || Notification.permission !== 'default');
     $('#nfList').innerHTML = list.length ? list.slice(0, 40).map(a => { const i = nfInfo(a); return `
-      <button class="nf-item ${i.cls}${a.n > NF.seen ? ' unread' : ''}" data-nftab="${i.tab}">
+      <button class="nf-item ${i.cls}${a.n > NF.seen ? ' unread' : ''}" data-nftab="${i.tab}" data-nfiss="${esc(i.issue)}">
         <span class="nf-ico">${i.ico}</span>
         <span class="nf-body"><b>${esc(i.title)}</b><span>${esc(a.details || '')}</span><small title="${esc(a.time)}">${esc(nfAgo(a.time))}</small></span>
       </button>`; }).join('') : '<div class="nf-empty">No notifications yet. New orders and changes by other admins will show up here.</div>';
-    $$('#nfList [data-nftab]').forEach(b => b.onclick = () => { if (b.dataset.nftab) go(b.dataset.nftab); $('#nfMenu').classList.add('hidden'); });
+    $$('#nfList [data-nftab]').forEach(b => b.onclick = () => { nfGo(b.dataset.nftab, b.dataset.nfiss); $('#nfMenu').classList.add('hidden'); });
   }
   function nfMarkRead(){
     const top = NF.items.reduce((m, a) => Math.max(m, a.n), NF.seen);
@@ -430,11 +436,11 @@
     const el = document.createElement('button');
     el.className = 'nf-pop ' + i.cls;
     el.innerHTML = `<span class="nf-ico">${i.ico}</span><span class="nf-body"><b>${esc(i.title)}</b><span>${esc(a.details || '')}</span></span>`;
-    el.onclick = () => { if (i.tab) go(i.tab); el.remove(); };
+    el.onclick = () => { nfGo(i.tab, i.issue); el.remove(); };
     let box = $('#nfPops'); if (!box) { box = document.createElement('div'); box.id = 'nfPops'; document.body.appendChild(box); }
     box.prepend(el); setTimeout(() => el.remove(), 8000);
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      try { const n = new Notification(i.title, { body: a.details || '', tag: 'orbix-' + a.n }); n.onclick = () => { window.focus(); if (i.tab) go(i.tab); n.close(); }; } catch (e) {}
+      try { const n = new Notification(i.title, { body: a.details || '', tag: 'orbix-' + a.n }); n.onclick = () => { window.focus(); nfGo(i.tab, i.issue); n.close(); }; } catch (e) {}
     }
   }
   /** Reload the data — but never under an open form, so nothing you are typing gets wiped. */
@@ -449,13 +455,13 @@
     const r = await fetch('/api/admin-notifications', { headers: { 'X-Admin-Token': TOKEN }, cache: 'no-store' }).then(x => x.json());
     if (!r || !r.ok) return;
     NF.items = (r.items || []).map(a => Object.assign(a, { n: Number(a.id) }));
-    const fresh = NF.known ? NF.items.filter(a => !NF.known.has(a.n) && !nfMine(a)) : [];
+    const fresh = NF.known ? NF.items.filter(a => !NF.known.has(a.n) && !nfMine(a) && !(ISS.id && !document.hidden && nfInfo(a).issue === ISS.id)) : [];   // no pop-up for the chat you are in
     NF.known = new Set(NF.items.map(a => a.n));
     if (announce && fresh.length) {
       fresh.slice(0, 3).reverse().forEach(nfPop);
       if (fresh.length > 3) toast('+' + (fresh.length - 3) + ' more notifications');
       if (fresh.some(a => nfInfo(a).cls === 'order')) nfBeep();
-      nfRefreshData();
+      if (fresh.some(a => !nfInfo(a).issue)) nfRefreshData();   // issues have their own light refresh (issPull)
     }
     if (!$('#nfMenu').classList.contains('hidden')) nfMarkRead(); else nfRender();
   }
@@ -467,6 +473,7 @@
     try {
       const r = await fetch('/api/admin-live', { headers: { 'X-Admin-Token': TOKEN }, cache: 'no-store' }).then(x => x.json());
       if (!r || !r.ok) return;
+      if (r.issues !== ISS.v) issPull();
       if (r.v !== NF.v) { const first = NF.v === null; NF.v = r.v; await nfPull(!first); }
       else if (NF.stale) nfRefreshData();
     } catch (e) { /* offline for a moment: try again on the next tick */ }
@@ -475,7 +482,7 @@
   function nfStart(){
     if (NF.timer) return;
     try { NF.seen = Number(localStorage.getItem(nfSeenKey()) || 0); } catch (e) { NF.seen = 0; }
-    NF.v = null; NF.known = null;
+    NF.v = null; NF.known = null; issPull();
     NF.timer = setInterval(nfTick, NF_MS); nfTick();
   }
   function nfReset(){
@@ -494,6 +501,7 @@
 
   $$('.tab').forEach(t => t.onclick = () => go(t.dataset.tab));
   function go(tab){
+    issClose(true);
     const to = $('#tab-' + tab), changed = to && to.classList.contains('hidden');
     $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     tabInd();
@@ -625,7 +633,7 @@
   }
   const RENDER = { overview: () => renderOverview(), requests: () => renderRequests(), customers: () => renderCustomers(),
     newinv: () => renderNewInvoice(), invoices: () => renderInvoices(), subs: () => renderSubs(), mails: () => renderMails(),
-    reviews: () => renderReviews(), products: () => renderProducts(), coupons: () => renderCoupons(), reports: () => renderReports(), settings: () => renderSettings() };
+    reviews: () => renderReviews(), products: () => renderProducts(), coupons: () => renderCoupons(), issues: () => renderIssues(), reports: () => renderReports(), settings: () => renderSettings() };
   const PEND = new Set(); let pumping = false;
   function pumpRender(){
     if (pumping) return; pumping = true;
@@ -645,12 +653,12 @@
   /* any direct call (e.g. New Invoice prefilled from a customer) counts as drawn, so it is not redrawn blank later */
   [['overview', renderOverview], ['requests', renderRequests], ['customers', renderCustomers], ['newinv', renderNewInvoice],
    ['invoices', renderInvoices], ['subs', renderSubs], ['mails', renderMails], ['reviews', renderReviews],
-   ['products', renderProducts], ['coupons', renderCoupons], ['reports', renderReports], ['settings', renderSettings]].forEach(([t, f]) => {
+   ['products', renderProducts], ['coupons', renderCoupons], ['issues', renderIssues], ['reports', renderReports], ['settings', renderSettings]].forEach(([t, f]) => {
     const w = function(...a){ PEND.delete(t); return f.apply(this, a); };
     switch (t) {
       case 'overview': renderOverview = w; break; case 'requests': renderRequests = w; break; case 'customers': renderCustomers = w; break;
       case 'newinv': renderNewInvoice = w; break; case 'invoices': renderInvoices = w; break; case 'subs': renderSubs = w; break;
-      case 'mails': renderMails = w; break; case 'reviews': renderReviews = w; break; case 'products': renderProducts = w; break; case 'coupons': renderCoupons = w; break;
+      case 'mails': renderMails = w; break; case 'reviews': renderReviews = w; break; case 'products': renderProducts = w; break; case 'coupons': renderCoupons = w; break; case 'issues': renderIssues = w; break;
       case 'reports': renderReports = w; break; case 'settings': renderSettings = w; break;
     }
   });
@@ -1040,6 +1048,7 @@
     const salesChange = !s.lastMonthSales ? (s.monthSales ? 'New' : '0%')
       : ((d => (d > 0 ? '▲ ' : d < 0 ? '▼ ' : '') + Math.abs(d) + '%')(Math.round(((s.monthSales || 0) - s.lastMonthSales) / s.lastMonthSales * 100)));
     const ovHtml = `
+      <button type="button" class="stat click ov-iss" id="ovIssues" onclick="go('issues')"><span class="ico-w">${ICON_CHAT}</span><span class="v">–</span><span class="tx"><span class="k">Open Issues</span><span class="sub"></span></span><span class="go">View issues →</span></button>
       <div class="grid g5" style="margin-bottom:14px">
         <div class="stat click" onclick="go('customers')"><div class="k">Total customers</div><div class="v">${s.totalCustomers ?? D.customers.length}</div><div class="sub">everyone registered</div></div>
         <div class="stat click" onclick="go('customers')"><div class="k">Active customers</div><div class="v">${s.activeSubs ?? s.customers ?? 0}</div><div class="sub">bought in the last ${CFG.activeDays || 40} days</div></div>
@@ -1088,7 +1097,7 @@
       ${ovExpired}
 `;
     const ovEl = $('#tab-overview'); if (ovEl._html === ovHtml && ovEl.firstElementChild) return;   // nothing changed since the last refresh
-    ovEl._html = ovHtml; ovEl.innerHTML = ovHtml;
+    ovEl._html = ovHtml; ovEl.innerHTML = ovHtml; issOverview();
     const sdg = $('#sendDigest'); if (sdg) sdg.onclick = e => busy(e.currentTarget, async () => {
       try { await api('adminSendDigest'); toast('Digest sent to your email'); } catch (err) { toast(errMsg(err)); }
     });
@@ -4098,6 +4107,278 @@
       catch (err) { $('#amMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
     };
   }
+
+  /* ---------------- Issue Tracker (tab Issues, chat drawer, Overview shortcut) ----------------
+   * Issues are not part of adminDashboard: they come from /api/admin-issues (lib/issues.js), a small query without the global lock.
+   * nfTick asks /api/admin-live every 2 s; when its `issues` revision grows, issPull fetches only what changed since ISS.v.
+   * The customer is matched here by WhatsApp number, so a new customer or a new number shows up by itself.
+   */
+  const ISS = { v: -1, map: new Map(), msgs: new Map(), draft: new Map(), pics: new Map(), ready: false, err: '', busy: false, f: 'all', q: '', id: '', el: null, back: null };
+  const ISS_ST = ['Open', 'In Progress', 'Resolved'], ISS_DOT = { Open: 'amber', 'In Progress': 'blue', Resolved: 'green' };
+  const ISS_FILTERS = [['all', 'All'], ['Open', 'Open'], ['In Progress', 'In Progress'], ['Resolved', 'Resolved'], ['unread', 'Unread']];
+  const issMatch = (x, f) => f === 'all' || (f === 'unread' ? x.unread : x.status === f);
+  const issNum = x => Number(x.id.slice(4));
+  async function issApi(path, body){
+    const token = TOKEN, r = await fetch('/api/admin-issues' + path, { method: body ? 'POST' : 'GET', cache: 'no-store',
+      headers: Object.assign({ 'X-Admin-Token': token }, body ? { 'Content-Type': 'application/json' } : {}), body: body && JSON.stringify(body) });
+    const d = await r.json().catch(() => ({ ok: false, error: 'The server did not answer. Please try again.' }));
+    if (token !== TOKEN) throw new Error('Signed out.');
+    if (!d.ok) { if (d.error === 'SESSION_EXPIRED') { logout(); throw new Error('Session expired. Please log in again.'); } throw new Error(d.error); }
+    return d;
+  }
+  /** Customers with this WhatsApp number: real ones before demo ones, oldest account first */
+  let ISS_BY = null, ISS_SRC = null;
+  function issCusts(phone){
+    if (!D) return [];
+    if (ISS_SRC !== D.customers) {
+      ISS_SRC = D.customers; ISS_BY = new Map();
+      D.customers.forEach(c => { const p = phoneLocal(c.whatsapp); if (p) ISS_BY.has(p) ? ISS_BY.get(p).push(c) : ISS_BY.set(p, [c]); });
+      ISS_BY.forEach(l => l.length > 1 && l.sort((a, b) => isDemoRow(a) - isDemoRow(b) || String(a.registeredAt).localeCompare(String(b.registeredAt))));
+    }
+    return ISS_BY.get(phoneLocal(phone)) || [];
+  }
+  function issAgo(iso){
+    const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+    return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : s < 7 * 86400 ? Math.floor(s / 86400) + 'd ago'
+      : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  const issFull = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+  const issTimes = root => $$('[data-ago]', root).forEach(e => { const t = issAgo(e.dataset.ago); if (e.textContent !== t) e.textContent = t; });
+  setInterval(() => { if (!document.hidden && TAB === 'issues' && $('#issRows')) issTimes($('#issRows')); }, 20000);
+
+  /** A row is replaced only by the same or a newer revision, so a slow answer can't bring an old status back */
+  function issMerge(rows){
+    let changed = false;
+    rows.forEach(x => { const o = ISS.map.get(x.id); if (!o || x.rev >= o.rev) { ISS.map.set(x.id, x); changed = true; } });
+    if (changed) issDraw();
+  }
+  async function issPull(){
+    if (ISS.busy || !TOKEN) return; ISS.busy = true;
+    try {
+      const d = await issApi('?since=' + Math.max(0, ISS.v));
+      ISS.v = d.issues.reduce((m, x) => Math.max(m, x.rev), Math.max(0, ISS.v)); ISS.err = '';
+      const first = !ISS.ready; ISS.ready = true;
+      issMerge(d.issues); if (first) issDraw();
+      if (ISS.id && d.issues.some(x => x.id === ISS.id)) issLoad(ISS.id);
+    } catch (e) { if (!ISS.ready) { ISS.err = errMsg(e); issDraw(); } }
+    finally { ISS.busy = false; }
+  }
+  function issReset(){ issClose(true); ISS.v = -1; ISS.ready = false; ISS.err = ''; ISS.q = ''; ISS.f = 'all'; [ISS.map, ISS.msgs, ISS.draft].forEach(m => m.clear());
+    ISS.pics.forEach(p => p.then(u => URL.revokeObjectURL(u), () => {})); ISS.pics.clear(); $('#issCount').innerHTML = ''; $('#tab-issues').innerHTML = ''; }
+
+  /** Everything that shows issues: tab badge, Overview shortcut, cards + table, open chat's header */
+  function issDraw(){
+    const all = [...ISS.map.values()], open = all.filter(x => x.status === 'Open').length, unread = all.filter(x => x.unread).length;
+    const need = all.filter(x => x.status === 'Open' || x.unread).length, c = $('#issCount'), t = need > 99 ? '99+' : String(need);
+    if (c.textContent.trim() !== (need ? t : '')) {
+      c.innerHTML = need ? `<span class="badge b-Unpaid" title="${open} open · ${unread} unread">${t}</span>` : ''; tabInd(true);
+    } else if (need) c.firstElementChild.title = `${open} open · ${unread} unread`;
+    issOverview(all, open, unread);
+    if ($('#issRows')) issUpdate(true);
+    if (ISS.id) issHead();
+  }
+  /** Overview shortcut: filled in here, so a new message never redraws the whole Overview */
+  function issOverview(all, open, unread){
+    const el = $('#ovIssues'); if (!el) return;
+    all = all || [...ISS.map.values()]; open = open ?? all.filter(x => x.status === 'Open').length; unread = unread ?? all.filter(x => x.unread).length;
+    const prog = all.filter(x => x.status === 'In Progress').length;
+    el.classList.toggle('need', open + unread > 0);
+    $('.v', el).textContent = ISS.ready ? open : '–';
+    $('.sub', el).textContent = !ISS.ready ? '' : open + unread + prog === 0 ? 'No issues waiting' : [`${unread} unread`, `${prog} in progress`].join(' · ');
+  }
+
+  const issWho = x => {
+    const l = issCusts(x.whatsapp), c = l[0], ph = copyVal(phoneCopy(x.whatsapp), 'WhatsApp number', 'iss-ph');
+    if (!c) return `<div class="iss-who">${ph}<span class="iss-wo">WhatsApp Only</span></div>`;
+    return `<div class="iss-who"><div class="iss-nm">${copyVal(nameCase(c.name), 'name', 'iss-name')}${demoTag(c)}</div>
+      <div class="iss-ids">${copyVal(c.cid, 'CID', 'mono')}${ph}</div>
+      <div class="iss-more"><button type="button" class="link" data-icust="${esc(c.cid)}">View profile</button>${l.length > 1 ? `<span class="muted" title="${esc(l.slice(1).map(y => y.cid + ' ' + y.name).join('\n'))}">+${l.length - 1} more with this number</span>` : ''}</div></div>`;
+  };
+  const issSel = (x, id) => `<select id="${id}" data-ist="${esc(x.id)}" aria-label="Status of ${esc(x.id)}">${ISS_ST.map(s => `<option value="${s}" data-dot="${ISS_DOT[s]}"${s === x.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`;
+  const issProd = name => name ? `<span class="iss-prod">${productLogo(D && productByName(name) || name, 18)}<span>${esc(name)}</span></span>` : '';
+  const ICON_OF = d => `<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON_CHAT = ICON_OF('<path d="M8.625 12h.008m3.367 0h.008m3.367 0h.008M21 12c0 4.556-4.03 8.25-9 8.25a9.76 9.76 0 0 1-2.555-.337A5.97 5.97 0 0 1 5.41 20.97a5.97 5.97 0 0 1-.474-.065 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25Z"/>');
+  const issRow = x => `<tr class="cd-tr iss-tr${x.unread ? ' unread' : ''}" data-iss="${esc(x.id)}">
+      <td>${copyVal(x.id, 'Issue ID', 'mono iss-id')}</td>
+      <td>${issWho(x)}</td>
+      <td><div class="iss-sum">${issProd(x.product)}<div class="iss-pv">${x.unread ? '<i class="iss-dot" title="New message from the customer"></i><span class="sr">Unread. </span>' : ''}<span>${x.previewFrom === 'support' ? '<b>You:</b> ' : ''}${esc(x.preview)}</span></div></div></td>
+      <td><div class="iss-st">${issSel(x, 'ist-' + x.id)}</div></td>
+      <td><span class="iss-ago" data-ago="${esc(x.updated)}" title="${esc(issFull(x.updated))}"></span></td>
+      <td class="r"><button type="button" class="cd-btn inv iss-open" data-iopen="${esc(x.id)}" aria-label="Open chat for ${esc(x.id)}">${ICON_CHAT}Open Chat</button></td></tr>`;
+  function issUpdate(refresh){
+    const all = [...ISS.map.values()], q = ISS.q.trim().toLowerCase(), dg = q.replace(/\D/g, ''), n = f => all.filter(x => issMatch(x, f)).length;
+    const num = /^[\d\s+()-]+$/.test(q) && dg.length > 2 ? phoneLocal(dg) : '';
+    $$('#issKpi [data-if]').forEach(b => { $('.v', b).textContent = ISS.ready ? n(b.dataset.if) : '–'; });
+    $$('#issSeg .cd-seg-opt').forEach(b => { $('.n', b).textContent = n(b.dataset.if); });
+    const list = all.filter(x => issMatch(x, ISS.f) && (!q || [x.id, x.whatsapp, phoneCopy(x.whatsapp), ...issCusts(x.whatsapp).flatMap(c => [c.cid, c.name, c.repName])].join('\n').toLowerCase().includes(q) ||
+      (num && phoneLocal(x.whatsapp).includes(num)))).sort((a, b) => b.updated.localeCompare(a.updated) || issNum(b) - issNum(a));
+    $('#issN').textContent = ISS.ready ? `Showing ${list.length} of ${all.length} issue${all.length === 1 ? '' : 's'}` : '';
+    setRows($('#issRows'), list, { key: x => x.id, html: issRow, bind: rows => { rows.forEach(issTimes); inScope(rows, 'select').forEach(issBindSel); },
+      empty: `<tr class="cd-empty"><td colspan="6">${ISS.err ? esc(ISS.err) + ' <button type="button" class="link" data-iretry>Try again</button>' : !ISS.ready ? 'Loading issues…' : all.length ? 'No issues match.' : 'No issues yet. Reports from the store’s Issue Tracker page show up here by themselves.'}</td></tr>` }, !refresh);
+  }
+  function issBindSel(s){ fdField(s); s.onchange = () => issStatus(s.dataset.ist, s.value); }
+  function renderIssues(){
+    if ($('#issRows')) return issUpdate(true);
+    $('#tab-issues').innerHTML = `
+      <div class="iss">
+        <div class="iss-kpi" id="issKpi">${[['all', 'Total Issues', ''], ['Open', 'Open', 'amber'], ['In Progress', 'In Progress', 'blue'], ['Resolved', 'Resolved', 'green']].map(([f, l, d]) =>
+          `<button type="button" class="stat click" data-if="${f}"><span class="k">${d ? `<span class="fd-dot fd-${d}"></span>` : ''}${l}</span><span class="v">–</span></button>`).join('')}</div>
+        <div class="cd-bar">
+          <label class="cd-search">${ICON_SEARCH}
+            <input id="issQ" type="search" placeholder="Search Issue ID, WhatsApp, CID or name..." aria-label="Search issues" autocomplete="off">
+            <button type="button" class="cd-clear" id="issClear" aria-label="Clear search">${ICON_XS}</button></label>
+          <div class="cd-seg iss-seg" id="issSeg" role="radiogroup" aria-label="Show issues"><span class="cd-seg-ind" aria-hidden="true"></span>
+            ${ISS_FILTERS.map(([v, l]) => `<button type="button" role="radio" class="cd-seg-opt" data-if="${v}">${l}<span class="n">0</span></button>`).join('')}</div>
+        </div>
+        <div class="cd-info"><span id="issN"></span><span class="iss-live"><i class="live-blink" aria-hidden="true"></i>Live</span></div>
+        <div class="cd-scroll"><table class="cd-tbl iss-tbl">
+          <colgroup><col style="width:11%"><col style="width:26%"><col style="width:24%"><col style="width:16%"><col style="width:9%"><col style="width:14%"></colgroup>
+          <thead><tr><th scope="col">Issue ID</th><th scope="col">Customer / Contact</th><th scope="col">Product &amp; issue</th><th scope="col">Status</th><th scope="col">Updated</th><th scope="col" class="r">Actions</th></tr></thead>
+          <tbody id="issRows"></tbody></table></div>
+      </div>`;
+    const seg = $('#issSeg'), btns = $$('.cd-seg-opt', seg), qi = $('#issQ'), lab = qi.closest('.cd-search');
+    const mark = instant => { btns.forEach(b => { const on = b.dataset.if === ISS.f; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+      const on = $('.on', seg); if (on && on.offsetWidth) slideInd($('.cd-seg-ind', seg), on.offsetLeft, 0, on.offsetWidth, 0, instant); };
+    const pick = f => { if (f === ISS.f) return; ISS.f = f; mark(); issUpdate(); if (!MOTION_OFF()) $('#issRows').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }); };
+    btns.forEach(b => b.onclick = () => pick(b.dataset.if));
+    $$('#issKpi [data-if]').forEach(b => b.onclick = () => pick(b.dataset.if));
+    seg.onkeydown = e => { const i = btns.indexOf(document.activeElement), d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (i < 0 || !d) return;
+      e.preventDefault(); const b = btns[(i + d + btns.length) % btns.length]; pick(b.dataset.if); b.focus(); };
+    const search = debounce(() => { ISS.q = qi.value; issUpdate(); });
+    qi.oninput = () => { lab.classList.toggle('has', !!qi.value); search(); };
+    $('#issClear').onclick = e => { e.preventDefault(); qi.value = ''; ISS.q = ''; lab.classList.remove('has'); issUpdate(); qi.focus(); };
+    $('#issRows').onclick = e => {
+      if (e.target.closest('[data-iretry]')) return issPull();
+      const v = e.target.closest('[data-icust]'); if (v) return customerView(v.dataset.icust, v);
+      const o = e.target.closest('[data-iopen]'); if (o) return issOpen(o.dataset.iopen, o);
+      if (e.target.closest('a,button,select,.fdrop') || String(getSelection())) return;
+      const tr = e.target.closest('[data-iss]'); if (tr) issOpen(tr.dataset.iss, $('[data-iopen]', tr));
+    };
+    issUpdate(); mark(true); if (window.ResizeObserver) new ResizeObserver(() => mark(true)).observe(seg);
+  }
+  /** The new status shows at once and is put back if the save fails */
+  async function issStatus(id, status){
+    const x = ISS.map.get(id), was = x && x.status; if (!x || was === status) return;
+    x.status = status; issDraw();
+    try { const d = await issApi(`/${id}/status?after=${issLast(id)}`, { status }); issMerge([d.issue]); issAdd(id, d.messages); }
+    catch (e) { const now = ISS.map.get(id); if (now) { now.status = was; issDraw(); $$('select[data-ist]').forEach(s => { if (s.dataset.ist === id) s.value = was; }); } toast(errMsg(e)); }
+  }
+
+  /* ---- chat drawer ---- */
+  const issLast = id => { const l = ISS.msgs.get(id); return l && l.length ? l[l.length - 1].id : 0; };
+  function issOpen(id, opener){
+    const x = ISS.map.get(id); if (!x) return toast('That issue is still loading. Try again in a moment.');
+    if (ISS.id === id) return;
+    if (ISS.id) issClose(true);
+    ISS.id = id; ISS.back = opener || document.activeElement;
+    const el = ISS.el = document.createElement('div'); el.className = 'iss-dr';
+    el.innerHTML = `<div class="iss-scrim" data-iclose></div>
+      <aside class="iss-panel" role="dialog" aria-modal="true" aria-label="Chat for ${esc(id)}" tabindex="-1">
+        <header class="iss-h"></header>
+        <div class="iss-log" role="log" aria-label="Messages" tabindex="0"><div class="iss-wait">Loading messages…</div></div>
+        <form class="iss-f"><textarea rows="1" maxlength="2000" placeholder="Reply as Orbix Support…" aria-label="Reply as Orbix Support"></textarea>
+          <button type="submit" class="btn" aria-label="Send reply">${ICON_OF('<path d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"/>')}</button></form>
+      </aside>`;
+    document.body.appendChild(el); document.documentElement.style.overflow = 'hidden';
+    const ta = $('textarea', el), form = $('form', el), grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(150, ta.scrollHeight + 2) + 'px'; };
+    ta.value = ISS.draft.get(id) || ''; grow();
+    ta.oninput = () => { ISS.draft.set(id, ta.value); grow(); };
+    ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); form.requestSubmit(); } };
+    let sending = false;
+    form.onsubmit = async e => {
+      e.preventDefault(); const message = ta.value.trim(); if (!message || sending) return;
+      sending = true; form.classList.add('busy');
+      try {
+        const d = await issApi(`/${id}/reply?after=${issLast(id)}`, { message });
+        ISS.draft.delete(id); ta.value = ''; grow(); issMerge([d.issue]); issAdd(id, d.messages, true);
+      } catch (err) { toast(errMsg(err)); }
+      finally { sending = false; form.classList.remove('busy'); if (ISS.id === id) ta.focus({ preventScroll: true }); }
+    };
+    el.onclick = e => {
+      if (e.target.closest('[data-iclose]')) return issClose();
+      const v = e.target.closest('[data-icust]'), p = e.target.closest('[data-ipic]');
+      if (v) customerView(v.dataset.icust, v); else if (p && p.src) issPic(p.src);
+      else if (e.target.closest('[data-iretry]')) issLoad(id);
+    };
+    issHead(); if (ISS.msgs.has(id)) issLog(id, true);
+    $('.iss-panel', el).focus({ preventScroll: true });
+    if (matchMedia('(pointer:fine)').matches) ta.focus({ preventScroll: true });
+    issLoad(id);
+  }
+  function issClose(now){
+    const el = ISS.el; if (!el) return;
+    ISS.id = ''; ISS.el = null; if (FD_OPEN) FD_OPEN(); document.documentElement.style.overflow = '';
+    if (now || MOTION_OFF()) el.remove(); else { el.classList.add('out'); el.inert = true; setTimeout(() => el.remove(), 180); }
+    const b = ISS.back; ISS.back = null; if (!now && b && b.isConnected) b.focus({ preventScroll: true });
+  }
+  document.addEventListener('keydown', e => {
+    if (!ISS.el || e.defaultPrevented || document.querySelector('.modal') || FD_OPEN) return;   // a window or menu above the chat takes the key first
+    if (e.key === 'Escape') { e.preventDefault(); return issClose(); }
+    if (e.key !== 'Tab') return;
+    const f = $$('button,a[href],textarea,[tabindex="0"]', ISS.el).filter(x => x.offsetParent && !x.disabled), a = f[0], z = f[f.length - 1], at = document.activeElement;
+    if (e.shiftKey && (at === a || !ISS.el.contains(at) || at.classList.contains('iss-panel'))) { e.preventDefault(); z.focus(); }
+    else if (!e.shiftKey && (at === z || !ISS.el.contains(at))) { e.preventDefault(); a.focus(); }
+  });
+  /** Redrawn only when something in it changed, so an open status menu or a copied tick is left alone */
+  function issHead(){
+    const x = ISS.map.get(ISS.id), h = ISS.el && $('.iss-h', ISS.el); if (!x || !h) return;
+    const html = `<div class="iss-h1">${copyVal(x.id, 'Issue ID', 'mono iss-id')}${issProd(x.product)}<button type="button" class="btn ghost sm icon-only" data-iclose aria-label="Close chat" title="Close (Esc)">${ICON_XS}</button></div>
+      ${issWho(x)}
+      <div class="iss-h2"><div class="iss-st">${issSel(x, 'issDrSt')}</div>
+        <a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waUrl(x.whatsapp, `Hi, this is ${CFG.brand} Support about your issue ${x.id}. `))}">${ICON_WA}Open in WhatsApp</a></div>`;
+    const sig = rowSig(html); if (h._sig === sig) return;
+    h._sig = sig; h.innerHTML = html; issBindSel($('select', h));
+  }
+  async function issLoad(id){
+    try { const d = await issApi(`/${id}?after=${issLast(id)}`); issMerge([d.issue]); issAdd(id, d.messages); }
+    catch (e) { const w = ISS.id === id && $('.iss-wait', ISS.el); if (w) w.innerHTML = `${esc(errMsg(e))} <button type="button" class="link" data-iretry>Try again</button>`; }
+  }
+  function issAdd(id, list, mine){
+    const had = ISS.msgs.get(id) || [], seen = new Set(had.map(m => m.id)), fresh = list.filter(m => !seen.has(m.id));
+    ISS.msgs.set(id, fresh.length ? had.concat(fresh).sort((a, b) => a.id - b.id) : had);
+    if (ISS.id === id) issLog(id, mine);
+  }
+  const issTime = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const issDay = iso => { const d = new Date(iso), t = new Date(), y = new Date(Date.now() - 864e5); return d.toDateString() === t.toDateString() ? 'Today' : d.toDateString() === y.toDateString() ? 'Yesterday' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+  /** Adds the messages that are not on screen yet and keeps to the bottom unless you scrolled up to read */
+  function issLog(id, toEnd){
+    const log = $('.iss-log', ISS.el), list = ISS.msgs.get(id) || [], w = $('.iss-wait', log); if (w) { w.remove(); toEnd = true; }
+    const at = log._last || 0, add = list.filter(m => m.id > at), low = toEnd || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    if (add.length) {
+      let day = log._day, html = '';
+      add.forEach(m => {
+        const d = issDay(m.at); if (d !== day) { html += `<div class="iss-day">${esc(d)}</div>`; day = d; }
+        html += m.from === 'system' ? `<div class="iss-sys">${esc(m.text)} · ${esc(issTime(m.at))}</div>`
+          : `<div class="iss-m ${m.from === 'support' ? 'us' : 'them'}"><div class="iss-b">${m.image ? `<button type="button" class="iss-pic" aria-label="Open screenshot"><img data-ipic="${m.image}" alt="Screenshot from the customer"></button>` : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>
+            <small title="${esc(issFull(m.at))}">${m.from === 'support' ? 'Orbix Support · ' : ''}${esc(issTime(m.at))}</small></div>`;
+      });
+      log._last = add[add.length - 1].id; log._day = day;
+      const tpl = document.createElement('template'); tpl.innerHTML = html;
+      $$('img[data-ipic]', tpl.content).forEach(i => issImg(id, i.dataset.ipic).then(u => { const end = log.scrollHeight - log.scrollTop - log.clientHeight < 80; i.onload = () => { if (end) log.scrollTop = log.scrollHeight; }; i.src = u; }, () => { i.closest('.iss-pic').outerHTML = '<p class="muted">Screenshot could not be loaded.</p>'; }));
+      if (at && !MOTION_OFF()) [...tpl.content.children].forEach(n => n.classList.add('new'));
+      log.append(tpl.content);
+    }
+    if (low) log.scrollTop = log.scrollHeight;
+    issRead(id);
+  }
+  /** Pictures need the admin's session, so they are fetched with it and kept as object URLs */
+  function issImg(id, n){
+    const k = id + '/' + n; if (ISS.pics.has(k)) return ISS.pics.get(k);
+    const p = fetch(`/api/admin-issues/${id}/image/${n}`, { headers: { 'X-Admin-Token': TOKEN } }).then(r => { if (!r.ok) throw new Error('image'); return r.blob(); }).then(b => URL.createObjectURL(b));
+    ISS.pics.set(k, p); p.catch(() => ISS.pics.delete(k)); return p;
+  }
+  function issPic(src){ const m = modal(`<div class="row between"><b>Screenshot</b><button type="button" class="btn ghost sm icon-only" data-close aria-label="Close">${ICON_XS}</button></div><img class="iss-full" alt="Screenshot from the customer">`);
+    $('.iss-full', m).src = src; $('[data-close]', m).focus();
+    const esc_ = e => { if (!m.isConnected || m.classList.contains('modal-out')) return document.removeEventListener('keydown', esc_, true); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); m.remove(); document.removeEventListener('keydown', esc_, true); } };
+    document.addEventListener('keydown', esc_, true); }
+  /** Reading = the chat is open and this browser tab is in front */
+  function issRead(id){
+    const x = ISS.map.get(id); if (!x || !x.unread || document.hidden || ISS.id !== id) return;
+    const upTo = (ISS.msgs.get(id) || []).reduce((m, y) => y.from === 'customer' ? y.id : m, 0); if (upTo < x.lastCustomer) return;
+    x.unread = false; issDraw();
+    issApi(`/${id}/read`, { upTo }).then(d => issMerge([d.issue]), () => { const n = ISS.map.get(id); if (n) { n.unread = true; issDraw(); } });
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ISS.id) issRead(ISS.id); });
 
   /* ---------------- boot ---------------- */
   (async () => {

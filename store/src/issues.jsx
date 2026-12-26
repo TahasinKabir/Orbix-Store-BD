@@ -1,0 +1,235 @@
+/* Issue Tracker page (/issues): report a problem, get an Issue ID, and chat with Orbix Support on the website.
+ * Server: lib/issues.js. An issue opens only with its private key, never with the Issue ID, phone or CID alone. The key is saved on this
+ * device (ISSUES_KEY) and in the private link /issues/ISS-001#key; it is taken out of the address bar as soon as the page has read it. */
+/* global errMsg, toast */
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Ico, ProductLogo, reducedMotion, wa } from './shared.jsx';
+import { HI } from './heroicons.js';
+
+const ISSUES_KEY = 'orbix_issues';
+const ID_RX = /^ISS-\d{1,9}$/i, KEY_RX = /^[\w-]{16,64}$/;
+export const ISSUES_PATH = /^\/issues(?:\/([^/]*))?\/?$/i;
+export const pathIssue = () => { const m = location.pathname.match(ISSUES_PATH), id = m && String(m[1] || '').toUpperCase(); return id && ID_RX.test(id) ? id : ''; };
+
+/* ---------- issues kept on this device: [{ id, key }], newest first ---------- */
+export const readIssues = () => { try { const l = JSON.parse(localStorage.getItem(ISSUES_KEY) || '[]'); return Array.isArray(l) ? l.filter(x => x && ID_RX.test(x.id) && KEY_RX.test(x.key)) : []; } catch (e) { return []; } };
+let memory = [];                                      // browsers that block storage: kept while the page is open
+const allIssues = () => { const l = readIssues(); return l.concat(memory.filter(m => !l.some(x => x.id === m.id))); };
+function keepIssue(id, key) {
+  const l = [{ id, key }, ...allIssues().filter(x => x.id !== id)].slice(0, 50);
+  try { localStorage.setItem(ISSUES_KEY, JSON.stringify(l)); } catch (e) { memory = l; }
+}
+const keyOf = id => (allIssues().find(x => x.id === id) || {}).key || '';
+const linkOf = id => `${location.origin}/issues/${id}#${keyOf(id)}`;
+/** Opening a private link saves its key on this device and hides it from the address bar */
+export function takeIssueLink() {
+  const id = pathIssue(), key = location.hash.slice(1);
+  if (!id || !key) return;
+  if (KEY_RX.test(key)) keepIssue(id, key);
+  history.replaceState(history.state, '', location.pathname + location.search);
+}
+
+async function call(path, { key, body } = {}) {
+  const r = await fetch('/api/issues' + path, { method: body ? 'POST' : 'GET', cache: 'no-store',
+    headers: { ...(key ? { 'X-Issue-Key': key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+  const d = await r.json().catch(() => null);
+  if (!d || !d.ok) throw Object.assign(new Error(d && d.error || 'Orbix could not be reached. Check your connection and try again.'), { status: r.status });
+  return d;
+}
+const loadMine = async () => { const items = allIssues(); return items.length ? (await call('/mine', { body: { items } })).issues : []; };
+
+/** Unread replies on this device's issues, for the dot in the menu: once when the store opens, then every 30 s */
+export function useIssueNews(paused) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (paused) { setN(0); return; }
+    let on = true;
+    const look = () => { if (!document.hidden && allIssues().length) loadMine().then(l => { if (on) setN(l.filter(x => x.unread).length); }, () => {}); };
+    const first = setTimeout(look, 1500), t = setInterval(look, 30000);
+    return () => { on = false; clearTimeout(first); clearInterval(t); };
+  }, [paused]);
+  return n;
+}
+
+/** Runs fn now and every `ms` while the page is in front */
+function usePoll(fn, ms) {
+  const f = useRef(fn); f.current = fn;
+  useEffect(() => {
+    let busy = false;
+    const go = async () => { if (busy || document.hidden) return; busy = true; try { await f.current(); } finally { busy = false; } };
+    go();
+    const t = setInterval(go, ms); document.addEventListener('visibilitychange', go);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', go); };
+  }, [ms]);
+}
+
+/* ---------- screenshots: made smaller here before sending (at most 1600 px, JPEG), which also drops the photo's location data ---------- */
+async function shrink(file) {
+  if (!/^image\//.test(file.type)) throw new Error('That file is not a picture. Use a JPG, PNG or WebP screenshot.');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url;
+    await img.decode().catch(() => { throw new Error('This picture could not be read. Use a JPG, PNG or WebP screenshot.'); });
+    const draw = (max, q) => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', q);
+    };
+    let out = draw(1600, .85); if (out.length > 1.9e6) out = draw(1200, .7);
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
+function useShot() {
+  const [shot, setShot] = useState(''), [err, setErr] = useState('');
+  const input = useRef(null);
+  const take = async f => { setErr(''); if (!f) return; try { setShot(await shrink(f)); } catch (e) { setErr(errMsg(e)); } };
+  const onPaste = e => { const f = [...(e.clipboardData && e.clipboardData.files || [])].find(x => /^image\//.test(x.type)); if (f) { e.preventDefault(); take(f); } };
+  const field = <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { take(e.target.files[0]); e.target.value = ''; }} />;
+  return { shot, err, field, onPaste, open: () => input.current.click(), clear: () => { setShot(''); setErr(''); } };
+}
+const CLIP = ['m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13'];
+const SEND = ['M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5'];
+const X = ['M6 18 18 6M6 6l12 12'];
+const ShotChip = ({ s }) => s.shot ? <div className="is-shot"><img src={s.shot} alt="Your screenshot" /><button type="button" onClick={s.clear} aria-label="Remove screenshot"><Ico d={X} size={14} sw={2} /></button></div> : null;
+
+/* ---------- small pieces ---------- */
+const ST = { Open: 'open', 'In Progress': 'prog', Resolved: 'done' };
+const Status = ({ s }) => <span className={'is-st ' + (ST[s] || '')}><i aria-hidden="true" />{s}</span>;
+const Err = ({ children }) => children ? <div className="msg err" role="alert">{children}</div> : null;
+const ago = iso => { const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+  return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : s < 7 * 86400 ? Math.floor(s / 86400) + 'd ago' : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+const clock = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const day = iso => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+async function copy(text, say) {
+  try { await navigator.clipboard.writeText(text); toast(say); }
+  catch (e) { window.prompt('Copy this:', text); }
+}
+
+/* ---------- report form ---------- */
+function Report({ catalog, Picker, phone, onDone }) {
+  const [number, setNumber] = useState(phone || ''), touched = useRef(false);
+  useEffect(() => { if (phone && !touched.current) setNumber(phone); }, [phone]);   // the account arrives a moment after the page
+  const [product, setProduct] = useState(''), [text, setText] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const s = useShot();
+  const items = (catalog || []).map(p => ({ key: p.name, name: p.name, image: p.image, category: p.category }));
+  const submit = async e => {
+    e.preventDefault(); if (busy) return;
+    if (number.replace(/\D/g, '').length < 10) return setErr('Enter your WhatsApp number, for example 017XXXXXXXX.');
+    if (text.trim().length < 5) return setErr('Tell us what went wrong in a few words.');
+    setErr(''); setBusy(true);
+    try { const d = await call('', { body: { whatsapp: number, product, message: text, image: s.shot || undefined } }); keepIssue(d.id, d.key); onDone(d.id); }
+    catch (x) { setErr(errMsg(x)); setBusy(false); }
+  };
+  return <form className="card is-form" onSubmit={submit} noValidate>
+    <h2>Report an issue</h2>
+    <label className="flabel" htmlFor="isPhone">WhatsApp number</label>
+    <input id="isPhone" className="is-in" type="tel" inputMode="tel" autoComplete="tel" placeholder="017XXXXXXXX" value={number} onChange={e => { touched.current = true; setNumber(e.target.value); }} />
+    <div className="is-lab"><span className="flabel" id="isProdL">Product <span className="muted">(optional)</span></span>
+      {product && <button type="button" className="is-link" onClick={() => setProduct('')}>Clear</button>}</div>
+    <Picker id="isProd" labelId="isProdL" items={items} value={product} onPick={setProduct} />
+    <label className="flabel" htmlFor="isText">What went wrong?</label>
+    <textarea id="isText" className="is-in" rows={5} maxLength={2000} value={text} onChange={e => setText(e.target.value)} onPaste={s.onPaste} placeholder="For example: I can't log in to my Netflix profile since this morning." />
+    {s.field}<ShotChip s={s} />
+    {!s.shot && <button type="button" className="is-attach" onClick={s.open}><Ico d={CLIP} size={18} />Add a screenshot <span className="muted">(optional)</span></button>}
+    <p className="muted small is-note">Never send a password or a payment PIN.</p>
+    <Err>{err || s.err}</Err>
+    <button type="submit" className="btn lg" disabled={busy}>{busy ? 'Sending…' : 'Send issue'}</button>
+  </form>;
+}
+
+/* ---------- issues on this device ---------- */
+function Mine({ onOpen }) {
+  const [list, setList] = useState(null);
+  usePoll(() => loadMine().then(setList, () => setList(l => l || [])), 10000);
+  return <section className="is-mine" aria-labelledby="isMineH">
+    <h2 id="isMineH">Your issues</h2>
+    {!list ? <div className="is-list"><div className="is-row"><span className="sk" style={{ width: '60%', height: 14 }} /></div></div>
+      : !list.length ? <div className="is-none muted">Issues you report from this device show up here, with every reply from Orbix Support.</div>
+      : <div className="is-list">{list.map(x => <button type="button" className={'is-row' + (x.unread ? ' unread' : '')} key={x.id} onClick={() => onOpen(x.id)}>
+        <span className="is-r1"><b className="mono">{x.id}</b><Status s={x.status} /><span className="is-ago">{ago(x.updated)}</span></span>
+        {x.product && <span className="is-r2"><ProductLogo name={x.product} size={18} />{x.product}</span>}
+        <span className="is-r3">{x.unread && <i className="is-dot" role="img" aria-label="New reply" />}<span>{x.previewFrom === 'support' ? 'Orbix Support: ' : ''}{x.preview}</span></span>
+      </button>)}</div>}
+  </section>;
+}
+
+/* ---------- one conversation ---------- */
+const Pic = memo(function Pic({ id, n, onReady }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let url = '', on = true;
+    fetch(`/api/issues/${id}/image/${n}`, { headers: { 'X-Issue-Key': keyOf(id) } }).then(r => r.ok ? r.blob() : Promise.reject()).then(b => { if (on) setSrc(url = URL.createObjectURL(b)); }, () => {});
+    return () => { on = false; if (url) URL.revokeObjectURL(url); };
+  }, [id, n]);
+  return src ? <a href={src} target="_blank" rel="noopener" className="is-pic" aria-label="Open screenshot"><img src={src} alt="Screenshot" onLoad={onReady} /></a> : <span className="is-pic wait sk" />;
+});
+const Bubble = memo(function Bubble({ id, m, first, onReady }) {
+  return <>{first && <div className="is-day">{day(m.at)}</div>}
+    {m.from === 'system' ? <div className="is-sys">{m.text} · {clock(m.at)}</div>
+      : <div className={'is-m ' + (m.from === 'customer' ? 'me' : 'them')}>
+        {m.from === 'support' && <small className="is-by">Orbix Support</small>}
+        <div className="is-b">{m.image && <Pic id={id} n={m.image} onReady={onReady} />}{m.text && <p>{m.text}</p>}</div>
+        <small>{clock(m.at)}</small></div>}</>;
+});
+function Thread({ id, isNew, onBack }) {
+  const [issue, setIssue] = useState(null), [msgs, setMsgs] = useState(null), [gone, setGone] = useState(''), [err, setErr] = useState('');
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false);
+  const s = useShot(), log = useRef(null), ta = useRef(null), last = useRef(0), low = useRef(true);
+  const load = useCallback(async () => {
+    if (!keyOf(id)) return setGone('This issue can only be opened on the device that reported it, or with its private link.');
+    try {
+      const d = await call(`/${id}?after=${last.current}`, { key: keyOf(id) });
+      setIssue(o => o && o.status === d.issue.status && o.updated === d.issue.updated ? o : d.issue); setGone('');
+      setMsgs(l => { const have = new Set((l || []).map(m => m.id)), add = d.messages.filter(m => !have.has(m.id)); return l && !add.length ? l : (l || []).concat(add); });
+      if (d.messages.length) last.current = Math.max(last.current, d.messages[d.messages.length - 1].id);
+    } catch (e) { if (e.status === 404) setGone(errMsg(e)); else if (!last.current) setErr(errMsg(e)); }
+  }, [id]);
+  usePoll(load, 2000);
+  const down = useCallback(() => { const l = log.current; if (l && low.current) l.scrollTop = l.scrollHeight; }, []);
+  useLayoutEffect(down, [msgs, s.shot, down]);
+  useLayoutEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(150, t.scrollHeight + 2) + 'px'; } }, [text, gone]);
+  const send = async e => {
+    e.preventDefault(); if (busy || (!text.trim() && !s.shot)) return;
+    setBusy(true); setErr('');
+    try { await call(`/${id}/reply`, { key: keyOf(id), body: { message: text, image: s.shot || undefined } }); setText(''); s.clear(); low.current = true; await load(); }
+    catch (x) { setErr(errMsg(x)); } finally { setBusy(false); ta.current && ta.current.focus({ preventScroll: true }); }
+  };
+  const back = <button className="back" type="button" onClick={onBack}><Ico d={HI.back} size={16} sw={2} />All issues</button>;
+  if (gone) return <>{back}<div className="card is-gone"><h2>{id} can't be opened here</h2><p className="muted">{gone}</p>
+    <a className="btn line" target="_blank" rel="noopener noreferrer" href={wa(`Hi Orbix Store, I need help with my issue ${id}.`)}>Ask on WhatsApp</a></div></>;
+  return <>{back}
+    {isNew && <div className="is-ok" role="status"><div><b>We got it. Your Issue ID is {id}.</b><span>Orbix Support will reply right here. This chat is saved on this device. To open it on another one, keep its private link.</span></div>
+      <button type="button" className="btn line sm" onClick={() => copy(linkOf(id), 'Private link copied')}>Copy private link</button></div>}
+    <div className="card is-chat">
+      <header><div><button type="button" className="is-id mono" title="Copy Issue ID" onClick={() => copy(id, 'Copied: ' + id)}>{id}</button>{issue && <Status s={issue.status} />}</div>
+        {issue && issue.product && <span className="is-r2"><ProductLogo name={issue.product} size={18} />{issue.product}</span>}
+        {!isNew && <button type="button" className="is-link" title="Anyone with this link can read this chat" onClick={() => copy(linkOf(id), 'Private link copied. Anyone with it can read this chat.')}>Copy private link</button>}</header>
+      <div className="is-log" ref={log} role="log" aria-label="Messages" tabIndex={0} onScroll={e => { const l = e.currentTarget; low.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80; }}>
+        {msgs ? msgs.map((m, i) => <Bubble key={m.id} id={id} m={m} first={!i || day(msgs[i - 1].at) !== day(m.at)} onReady={down} />) : <div className="is-wait muted">Loading messages…</div>}
+      </div>
+      <form onSubmit={send}>
+        <ShotChip s={s} /><Err>{err || s.err}</Err>
+        <div className="is-bar">{s.field}
+          <button type="button" className="is-round" onClick={s.open} aria-label="Add a screenshot" title="Add a screenshot"><Ico d={CLIP} size={20} /></button>
+          <textarea ref={ta} rows={1} maxLength={2000} placeholder="Write a message…" aria-label="Write a message" value={text} onChange={e => setText(e.target.value)} onPaste={s.onPaste}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }} />
+          <button type="submit" className="is-round send" disabled={busy || (!text.trim() && !s.shot)} aria-label="Send"><Ico d={SEND} size={19} /></button></div>
+      </form>
+    </div></>;
+}
+
+/** id = open conversation ('' = the page itself). Picker = the store's product dropdown (main.jsx). phone = the signed-in customer's number */
+export const Issues = memo(function Issues({ id, onOpen, onHome, catalog, Picker, phone }) {
+  const [fresh, setFresh] = useState('');             // just reported on this visit
+  const done = useCallback(n => { setFresh(n); onOpen(n); }, [onOpen]);
+  return <main className="shell page widepage issues viewfade">
+    <div key={id} className={reducedMotion() ? '' : 'tabfade'}>
+      {id ? <Thread id={id} isNew={fresh === id} onBack={() => onOpen('')} /> : <>
+        <button className="back" type="button" onClick={onHome}><Ico d={HI.back} size={16} sw={2} />Back to store</button>
+        <h1>Issue Tracker</h1>
+        <p className="lead">Something not working? Tell us here and chat with Orbix Support until it's fixed.</p>
+        <div className="is-grid"><Report catalog={catalog} Picker={Picker} phone={phone} onDone={done} /><Mine onOpen={onOpen} /></div></>}
+    </div>
+  </main>;
+});
