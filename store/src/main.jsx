@@ -299,11 +299,16 @@ function App() {
   }, [loginThen, showView]);
   const accErrRef = useRef(''); accErrRef.current = accErr;
   const openMyOrders = useCallback(() => {
-    if (!meRef.current) return openLogin('orders');
     setAccTab('subs');
+    if (!meRef.current) return openLogin('orders');
     if (viewRef.current !== 'account') showView('account'); else window.scrollTo(0, 0);
     if (!accOpen.current && accErrRef.current) loadAcc(meRef.current.cid);   // else it is loaded, or on its way since the page opened
   }, [showView, openLogin, loadAcc]);
+  /* "View Profile" after an order: the Requests tab with the new order in it. Not signed in = log in first, then the same tab. */
+  const openRequests = useCallback(() => {
+    setOrder(null); openMyOrders(); setAccTab('req');
+    if (meRef.current) loadAcc(meRef.current.cid);
+  }, [openMyOrders, loadAcc]);
   const openChat = useCallback(() => { openMyOrders(); setAccTab('chat'); }, [openMyOrders]);
 
   /* Keep the address in step with the view (back / forward work), and open /login and /my-orders links. */
@@ -386,7 +391,7 @@ function App() {
     </main>}
     {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} catalog={catalog} siteOf={plansUrl} loading={!catalog && !catErr}
       opts={opts} onOpts={onOpts} chosen={p => (p.plans[sel[p.productId] ?? firstPlan(p)] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
-    {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')}
+    {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')} onProfile={openMyOrders}
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
@@ -402,7 +407,7 @@ function App() {
     <PlanSheet p={sheet && view === 'home' && catalog ? catalog.find(p => p.productId === sheet) : null} k={sel[sheet]} opts={opts} onOpts={onOpts} cid={me ? me.cid : ''} onClose={closeSheet} onPick={onPick} onOrder={onOrder} />
     <DetailSheet p={detail} k={detail ? sel[detail.productId] ?? firstPlan(detail) : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
     {order && <OrderModal o={opts[order.p.productId]} onOpts={onOpts} key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
-      onLogin={() => openLogin()} onLogout={signOut} onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
+      onLogin={() => openLogin()} onLogout={signOut} onProfile={openRequests} onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
     <ReviewModal open={reviewOpen} onOpenChange={setReviewOpen} cid={myCid} />
   </>);
 }
@@ -1060,7 +1065,7 @@ function LoginModal({ open, onOpenChange, onLogin, onDone, onRegister }) {
 }
 
 const ORDER_BY = { cid: LOOKUP_BY.cid, phone: LOOKUP_BY.phone };
-function OrderModal({ order, o, onOpts, cid, acc, onClose, onRegister, onLogin, onLogout }) {
+function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister, onLogin, onLogout }) {
   const { p, plan } = order;
   const { seats, plan: total, addons, total: sum } = orderSum(p, plan, o);   // total = the plan (what discounts work on), sum = with the extras
   const ref = useRef(null);
@@ -1125,7 +1130,7 @@ function OrderModal({ order, o, onOpts, cid, acc, onClose, onRegister, onLogin, 
         {done.discount > 0 && <RefBill price={round2(done.price - priceOf(done.addons))} addons={done.addons} discount={done.discount} type={done.promoType} pct={done.promoPct} code={done.promoCode} method={method} fee={done.fee} total={done.total} />}
         <div className="mrow">
           <Button size="lg" onClick={onClose}>Close</Button>
-          <a className="btn lg" target="_blank" rel="noopener" href={MESSENGER}>Message us on Messenger</a>
+          <Button variant="filled" size="lg" onClick={onProfile}>View Profile</Button>
         </div></div>
       : <form className="mform" onSubmit={submit}>
         <div className="osum"><ProductLogo name={p.name} image={p.image} /><div><b>{productTitle(p.name)}</b>
@@ -1299,7 +1304,7 @@ function AvatarGrid({ gender, value, onPick }) {
 
 const ACCOUNT_TYPES = [{ value: 'user', label: 'New User' }, { value: 'company', label: 'Company' }];
 const startType = () => { try { return /^(vendor|company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'company' : 'user'; } catch (e) { return 'user'; } };
-function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onContinue }) {
+function Register({ catalog, preset, onBack, onMyOrders, onProfile, onDone, onBrowse, onContinue }) {
   const [type, setTypeRaw] = useState(startType);
   const setType = t => { setTypeRaw(t); try { const u = new URL(location.href); if (t === 'company') u.searchParams.set('type', 'company'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
   const [gender, setGender] = useState('');
@@ -1339,6 +1344,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onDone, onBrowse, onCon
           {pp ? <Button variant="filled" size="lg" onClick={() => onContinue(preset)}>Continue to order {pp.name}</Button>
             : <Button variant="filled" size="lg" onClick={onBrowse}>Browse &amp; Order Products</Button>}
           {pp && <Button size="lg" onClick={onBrowse}>Browse all products</Button>}
+          <Button size="lg" onClick={onProfile}>View Profile</Button>
         </div>
       </div>
       : <div className="card">
