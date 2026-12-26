@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.15';
+const SERVER_VERSION = '4.16';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -591,12 +591,14 @@ function needsAddress_(productName) {
  * Existing customer: CID → whole profile + purchase history by month.
  * Money amounts are NOT sent unless CONFIG.SHOW_AMOUNTS_TO_CUSTOMER is true.
  */
-/* Login codes (lib/otp.js). app_settings OTP says who needs one: nobody, the demo numbers, or everyone. customerSession_ = what this
- * browser has confirmed with a code, { phone } or { cid, email }; the website fills it in for every request (lib/runtime.js). */
-const NEEDS_CODE_ = 'Log in with a code first. This account is protected.';   // the store and lib/otp.js know it by its first words
+/* Login codes and passwords (lib/otp.js). An account is protected when it has a password, and when app_settings OTP says so: for nobody, the
+ * demo numbers, or everyone. customerSession_ = what this browser has proved, { phone } or { cid, email } with a code, { cid, password } with a password; the website fills it in for every request (lib/runtime.js). */
+const NEEDS_CODE_ = 'Log in first. This account is protected.';   // the store and lib/otp.js know it by its first words
 function customerSession_() { return {}; }
+function hasPassword_() { return false; }
 function sessionOpens_(c) {   // same rule as opens() in lib/otp.js
   const s = customerSession_();
+  if (s.password) return s.cid === c.cid;
   return s.phone ? s.phone === otpPhone_(c.whatsapp) : !!s.email && s.cid === c.cid && s.email === String(c.email || '').trim().toLowerCase();
 }
 function otpPolicy_() {
@@ -612,16 +614,19 @@ function codeNeeded_(phone) {   // for this number, before asking who is looking
   const p = otpPolicy_(), d = otpPhone_(phone);
   return p.all || (!!d && p.numbers.indexOf(d) >= 0);
 }
-function guardCustomer_(c) { if (codeNeeded_(c.whatsapp) && !sessionOpens_(c)) throw new Error(NEEDS_CODE_); return c; }
-/** Where a login code can go: { needed, exists, cid, phone, email }, only what is saved on the account. Never sent to the browser. */
+function protected_(c) { return hasPassword_(c.cid) || codeNeeded_(c.whatsapp); }
+function guardCustomer_(c) { if (protected_(c) && !sessionOpens_(c)) throw new Error(NEEDS_CODE_); return c; }
+/** What a login needs: { needed, exists, cid, phone, email } = where a code can go, only what is saved on the account; locked = the accounts with
+ *  these details that have a password. Never sent to the browser. */
 function otpTarget_(who, by) {
   const p = by === 'phone' ? otpPhone_(who) : '';
   if (by === 'phone' && !p) throw new Error('Enter a valid Bangladesh mobile number (01XXXXXXXXX).');
   let hits = [];
   if (p) hits = readRows_(SHEETS.CUSTOMERS).filter(function (c) { return otpPhone_(c.whatsapp) === p; });
   else { try { hits = matchCustomers_(who, by); } catch (e) { if (!/^No customer found/.test(e.message)) throw e; } }
-  const c = hits.filter(function (x) { return codeNeeded_(x.whatsapp); })[0], email = c ? String(c.email || '').trim().toLowerCase() : '';
-  return { needed: !!c || codeNeeded_(p), exists: !!c, cid: c ? c.cid : '', phone: c ? otpPhone_(c.whatsapp) : p, email: EMAIL_RX_.test(email) ? email : '' };
+  const c = hits.filter(protected_)[0], email = c ? String(c.email || '').trim().toLowerCase() : '';
+  return { needed: !!c || codeNeeded_(p), exists: !!c, cid: c ? c.cid : '', phone: c ? otpPhone_(c.whatsapp) : p, email: EMAIL_RX_.test(email) ? email : '',
+    locked: hits.filter(function (x) { return hasPassword_(x.cid); }).map(function (x) { return x.cid; }) };
 }
 /** My Orders: find the customer by CID, phone number or email. `by` is 'cid' | 'phone' | 'email' (blank = detect). */
 function findCustomerForLookup_(input, by) { return findCustomersForLookup_(input, by)[0]; }
@@ -739,6 +744,7 @@ function lookupCustomer(cidInput, by) {
       expiring: subs.filter(function (x) { return x.state === 'Expiring'; }).length,
     },
     showAmounts: show,
+    login: { password: hasPassword_(cid), proven: sessionOpens_(c) },   // for the Password window on the profile
   };
   if (show) {
     out.summary.totalBilled = sum_(invoices, 'total'); out.summary.totalPaid = sum_(invoices, 'paid'); out.summary.totalDue = sum_(invoices, 'due');

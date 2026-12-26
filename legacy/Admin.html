@@ -517,7 +517,7 @@
   /* ---- customer login codes (lib/otp.js) ----
    * On "Demo", a code that can't be emailed is shown here to signed-in admins, on any tab, until it is used or runs out. */
   const OTP = { id: 0, timer: null };
-  const otpReq = body => fetch('/api/admin-otp', { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': TOKEN }, cache: 'no-store', body: body ? JSON.stringify(body) : undefined })
+  const otpReq = (body, path = '') => fetch('/api/admin-otp' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': TOKEN }, cache: 'no-store', body: body ? JSON.stringify(body) : undefined })
     .then(r => r.json(), () => { throw new Error('Cannot reach the server. Check your internet connection.'); }).then(d => { if (!d.ok) throw new Error(d.error || 'Server error.'); return d; });
   async function otpPull(id){
     OTP.id = id; clearInterval(OTP.timer); $('#otpBox')?.remove();
@@ -532,22 +532,33 @@
     const tick = () => { const s = Math.ceil((end - Date.now()) / 1000); if (s <= 0) { clearInterval(OTP.timer); return box.remove(); } $('.otp-s span', box).textContent = 'works for ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
     tick(); document.body.appendChild(box); OTP.timer = setInterval(tick, 1000);
   }
+  /** Private link to choose a password, sent to the WhatsApp number on the account. The window opens at once (else it counts as a pop-up). */
+  async function pwLink(cid, b){
+    if (b.disabled) return; b.disabled = true;
+    const w = window.open('about:blank', '_blank'); if (w) w.opener = null;
+    try {
+      const d = await otpReq({ cid }, '/link'), url = `${location.origin}/set-password#${d.token}`;
+      const text = `Hi, this is ${CFG.brand}. Choose your password here: ${url}\n\nThe link works once, for ${d.hours} hours. Keep it private: anyone with it can open your account.`;
+      if (w && d.phone) w.location.replace(waUrl(d.phone, text)); else { if (w) w.close(); await navigator.clipboard.writeText(url); toast('Private link copied. Send it only to this customer.'); }
+    } catch (e) { if (w) w.close(); toast(errMsg(e)); } finally { b.disabled = false; }
+  }
   /** Settings → Login codes */
   async function otpCard(){
     const el = $('#otpList'); if (!el) return;
     let d; try { d = await otpReq(); } catch (e) { el.innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; return; }
-    const dis = d.main ? '' : 'disabled', email = d.ways.includes('email');
+    const dis = d.main ? '' : 'disabled';
     const opt = (v, t, sub, off) => `<label class="otp-o${off ? ' off' : ''}"><input type="radio" name="otpMode" value="${v}" ${d.mode === v ? 'checked' : ''} ${dis || off ? 'disabled' : ''}><span><b>${t}</b><small>${sub}</small></span></label>`;
-    el.innerHTML = `<form id="otpForm"><p class="muted" style="margin:0 0 12px">Customers type a 4-digit code before their account opens. ${email ? 'Codes are sent by email.' : 'Email is not set up yet, so demo codes are shown here in the panel.'}</p>
-      ${opt('off', 'Off', 'Log in with a phone number, CID or email, without a code')}
-      ${opt('demo', 'Demo', 'Only the numbers below need a code')}
-      ${opt('all', 'Everyone', !d.ways.length ? 'Set up email first' : d.without ? `${d.without} of ${d.customers} customers have no ${email ? 'email' : 'phone number'} saved and could not log in` : 'Every customer needs a code', !d.ways.length)}
-      ${d.ways.length && d.without ? `<div class="otp-s" style="margin:4px 0 0 27px">Add an ${email ? 'email' : 'phone number'} in Customers for: ${esc(d.list.join(', '))}${d.without > d.list.length ? ' and ' + (d.without - d.list.length) + ' more' : ''}</div>` : ''}
+    el.innerHTML = `<form id="otpForm"><p class="muted" style="margin:0 0 12px">Accounts with a password always need it. This setting is for the others: who must also prove who they are, with a password or a 4-digit code. ${d.ways.length ? 'Codes are sent by ' + d.ways.map(w => w === 'phone' ? 'SMS' : w).join(' or ') + '.' : 'No sending service is set up yet, so demo codes are shown here in the panel.'}</p>
+      <p style="margin:0 0 12px"><b>${d.withPassword} of ${d.customers}</b> customers have a password.</p>
+      ${opt('off', 'Off', 'Accounts without a password open with just a phone number, CID or email')}
+      ${opt('demo', 'Demo', 'Only the numbers below need a code or password')}
+      ${opt('all', 'Everyone', d.without ? `${d.without} of ${d.customers} customers have no password and can’t get a code. They would need your private link first` : 'Every customer needs a password or a code')}
+      ${d.without ? `<div class="otp-s" style="margin:4px 0 0 27px">Use “Send password link” in Customers for: ${esc(d.list.join(', '))}${d.without > d.list.length ? ' and ' + (d.without - d.list.length) + ' more' : ''}</div>` : ''}
       <div class="field" style="margin-top:12px"><label for="otpNums">Demo numbers</label><input id="otpNums" ${dis} value="${esc(d.numbers.map(n => '0' + n.slice(3)).join(', '))}" placeholder="01XXXXXXXXX, 01XXXXXXXXX" autocomplete="off"></div>
       ${d.main ? '<button class="btn" type="submit">Save login codes</button>' : '<span class="muted">Only the Main admin can change this.</span>'}<div id="otpMsg"></div></form>`;
     $('#otpForm').onsubmit = async e => { e.preventDefault();
       const mode = (el.querySelector('[name=otpMode]:checked') || {}).value;
-      if (mode === 'all' && d.mode !== 'all' && !confirm('Every customer will need a code to log in.' + (d.without ? ' ' + d.without + ' of them have nothing saved that a code can be sent to.' : '') + ' Switch on for everyone?')) return;
+      if (mode === 'all' && d.mode !== 'all' && !confirm('Every customer will need a password or a code to log in.' + (d.without ? ' ' + d.without + ' of them will have to ask you for a private link first.' : '') + ' Switch on for everyone?')) return;
       try { await busy(e.submitter, () => otpReq({ mode, numbers: $('#otpNums').value })); await otpCard(); $('#otpMsg').innerHTML = '<div class="msg ok">Saved. The store uses it now.</div>'; }
       catch (x) { $('#otpMsg').innerHTML = `<div class="msg err">${esc(errMsg(x))}</div>`; } };
   }
@@ -1560,7 +1571,7 @@
     const addr = [c.address, c.city, c.postalCode].filter(x => x && x !== 'No need').join(', ');
     const m = modal(`<div class="row between"><div class="cv-who">${custAvImg(c, 52)}<div><h3 style="margin:0" id="cvTitle">${esc(nameCase(c.name))}${demoTag(c)} ${isCo ? '<span class="badge b-New">Company</span>' : ''} ${c.deleteInHours !== undefined ? '' : isActiveCust(c) ? '<span class="cv-act on"><i></i>Active</span>' : '<span class="cv-act off"><i></i>Inactive</span>'}</h3>
         <div class="muted"><span class="cp mono">${esc(c.cid)}${copyBtn(c.cid, 'CID')}</span> · customer since ${esc(fmtWhen(c.registeredAt))}</div>${c.referId ? `<div class="cv-ref"><span class="muted">Refer ID:</span> ${copyVal(c.referId, 'Refer ID', 'mono')}</div>` : ''}${c.deleteInHours !== undefined ? delTag(c) : ''}</div></div>
-        <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}${c.whatsapp ? (issChatsOf(c.whatsapp).length ? issChatsOf(c.whatsapp) : [null]).map((x, i) => `<button class="btn ghost sm cv-chat" data-cvchat="${x ? esc(x.id) : ''}">${ICON_CHAT}Personal chat${i ? ' ' + (i + 1) : ''}${x && x.unreadN ? `<span class="badge b-Unpaid" title="${x.unreadN} unread">${x.unreadN}</span>` : ''}</button>`).join('') : ''}<button class="btn ghost sm" id="cvEdit">Edit customer</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn sm" id="cvInv">Create invoice</button><button class="btn ghost sm icon-only cv-x" data-close aria-label="Close" data-tip="Close (Esc)">${ICON_XS}</button></div></div>
+        <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}${c.whatsapp ? (issChatsOf(c.whatsapp).length ? issChatsOf(c.whatsapp) : [null]).map((x, i) => `<button class="btn ghost sm cv-chat" data-cvchat="${x ? esc(x.id) : ''}">${ICON_CHAT}Personal chat${i ? ' ' + (i + 1) : ''}${x && x.unreadN ? `<span class="badge b-Unpaid" title="${x.unreadN} unread">${x.unreadN}</span>` : ''}</button>`).join('') : ''}<button class="btn ghost sm" id="cvPwLink">Send password link</button><button class="btn ghost sm" id="cvEdit">Edit customer</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn sm" id="cvInv">Create invoice</button><button class="btn ghost sm icon-only cv-x" data-close aria-label="Close" data-tip="Close (Esc)">${ICON_XS}</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
           ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) + f('Job role', esc(c.jobRole)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
@@ -1571,6 +1582,7 @@
           ${f('Plan wanted', esc(c.product))}
           ${f('Billing address', esc(addr))}
           ${f('Last order', esc(dLong(c.lastPurchase) || c.lastPurchase))}
+          ${f('Password', '<span id="cvPw">…</span>')}
           ${c.notes ? f('Notes', esc(c.notes)) : ''}
           ${isCo && c.customUrl ? f('Custom plan URL', `<a href="${esc(c.customUrl)}" target="_blank" rel="noopener">${esc(c.customUrl)}</a>`) : ''}
           ${isCo ? f('Claude prices', coPlanSummary(c)) : ''}
@@ -1613,6 +1625,8 @@
     $$('[data-view]', m).forEach(a => a.onclick = e => { e.preventDefault(); m.remove(); openInvoice(a.dataset.view); });
     if ($('#cvMail', m)) $('#cvMail', m).onclick = () => { m.remove(); emailModal(cid); };
     $$('[data-cvchat]', m).forEach(b => b.onclick = () => { if (b.dataset.cvchat) { m.remove(); issOpen(b.dataset.cvchat); } else issChat(cid, b); });
+    $('#cvPwLink', m).onclick = e => pwLink(cid, e.currentTarget);
+    otpReq(null, '/customer/' + encodeURIComponent(cid)).then(d => { const el = $('#cvPw', m); if (el) el.textContent = d.password ? 'Set' : 'Not set yet'; }, () => { const el = $('#cvPw', m); if (el) el.textContent = '—'; });
     $('#cvEdit', m).onclick = () => { m.remove(); customerModal(c); };
     $('#cvReq', m).onclick = () => { m.remove(); requestModal(cid); };
     $('#cvInv', m).onclick = () => { m.remove(); renderNewInvoice({ cid }); go('newinv'); };

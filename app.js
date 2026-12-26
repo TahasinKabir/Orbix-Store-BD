@@ -146,6 +146,7 @@ const toAdminHost = (req, res, next) => {
 app.get('/admin', toAdminHost, adminPage);
 /* Store direct links (shareable): /signup (also /new-user, /register) opens New User sign-up, /login the Log in window,
    /my-orders the customer's orders, /products/<slug> a product's own page (store/src/products-config.js),
+   /set-password#<one-time key> the window to choose a password (link sent by an admin),
    /issues the Issue Tracker and /issues/ISS-001#<private key> one conversation (the key after # never reaches the server). Same page as /; the store reads the path. */
 app.get('/invoice/:id', async (req, res) => {
   res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
@@ -158,7 +159,7 @@ app.get('/invoice/:id', async (req, res) => {
     res.status(inv ? 200 : 404).type('html').send(inv ? invoicePage(inv) : missingPage(CONFIG));
   } catch (e) { console.error('[invoice] ' + e.message); res.status(500).type('text').send('This invoice could not be opened. Please try again in a minute.'); }
 });
-app.get(['/signup', '/new-user', '/register', '/login', '/my-orders', '/issues', '/issues/:id', '/products', '/products/:slug'], storePage);
+app.get(['/signup', '/new-user', '/register', '/login', '/my-orders', '/issues', '/issues/:id', '/products', '/products/:slug', '/set-password'], storePage);
 
 /* ------------------------------- API -------------------------------
  * Same format as the Apps Script doPost, so the desktop app works too:
@@ -208,8 +209,11 @@ app.post(['/api', '/exec'], async (req, res) => {
       const { result } = await withStore(s => withDash(s, fn, body.args), baseUrl(req));
       out = { ok: true, result: result.result, dash: result.dash };
     } else {
-      const session = fn.startsWith('admin') ? null : await otp.session(req);   // what this visitor confirmed with a login code
-      const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => { s.session = session; return call(s, fn, body.args); }, baseUrl(req));
+      const session = fn.startsWith('admin') ? null : await otp.session(req);   // what this visitor has proved with a login code or password
+      let first = '';   // the password chosen at sign-up, hashed: it is saved in the same step as the new account
+      if (fn === 'registerCustomer') first = await otp.signupPassword(body.args && body.args[0]);
+      const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => { s.session = session; const r = call(s, fn, body.args); if (first && r && r.cid && !r.existing) s.newPassword = { cid: r.cid, hash: first }; return r; }, baseUrl(req));
+      if (first && result.cid && !result.existing) await otp.afterSignup(req, res, result.cid);
       out = { ok: true, result };
     }
   } catch (e) {
@@ -219,16 +223,15 @@ app.post(['/api', '/exec'], async (req, res) => {
   res.set('Cache-Control', 'no-store').json(out);
 });
 
-/* Customer login codes: /api/otp for the store, /api/admin-otp for Settings → Login codes (lib/otp.js) */
+/* Customer login codes and passwords: /api/otp for the store, /api/admin-otp for the panel (lib/otp.js) */
 const otp = require('./lib/otp')({ jsonBody, adminSession, limitVisitor });
 app.use('/api/otp', otp.pub);
 app.use('/api/admin-otp', otp.adm);
-/** True when this customer needs a login code and the visitor hasn't given it. For routes that don't go through Code.gs (guardCustomer_ there). */
+/** True when this account is protected and the visitor hasn't logged in to it. For routes that don't go through Code.gs (guardCustomer_ there). */
 async function lockedFor(req, cid) {
   const { mode, numbers } = await otp.settings();
-  if (mode === 'off') return false;
-  const { rows } = await getPool().query('SELECT cid, whatsapp, email FROM customers WHERE cid = $1', [cid]);
-  if (mode === 'demo' && !(rows.length && numbers.includes(otp.phoneOf(rows[0].whatsapp)))) return false;
+  const { rows } = await getPool().query('SELECT cid, whatsapp, email, EXISTS (SELECT 1 FROM customer_passwords p WHERE p.cid = c.cid) AS locked FROM customers c WHERE cid = $1', [cid]);
+  if (mode !== 'all' && !(rows.length && (rows[0].locked || (mode === 'demo' && numbers.includes(otp.phoneOf(rows[0].whatsapp)))))) return false;
   return !rows.length || !otp.opens(await otp.session(req), rows[0]);
 }
 
@@ -256,7 +259,7 @@ const LIVE_SQL = `SELECT
     (SELECT string_agg(t.invoice_id || t.status, '|' ORDER BY t.invoice_id) FROM invoices t WHERE t.promo_type = 'code' AND t.promo_cid = $1),
     (SELECT string_agg(t::text, '|' ORDER BY t.coupon_id) FROM coupons t WHERE position('"' || $1 || '"' IN t.cids_json) > 0),
     $2::text)) END AS account,
-  CASE WHEN $1 = '' THEN '' ELSE coalesce((SELECT t.value FROM app_settings t WHERE t.key = 'OTP'), '') END AS otp`;
+  $1 <> '' AND (EXISTS (SELECT 1 FROM app_settings t WHERE t.key = 'OTP') OR EXISTS (SELECT 1 FROM customer_passwords t WHERE t.cid = $1)) AS guarded`;
 async function liveHashes(cid) {
   const d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();   // TZ = Asia/Dhaka
   return (await getPool().query(LIVE_SQL, [cid, today])).rows[0];
@@ -268,7 +271,7 @@ app.get('/api/live', async (req, res) => {
     const cid = String(req.query.cid || '').trim().toUpperCase().slice(0, 40);
     await maybePurge();
     const h = await liveHashes(cid);
-    if (h.account && h.otp && await lockedFor(req, cid)) h.account = null;
+    if (h.account && h.guarded && await lockedFor(req, cid)) h.account = null;
     let build = ''; try { build = storeBundle().v; } catch (e) {}   // open pages reload themselves when this changes
     res.json({ ok: true, products: h.products, reviews: h.reviews, sales: h.sales, config: h.config, account: h.account, build });
   } catch (e) { console.error('[live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
@@ -331,7 +334,7 @@ app.get('/api/live-sales', async (req, res) => {
  * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60 plus the newest 100 chat messages, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
-const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL', 'LIVE_APPROVE', 'LIVE_HIDE', 'ORDER_SOURCE', 'RENEWAL_INVOICE', 'RENEWAL_AUTO_DELETE'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
+const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL', 'LIVE_APPROVE', 'LIVE_HIDE', 'ORDER_SOURCE', 'RENEWAL_INVOICE', 'RENEWAL_AUTO_DELETE', 'PASSWORD_LINK'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
 async function adminSession(req, res) {
   const token = String(req.get('x-admin-token') || '').trim().slice(0, 200);
   res.set('Cache-Control', 'no-store');
@@ -368,7 +371,7 @@ app.post('/api/issues/chat', async (req, res, next) => {
     await ensureSchema();
     req.body = await jsonBody(req, 4.3e6);
     if (!(await lockedFor(req, String(req.body.cid || '').slice(0, 40)))) return next();
-    res.set('Cache-Control', 'no-store').status(401).json({ ok: false, error: 'Log in with a code first. This account is protected.' });
+    res.set('Cache-Control', 'no-store').status(401).json({ ok: false, error: 'Log in first. This account is protected.' });
   } catch (e) { console.error('[issues] ' + e.message); res.status(500).json({ ok: false, error: 'Something went wrong. Please try again.' }); }
 });
 app.use('/api/issues', issues.pub);
@@ -389,6 +392,7 @@ app.use('/api/admin-issues', issues.adm);
  */
 async function runPurge() {
   await issues.tidy();   // Issue Tracker: resolved for 7 days
+  await otp.tidy();
   const { result } = await withStore(s => { call(s, 'purgeRenewalInvoices_', []); return call(s, 'purgeUnconvertedCustomers_', []); }, '');
   return result || 0;
 }

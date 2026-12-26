@@ -164,11 +164,14 @@ const saveSession = c => { const s = { cid: c.cid, name: c.name || '', avatar: c
 const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} };
 const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
 const NOT_FOUND = /^No customer found/i;
-const NEEDS_CODE = /^Log in with a code/i;            // this account opens only with a login code (guardCustomer_ in Code.gs)
-/** Login codes (lib/otp.js). A right code gives this browser a session cookie that scripts can't read. */
+const NEEDS_CODE = /^Log in first/i;                  // this account opens only with its password or a login code (guardCustomer_ in Code.gs)
+/** Passwords and login codes (lib/otp.js). A right one gives this browser a session cookie that scripts can't read. */
 const otpApi = (path, body, extra) => fetch('/api/otp' + path, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, ...extra })
   .then(r => r.json().then(d => ({ ...d, status: r.status })), () => { throw new Error('Cannot reach the server. Check your internet connection.'); })
   .then(d => { if (!d.ok) throw Object.assign(new Error(d.error || 'Server error.'), { status: d.status }); return d; });
+/** /set-password#<key>: the private link an admin sends. The key leaves the address at once, so it isn't kept in the browser's history. */
+const PW_KEY = (() => { if (!/^\/set-password\/?$/i.test(location.pathname)) return null; const k = location.hash.slice(1); history.replaceState(null, '', '/'); return k; })();
+const askPassword = who => wa(`Hi ${BRAND}, please send me the private link to set my password. My account: ${who}`);
 const localPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; };
 
 /* Direct links: /signup (or /new-user, /register), /login, /my-orders, /issues and /issues/<Issue ID> (issues.jsx), /products/<slug> (products-config.js). The address follows the view so links can be shared. */
@@ -222,7 +225,8 @@ function App() {
   const [sales, setSales] = useState(BOOT && BOOT.sales || { orders: 0, customers: 0, items: [] });   // Live Sales feed (#live)
   const [cidOpen, setCidOpen] = useState(false);
   const [loginThen, setLoginThen] = useState('');     // 'orders' → open My Orders after signing in; 'stay' → leave the page as it is
-  const [loginFor, setLoginFor] = useState(null);     // { who, by }: opens straight at the code step (a new account)
+  const [loginFor, setLoginFor] = useState(null);     // { who, by, at }: opens straight at that account's code step (a new account) or its forgotten password
+  const [pw, setPw] = useState(PW_KEY == null ? null : { token: PW_KEY });   // the Password window: { token } from a private link, { fresh } right after a login code, or {}
   const [order, setOrder] = useState(null);           // { p, plan }
   const [reviewOpen, setReviewOpen] = useState(false);
   const [regPreset, setRegPreset] = useState(null);   // { productId, plan } when coming from an order
@@ -268,7 +272,9 @@ function App() {
   const meRef = useRef(me); meRef.current = me;
   const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setLoginFor(null); setCidOpen(true); }, []);
   /* Signing in after sign-up counts as a login: with codes on, the new email is confirmed first. */
-  const confirmNew = useCallback(cid => { clearSession(); setMe(null); setLoginThen('stay'); setLoginFor({ who: cid, by: 'cid' }); setCidOpen(true); }, []);
+  const confirmNew = useCallback(cid => { clearSession(); setMe(null); setLoginThen('stay'); setLoginFor({ who: cid, by: 'cid', at: 'code' }); setCidOpen(true); }, []);
+  const openPassword = useCallback(() => setPw({}), []);
+  const forgotPassword = useCallback(cid => { setPw(null); setLoginThen('stay'); setLoginFor({ who: cid, by: 'cid', at: 'forgot' }); setCidOpen(true); }, []);
   const openRegister = useCallback(preset => { setRegPreset(preset && preset.productId ? preset : null); setOrder(null); setDetail(null); setCidOpen(false); showView('new'); }, [showView]);
   const onOrder = useCallback((p, plan) => { setDetail(null); setSheet(''); setOrder({ p, plan }); }, []);
   const onPick = useCallback((id, k) => setSel(s => ({ ...s, [id]: k })), []);
@@ -304,10 +310,16 @@ function App() {
     toast('Signed out');
   }, [goHome]);
   const ordering = useRef(false); ordering.current = !!order;
-  const onLoggedIn = useCallback((a, withCode) => {
-    if (loginThen === 'orders' || (withCode && loginThen !== 'stay' && !ordering.current)) { if (loginThen !== 'orders') setAccTab('subs'); showView('account'); }   // after a code the profile opens, unless an order is being filled in
+  const onLoggedIn = useCallback((a, withCode, forgot) => {
+    if (forgot) setPw({ fresh: true });
+    if (loginThen === 'orders' || (withCode && loginThen !== 'stay' && !ordering.current)) { if (loginThen !== 'orders') setAccTab('subs'); showView('account'); }   // after a password or code the profile opens, unless an order is being filled in
     else toast('Welcome back, ' + (firstName(a.customer.name) || a.customer.cid));
   }, [loginThen, showView]);
+  const onPassword = useCallback(a => {
+    const link = pw && pw.token;
+    enter(a); setPw(null); toast('Your password is saved');
+    if (link) { setAccTab('subs'); showView('account'); }
+  }, [pw, enter, showView]);
   const accErrRef = useRef(''); accErrRef.current = accErr;
   const openMyOrders = useCallback(() => {
     setAccTab('subs');
@@ -391,7 +403,7 @@ function App() {
   const retryAcc = useCallback(() => { if (meRef.current) loadAcc(meRef.current.cid); }, [loadAcc]);
 
   return (<>
-    <Nav onChat={openChat} chatNews={chatNews} onIssues={openIssues} news={news} issues={view === 'issues'} onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
+    <Nav onChat={openChat} chatNews={chatNews} onIssues={openIssues} news={news} issues={view === 'issues'} onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onPassword={openPassword} onRegister={openRegister} />
     {view === 'home' && <main key="home" className={(quick.current ? 'accfade' : 'viewfade') + (opened.current ? ' again' : '')}>
       <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={openDetail} />
       <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} opts={opts} onPick={onPick}
@@ -407,7 +419,7 @@ function App() {
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && me && <Account acc={acc} me={me} err={accErr} direct={direct.current} onRetry={retryAcc} onBack={toStore} onShop={toProducts}
-      onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} tab={accTab} setTab={setAccTab} chatNews={chatNews} co={myCo} onIssue={openIssues} />}
+      onAvatar={onAvatar} onReview={onWrite} onLogout={signOut} onPassword={openPassword} tab={accTab} setTab={setAccTab} chatNews={chatNews} co={myCo} onIssue={openIssues} />}
     {view === 'issues' && <Issues id={issue} onOpen={openIssues} onHome={toStore} catalog={catalog} Picker={ProductPicker} phone={myPhone} co={myCo} />}
     <Footer onIssues={openIssues} onLink={navLink} onMyOrders={openMyOrders} onRegister={openRegister} />
     {view !== 'product' && view !== 'issues' && !(view === 'account' && accTab === 'chat') && <AskFab cid={me ? me.cid : ''} />}{/* a product page has its own WhatsApp button; on the Issue Tracker and the personal chat it would cover the messages */}
@@ -415,6 +427,7 @@ function App() {
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
     <LoginModal start={loginFor} open={cidOpen} onOpenChange={setCidOpen} onLogin={signIn} onEnter={enter} onDone={onLoggedIn} onRegister={openRegister} />
+    <PasswordModal o={pw} acc={acc} me={me} onClose={() => setPw(null)} onForgot={forgotPassword} onDone={onPassword} />
     <PlanSheet p={sheet && view === 'home' && catalog ? catalog.find(p => p.productId === sheet) : null} k={sel[sheet]} opts={opts} onOpts={onOpts} cid={me ? me.cid : ''} onClose={closeSheet} onPick={onPick} onOrder={onOrder} />
     <DetailSheet p={detail} k={detail ? sel[detail.productId] ?? firstPlan(detail) : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
     {order && <OrderModal o={opts[order.p.productId]} onOpts={onOpts} key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
@@ -447,7 +460,7 @@ const SUN = HI.sun;
 const MOON = HI.moon;
 
 /* ------------------------------ nav (floating Liquid Glass) ------------------------------ */
-const Nav = memo(function Nav({ onChat, chatNews, onIssues, news, issues, onLink, live, me, onMyOrders, onLogin, onLogout, onRegister }) {
+const Nav = memo(function Nav({ onChat, chatNews, onIssues, news, issues, onLink, live, me, onMyOrders, onLogin, onLogout, onPassword, onRegister }) {
   const [theme, toggleTheme] = useTheme();
   return (
     <header className="navwrap">
@@ -465,7 +478,7 @@ const Nav = memo(function Nav({ onChat, chatNews, onIssues, news, issues, onLink
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light mode' : 'Dark mode'}><Ico d={theme === 'dark' ? SUN : MOON} size={20} /></button>
           <Button size="md" className="nav-orders" onClick={onMyOrders}>My Orders</Button>
-          {me ? <ProfileMenu onChat={onChat} chatNews={chatNews} onIssues={onIssues} me={me} onMyOrders={onMyOrders} onLogout={onLogout} />
+          {me ? <ProfileMenu onChat={onChat} chatNews={chatNews} onIssues={onIssues} me={me} onMyOrders={onMyOrders} onPassword={onPassword} onLogout={onLogout} />
             : <><Button size="md" className="nav-login" onClick={() => onLogin()}>Login</Button>
               <Button variant="filled" size="md" className="nav-new" onClick={onRegister}>New User</Button></>}
         </div>
@@ -480,7 +493,7 @@ function AskFab({ cid }) {
 }
 
 /* Signed-in pill: avatar + first name, a small flat menu with My Orders and Log out. Esc / outside click closes it. */
-function ProfileMenu({ onChat, chatNews, onIssues, me, onMyOrders, onLogout }) {
+function ProfileMenu({ onChat, chatNews, onIssues, me, onMyOrders, onPassword, onLogout }) {
   const [open, setOpen] = useState(false);
   const shown = useLinger(open, 160);
   const box = useRef(null), btn = useRef(null);
@@ -512,6 +525,7 @@ function ProfileMenu({ onChat, chatNews, onIssues, me, onMyOrders, onLogout }) {
       <button type="button" role="menuitem" onClick={pick(onMyOrders)}><Ico d={I.bag} size={18} />My Orders</button>
       <button type="button" role="menuitem" onClick={pick(onChat)}><Ico d={I.chat} size={18} />Personal chat{chatNews > 0 && <News n={chatNews} />}</button>
       <button type="button" role="menuitem" onClick={pick(onIssues)}><Ico d={I.chat} size={18} />Issue Tracker</button>
+      <button type="button" role="menuitem" onClick={pick(onPassword)}><Ico d={LOCK} size={18} />Password</button>
       <button type="button" role="menuitem" onClick={pick(onLogout)}><Ico d={I.logout} size={18} />Log out</button>
     </div>}
   </div>);
@@ -1025,21 +1039,130 @@ const Footer = memo(function Footer({ onIssues, onLink, onMyOrders, onRegister }
 const Msg = ({ err, ok }) => err ? <div className="msg err">{err}</div> : ok ? <div className="msg ok">{ok}</div> : null;
 
 const MESSENGER = 'https://m.me/tahasinkabir86';
+/* Heroicons phone, identification, envelope */
+const ICON_PHONE = ['M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 0 1-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 0 0-1.091-.852H4.5A2.25 2.25 0 0 0 2.25 4.5v2.25Z'];
+const ICON_ID = ['M15 9h3.75M15 12h3.75M15 15h3.75M4.5 19.5h15a2.25 2.25 0 0 0 2.25-2.25V6.75A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25v10.5A2.25 2.25 0 0 0 4.5 19.5Zm6-10.125a1.875 1.875 0 1 1-3.75 0 1.875 1.875 0 0 1 3.75 0Zm1.294 6.336a6.721 6.721 0 0 1-3.17.789 6.721 6.721 0 0 1-3.168-.789 3.376 3.376 0 0 1 6.338 0Z'];
+const ICON_MAIL = ['M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75'];
+const ICON_USER = ['M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z'];
 const LOOKUP_BY = {
   cid:   { label: 'CID',   field: 'Customer ID (CID)', ph: 'CID-2601J',       empty: 'Type your CID after CID- (for example 2601J).' },
   phone: { label: 'Phone', field: 'Phone number',      ph: '01XXXXXXXXX',     empty: 'Type the phone number you registered with.' },
   email: { label: 'Email', field: 'Email address',     ph: 'you@example.com', empty: 'Type the email address you registered with.' },
 };
-const LOGIN_ORDER = ['phone', 'cid', 'email'];
+/** What was typed in the login box: 'email' | 'phone' | 'cid' | '' (too early to tell). `ok` = complete. "2603" can still become 2603D or
+ *  a phone number, so it is only taken as a CID when the form is sent. The server matches a CID with or without CID-, in any case. */
+const asciiDigits = v => v.replace(/[০-৯]/g, d => d.charCodeAt(0) - 0x9E6);
+function detectLogin(v) {
+  v = asciiDigits(v).trim();
+  if (v.includes('@')) return { by: 'email', ok: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) };
+  if (/^[+\d][\d\s().-]*$/.test(v)) {
+    const d = v.replace(/\D/g, '');
+    return /^(?:00)?(?:88)?0?1[3-9]\d{8}$/.test(d) ? { by: 'phone', ok: true } : /^[+08]|^1[3-9]\d{3}/.test(v) || d.length > 8 ? { by: 'phone', ok: false } : { by: '', ok: false, maybe: d.length >= 4 ? 'cid' : '' };
+  }
+  if (/^cid/i.test(v)) return { by: 'cid', ok: /^cid[\s-]*[a-z]{0,4}\d{2,}[a-z]?$/i.test(v) };
+  return /^(\d{4,}\s?[a-z]|(demo|comp)\d{2,})$/i.test(v) ? { by: 'cid', ok: true } : { by: '', ok: false };
+}
+const LOGIN_KIND = {
+  phone: { label: 'Phone', icon: ICON_PHONE, bad: 'That phone number is not complete. It has 11 digits, for example 017XXXXXXXX.' },
+  cid: { label: 'CID', icon: ICON_ID, bad: 'That CID is not complete. It looks like CID-2603D.' },
+  email: { label: 'Email', icon: ICON_MAIL, bad: 'That email address is not complete.' },
+};
 const WAYS = {
   email: { label: 'Email', to: 'The email saved on your account', sent: 'If this account has an email saved, a 4-digit code is on its way to it. Check your Spam folder too.' },
   phone: { label: 'Phone', to: 'The phone number saved on your account', sent: 'If there is an account with these details, a 4-digit code is on its way to its phone number.' },
   panel: { label: 'Admin panel', to: '', sent: 'Demo: the 4-digit code is shown in the Orbix admin panel.' },
 };
 const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-/** Second step of the login for accounts that need a code: choose where to send it (only when there is a choice), then type it. */
-function LoginCode({ who, by, onBack, onRight, onRegister }) {
-  const [ways, setWays] = useState(null); const [way, setWay] = useState('');
+/** Password box with a Show / Hide button */
+const PwField = ({ id, name, label, value, onChange, auto, hint, bad, inRef, req }) => <div className="field pwf"><label className="flabel" htmlFor={id}>{label}{req && <> <span className="req">*</span></>}</label>
+  <PwInput {...{ id, name, value, onChange, auto, bad, inRef }} hint={hint && id + 'Hint'} />{hint && <small id={id + 'Hint'} className="muted">{hint}</small>}</div>;
+function PwInput({ id, name, value, onChange, auto, bad, inRef, hint }) {
+  const [show, setShow] = useState(false);
+  return <div className="pw-in"><input id={id} name={name} ref={inRef} className="tin" type={show ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)} autoComplete={auto} maxLength={128}
+      autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={!!bad} aria-describedby={hint} />
+    <button type="button" className="linkbtn" aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(v => !v)}>{show ? 'Hide' : 'Show'}</button></div>;
+}
+const LOCK = ['M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z'];   // Heroicons lock-closed
+const PW_RULE = 'At least 8 characters.';
+/** How someone who can't prove who they are gets a password: a private link to the WhatsApp number that is saved on the account */
+const AskLinkBox = ({ who, children }) => <><p className="muted">{children} We send a private link to the WhatsApp number saved on your account, so nobody else can choose your password.</p>
+  <a className="btn ask-primary wide" target="_blank" rel="noopener" href={askPassword(who)}>Ask for the link on WhatsApp</a></>;
+
+/** Second step of the login for protected accounts: the password, or a 4-digit code when one can reach this account. `at` = 'code' | 'forgot' to start there. */
+function LoginProof({ who, by, at, onBack, onRight, onRegister }) {
+  const [info, setInfo] = useState(null);              // { password, ways }
+  const [step, setStep] = useState(''); const [forgot, setForgot] = useState(at === 'forgot');
+  const [val, setVal] = useState(''); const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
+  const ref = useRef(null), asked = useRef(false);
+  const load = () => { setErr(''); otpApi('/options', { who, by }).then(d => { setInfo(d); setStep(at || !d.password ? (d.ways.length ? 'code' : d.password && at === 'code' ? 'pw' : 'ask') : 'pw'); }, x => setErr(errMsg(x))); };
+  useEffect(() => { if (asked.current) return; asked.current = true; load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (step === 'pw' && ref.current) ref.current.focus(); }, [step]);
+  const back = <button type="button" className="linkbtn" onClick={onBack}>Use other details</button>;
+  const to = (s, f) => { setErr(''); setVal(''); setForgot(!!f); setStep(s); };
+  const submit = async e => {
+    e.preventDefault();
+    if (!val) { setErr('Type your password.'); ref.current.focus(); return; }
+    setErr(''); setBusy(true);
+    try { onRight((await otpApi('/password', { who, by, password: val })).account, false); }
+    catch (x) { setErr(errMsg(x)); setTimeout(() => ref.current && ref.current.select(), 0); } finally { setBusy(false); }
+  };
+  if (!info) return <div className="mform login"><p className="muted">{err ? 'We could not open the login for this account.' : 'One moment…'}</p><Msg err={err} />{err && <Btn variant="filled" size="lg" className="wide" onClick={load}>Try again</Btn>}
+    <div className="login-foot">{back}</div></div>;
+  if (step === 'code') return <LoginCode who={who} by={by} ways={info.ways} onBack={onBack} onRegister={onRegister} onRight={a => onRight(a, forgot)} onPassword={info.password && at !== 'code' ? () => to('pw') : null} />;
+  if (step === 'ask') return <div className="mform login">
+    <AskLinkBox who={who}>{info.password ? 'Forgot your password, or never set one?' : 'This account is protected.'}</AskLinkBox>
+    <div className="login-foot">{info.password && <button type="button" className="linkbtn" onClick={() => to('pw')}>I know my password</button>}{back}</div></div>;
+  return <form className="mform login" onSubmit={submit} noValidate>
+    <input type="text" name="username" autoComplete="username" value={who} readOnly hidden />
+    <p className="muted">Logging in as <b className="pw-who">{who}</b></p>
+    <PwField id="loginPw" name="password" label="Password" value={val} onChange={v => { setVal(v); setErr(''); }} auto="current-password" bad={err} inRef={ref} />
+    <div aria-live="polite"><Msg err={err} /></div>
+    <Btn type="submit" variant="filled" size="lg" className="wide" loading={busyNow}>Log in</Btn>
+    <div className="login-foot">
+      <button type="button" className="linkbtn" onClick={() => to(info.ways.length ? 'code' : 'ask', true)}>Forgot password, or never set one?</button>
+      {info.ways.length > 0 && <button type="button" className="linkbtn" onClick={() => to('code')}>Log in with a 4-digit code instead</button>}
+      {back}
+    </div></form>;
+}
+
+/** Set or change the password. Someone who logged in without proof (the account had no password yet) gets a private link on WhatsApp instead:
+ *  knowing a phone number or CID must never be enough to choose the password of an account. */
+function PasswordModal({ o, acc, me, onClose, onForgot, onDone }) {
+  const kept = useRef(o); if (o) kept.current = o;     // what it shows while it closes
+  const w = kept.current || {}, l = acc ? acc.login || {} : null, cid = me ? me.cid : '';
+  const [cur, setCur] = useState(''); const [a, setA] = useState(''); const [b, setB] = useState('');
+  const [err, setErr] = useState(''); const [dead, setDead] = useState(false); const [busyNow, setBusy] = useState(false);
+  useEffect(() => { if (o) { setCur(''); setA(''); setB(''); setErr(''); setDead(w.token === ''); } }, [o]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const link = w.token != null, ask = !link && l && !l.proven, needCur = !link && l && l.password && !w.fresh;
+  const submit = async e => {
+    e.preventDefault();
+    if (needCur && !cur) return setErr('Type your current password.');
+    if (a.length < 8) return setErr('Choose a password with at least 8 characters.');
+    if (a !== b) return setErr('The two passwords are not the same.');
+    setErr(''); setBusy(true);
+    try { onDone((await otpApi('/set', link ? { token: w.token, password: a } : { cid, password: a, current: cur })).account); }
+    catch (x) { setErr(errMsg(x)); if (link && x.status === 410) setDead(true); } finally { setBusy(false); }
+  };
+  return <Modal open={!!o} onOpenChange={v => { if (!v) onClose(); }} title={link ? 'Choose your password' : l && l.password ? 'Change password' : 'Set a password'} size="lg">
+    {dead ? <div className="mform login"><Msg err={err || 'This link is not complete. Open it again from the message we sent you.'} /><AskLinkBox who={cid || 'my phone number is '}>You need a new link.</AskLinkBox></div>
+    : !link && !l ? <div className="mform login"><p className="muted">Loading your account…</p></div>
+    : ask ? <div className="mform login"><AskLinkBox who={cid}>With a password, only you can open your profile and orders.</AskLinkBox></div>
+    : <form className="mform login" onSubmit={submit} noValidate>
+      <p className="muted">{link || !l.password ? 'With a password, only you can open your profile and orders.' : 'Other phones and computers will be logged out.'}</p>
+      <input type="text" name="username" autoComplete="username" value={cid} readOnly hidden />
+      {needCur && <PwField id="pwCur" name="current" label="Current password" value={cur} onChange={v => { setCur(v); setErr(''); }} auto="current-password" />}
+      <PwField id="pwNew" name="new" label="New password" value={a} onChange={v => { setA(v); setErr(''); }} auto="new-password" hint={PW_RULE} />
+      <PwField id="pwAgain" name="again" label="New password again" value={b} onChange={v => { setB(v); setErr(''); }} auto="new-password" />
+      <div aria-live="polite"><Msg err={err} /></div>
+      <Btn type="submit" variant="filled" size="lg" className="wide" loading={busyNow}>Save password</Btn>
+      {needCur && <div className="login-foot"><button type="button" className="linkbtn" onClick={() => onForgot(cid)}>Forgot your current password?</button></div>}
+    </form>}
+  </Modal>;
+}
+
+/** Login with a code: choose where to send it (only when there is a choice), then type it. */
+function LoginCode({ who, by, ways, onBack, onRight, onRegister, onPassword }) {
+  const [way, setWay] = useState(ways[0]);
   const [sent, setSent] = useState(null);              // { id, way, until, again } once a code was asked for
   const [code, setCode] = useState(''); const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(''); const [none, setNone] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -1054,7 +1177,7 @@ function LoginCode({ who, by, onBack, onRight, onRegister }) {
   };
   useEffect(() => {
     if (asked.current) return; asked.current = true;
-    otpApi('/ways').then(d => { setWays(d.ways); setWay(d.ways[0]); if (d.ways.length === 1) send(d.ways[0]); }, x => setErr(errMsg(x)));
+    if (ways.length === 1) send(ways[0]);
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!sent) return; ref.current && ref.current.focus(); const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, [sent]);
   const check = async c => {
@@ -1067,19 +1190,19 @@ function LoginCode({ who, by, onBack, onRight, onRegister }) {
   };
   const type = v => { const c = v.replace(/\D/g, '').slice(0, 4); setCode(c); setErr(''); if (c.length === 4) check(c); };
   const left = sent ? Math.max(0, Math.ceil((sent.until - now) / 1000)) : 0, wait = sent ? Math.max(0, Math.ceil((sent.again - now) / 1000)) : 0;
-  const back = <button type="button" className="linkbtn" onClick={onBack}>Use other details</button>;
+  const back = <>{onPassword && <><button type="button" className="linkbtn" onClick={onPassword}>Use my password</button> · </>}<button type="button" className="linkbtn" onClick={onBack}>Use other details</button></>;
   if (none) return <div className="mform login">
     <p>The code is right, but there is no Orbix account with these details yet.</p>
     <Btn variant="filled" size="lg" className="wide" onClick={onRegister}>Create a new account</Btn>
     <div className="login-foot">{back}</div></div>;
   if (!sent) return <form className="mform login" onSubmit={e => { e.preventDefault(); if (way) send(way); }}>
-    {ways && ways.length > 1 ? <>
-      <p className="muted">This account opens with a 4-digit code. Where should we send it?</p>
+    {ways.length > 1 ? <>
+      <p className="muted">Where should we send your 4-digit code?</p>
       <div className="otp-ways" role="radiogroup" aria-label="Send the code to">{ways.map(w => <label key={w} className={way === w ? 'on' : ''}>
         <input type="radio" name="way" value={w} checked={way === w} onChange={() => setWay(w)} /><span><b>{WAYS[w].label}</b><small>{WAYS[w].to}</small></span></label>)}</div>
     </> : <p className="muted">{err ? 'We could not get a code for you.' : 'Getting your code…'}</p>}
     <div aria-live="polite"><Msg err={err} /></div>
-    {(err || (ways && ways.length > 1)) && ways && <Btn type="submit" variant="filled" size="lg" className="wide" loading={busyNow === 'send'}>{err ? 'Try again' : 'Send code'}</Btn>}
+    {(err || ways.length > 1) && <Btn type="submit" variant="filled" size="lg" className="wide" loading={busyNow === 'send'}>{err ? 'Try again' : 'Send code'}</Btn>}
     <div className="login-foot">{back}</div></form>;
   return <form className="mform login" onSubmit={e => { e.preventDefault(); check(code); }} noValidate>
     <p className="muted">{WAYS[sent.way].sent}</p>
@@ -1093,44 +1216,37 @@ function LoginCode({ who, by, onBack, onRight, onRegister }) {
     {left > 0 && <Btn type="submit" variant="filled" size="lg" className="wide" loading={busyNow === 'check'}>Log in</Btn>}
     <div className="login-foot">
       <span>{left > 0 && <>The code works for {clock(left)}. </>}{wait > 0 ? <>New code in {clock(wait)}</> : <button type="button" className="linkbtn" disabled={!!busyNow} onClick={() => send(sent.way)}>Get a new code</button>}</span>
-      <span>{ways && ways.length > 1 && <><button type="button" className="linkbtn" onClick={() => { setSent(null); setErr(''); }}>Send it another way</button> · </>}{back}</span>
+      <span>{ways.length > 1 && <><button type="button" className="linkbtn" onClick={() => { setSent(null); setErr(''); }}>Send it another way</button> · </>}{back}</span>
     </div></form>;
 }
 
 function LoginModal({ start, open, onOpenChange, onLogin, onEnter, onDone, onRegister }) {
   const ref = useRef(null);
-  const [by, setBy] = useState('phone');
+  const [v, setV] = useState(''), d = detectLogin(v), kind = LOGIN_KIND[d.by];
   const [err, setErr] = useState(''); const [missing, setMissing] = useState(false); const [busyNow, setBusy] = useState(false);
-  const [need, setNeed] = useState(null);              // { who, by }: this account needs a code
+  const [need, setNeed] = useState(null);              // { who, by }: this account needs its password or a code
   const focus = d => setTimeout(() => ref.current && ref.current.focus(), d);
   useEffect(() => { if (open) { setErr(''); setMissing(false); setNeed(start || null); if (!start) focus(60); } }, [open]);
-  useEffect(() => { setErr(''); setMissing(false); if (open) focus(30); }, [by]);
-  const m = LOOKUP_BY[by];
   const submit = async e => {
     e.preventDefault();
-    const v = by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
-    if (!v) { setErr(m.empty); setMissing(false); return; }
+    const by = d.ok ? d.by : d.maybe, who = asciiDigits(v).trim();
+    if (!by) { setErr(!who ? 'Type your phone number, CID or email.' : kind ? kind.bad : 'Type a full phone number, CID (like 2603D) or email address.'); setMissing(false); focus(0); return; }
     setErr(''); setMissing(false); setBusy(true);
-    try { const a = await onLogin(v, by); onOpenChange(false); onDone(a); }
-    catch (x) { const t = errMsg(x); if (NEEDS_CODE.test(t)) setNeed({ who: v, by }); else if (NOT_FOUND.test(t)) setMissing(true); else setErr(t); }
+    try { const a = await onLogin(who, by); onOpenChange(false); onDone(a); }
+    catch (x) { const t = errMsg(x); if (NEEDS_CODE.test(t)) setNeed({ who, by }); else if (NOT_FOUND.test(t)) setMissing(true); else setErr(t); }
     finally { setBusy(false); }
   };
   const reg = e => { e.preventDefault(); onRegister(); };
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title={need ? 'Enter your code' : 'Log in'} size="lg">
-      {need ? <LoginCode {...need} onBack={() => { setNeed(null); focus(30); }} onRegister={onRegister} onRight={a => { onEnter(a); onOpenChange(false); onDone(a, true); }} />
+    <Modal open={open} onOpenChange={onOpenChange} title="Log in" size="lg">
+      {need ? <LoginProof {...need} onBack={() => { setNeed(null); focus(30); }} onRegister={onRegister} onRight={(a, forgot) => { onEnter(a); onOpenChange(false); onDone(a, true, forgot); }} />
       : <form className="mform login" onSubmit={submit} noValidate>
-        <p className="muted">Sign in with the phone number, CID or email you registered with.</p>
-        <SegmentedControl className="lookup-by" aria-label="Sign in with" value={by} onValueChange={setBy} size="md"
-          items={LOGIN_ORDER.map(value => ({ value, label: LOOKUP_BY[value].label }))} />
-        <label className="flabel" htmlFor="loginIn">{m.field}</label>
-        {by === 'cid'
-          ? <SearchField key="cid" id="loginIn" ref={ref} data-cid="" placeholder="CID-2603D" autoComplete="off" clearable={false} size="lg"
-              aria-invalid={missing || !!err} aria-describedby="loginErr" />
-          : <SearchField key={by} id="loginIn" ref={ref} placeholder={by === 'email' ? 'you@example.com' : '017XXXXXXXX'} clearable={false} size="lg"
-              type={by === 'email' ? 'email' : 'tel'} inputMode={by === 'email' ? 'email' : 'tel'} autoComplete={by === 'email' ? 'email' : 'tel'}
-              aria-invalid={missing || !!err} aria-describedby="loginErr" />}
-        <div className="muted small login-hint">{by === 'phone' ? '017…, 88017… and +88017… all work.' : by === 'cid' ? 'With or without CID-, any case. For example 2603D.' : 'The email on your Orbix account.'}</div>
+        <label className="flabel" htmlFor="loginIn">Phone number, CID or email</label>
+        <div className="who-in"><Ico d={kind ? kind.icon : ICON_USER} size={20} />
+          <input id="loginIn" ref={ref} className="tin" value={v} onChange={e => { setV(e.target.value); setErr(''); setMissing(false); }} placeholder="Type any one of them" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            aria-invalid={missing || !!err} aria-describedby="loginHint loginErr" />
+          <span className="who-kind" role="status">{kind && <span key={d.by}>{kind.label}</span>}</span></div>
+        <div id="loginHint" className="muted small login-hint">For example 017XXXXXXXX, CID-2603D or you@example.com.</div>
         <div id="loginErr" aria-live="polite">
           {missing ? <div className="msg err">No account found. Check your details or <a href="#" onClick={reg}>create a new account</a>.</div> : <Msg err={err} />}
         </div>
@@ -1392,13 +1508,14 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
   const [pickAv, setPickAv] = useState(false);
   const chooseGender = g => { setGender(g); const ids = CUST_AV_REAL[g]; setAvatar(ids[Math.floor(Math.random() * ids.length)]); };
   const [err, setErr] = useState(''); const [existing, setExisting] = useState(false);
-  const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null);
+  const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null); const [pass, setPass] = useState('');
   const pp = preset && catalog.find(x => x.productId === preset.productId);
 
   const submit = async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
     if (!gender) { setErr('Select your gender.'); return; }
+    if (pass.length < 8) { setErr('Choose a password with at least 8 characters.'); document.getElementById('regPw').focus(); return; }
     data.gender = gender; data.avatar = avatar;
     setErr(''); setExisting(false); setBusy(true);
     try {
@@ -1418,7 +1535,7 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
         <div className="muted">Your Customer ID</div>
         <div className="cidrow"><span className="cid-big">{done.cid}</span>
           <Button size="md" className="cidcopy" onClick={copy} aria-label="Copy CID"><Ico d={I.copy} size={16} />Copy</Button></div>
-        <p className="muted">Save it. You'll use this CID (or your phone number) to order and to check My Orders. We've also emailed it to you.</p>
+        <p className="muted">Save it. You log in with this CID (or your phone number) and your password. We've also emailed it to you.</p>
         <div className="mrow center">
           {pp ? <Button variant="filled" size="lg" onClick={() => onContinue(preset)}>Continue to order {pp.name}</Button>
             : <Button variant="filled" size="lg" onClick={onBrowse}>Browse &amp; Order Products</Button>}
@@ -1438,6 +1555,7 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
               <div className="field"><label>Email address <span className="req">*</span></label><input name="email" type="email" required autoComplete="email" placeholder="e.g. you@gmail.com" aria-describedby="regEmailHint" /><small id="regEmailHint" className="muted">Use an email you can open.</small></div>
               <div className="field"><label>Phone number (WhatsApp) <span className="req">*</span></label><input name="whatsapp" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" /></div>
             </div>
+            <PwField id="regPw" name="password" label="Password" req value={pass} onChange={v => { setPass(v); setErr(''); }} auto="new-password" hint={PW_RULE + ' You log in with it and your phone number, CID or email.'} />
             <div className="field"><label>Gender <span className="req">*</span></label>
               <div className="gpick" role="radiogroup" aria-label="Gender">{['Male', 'Female'].map(g =>
                 <button key={g} type="button" role="radio" aria-checked={gender === g} className={gender === g ? 'on' : ''} onClick={() => chooseGender(g)}>{g}</button>)}</div></div>
@@ -1710,7 +1828,7 @@ const NONE = [];
 const daysText = x => x.daysLeft == null ? '' : x.daysLeft >= 0 ? x.daysLeft + ' day(s) left' : 'expired ' + (-x.daysLeft) + ' day(s) ago';
 
 
-const AccHead = memo(function AccHead({ c, co, onIssue, refId, me, onShop, onReview, onLogout, onAvatar, history }) {
+const AccHead = memo(function AccHead({ c, co, onIssue, refId, me, onShop, onReview, onLogout, onPassword, onAvatar, history, login }) {
   const [avOpen, setAvOpen] = useState(false), [histOpen, setHistOpen] = useState(false);
   const src = avatarSrc(c || me);
   return <div className="card acc-head">
@@ -1724,7 +1842,7 @@ const AccHead = memo(function AccHead({ c, co, onIssue, refId, me, onShop, onRev
           : <div className="refline"><Sk w={140} h={27} r={8} /></div>}
         {c ? (c.gender || c.occupation) && <div className="acc-tags">{c.gender && <span>{c.gender}</span>}{c.occupation && <span>{c.occupation}</span>}</div>
           : <div className="acc-tags"><Sk w={58} h={24} r={999} /><Sk w={96} h={24} r={999} /></div>}</div></div>
-    <div className="mrow"><Btn variant="filled" onClick={onShop}>Order a product</Btn><Btn disabled={!c} onClick={() => setHistOpen(true)}>Purchase history</Btn>{co && <InvoiceButton co={co} onIssue={onIssue} />}<Btn onClick={onReview}>Write a review</Btn><Btn onClick={onLogout}>Log out</Btn></div>
+    <div className="mrow"><Btn variant="filled" onClick={onShop}>Order a product</Btn><Btn disabled={!c} onClick={() => setHistOpen(true)}>Purchase history</Btn>{co && <InvoiceButton co={co} onIssue={onIssue} />}<Btn onClick={onReview}>Write a review</Btn><Btn disabled={!c} onClick={onPassword}><Ico d={LOCK} size={16} />{login === false ? 'Set password' : 'Password'}</Btn><Btn onClick={onLogout}>Log out</Btn></div>
     {c && <><HistoryModal open={histOpen} onOpenChange={setHistOpen} list={history} />
       <AvatarModal open={avOpen} onOpenChange={setAvOpen} c={c} onAvatar={onAvatar} /></>}
   </div>;
@@ -1776,7 +1894,7 @@ const SkPanel = ({ title }) => <><h3>{title}</h3><div className="sk-list">{[0, 1
   <Sk w={28} h={28} r={8} /><span className="sk-2"><Sk w="58%" /><Sk w="38%" h={11} /></span><span className="sk-2"><Sk w="52%" /><Sk w="34%" h={11} /></span><Sk w={64} h={24} r={6} /><Sk w={66} h={34} r={999} /></div>)}</div></>;
 
 const ACC_TABS = [{ value: 'subs', label: 'Plans', title: 'My subscriptions' }, { value: 'inv', label: 'Invoices', title: 'My invoices' }, { value: 'req', label: 'Requests', title: 'My product requests' }, { value: 'chat', label: 'Chat', title: 'Personal chat' }];
-const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, onShop, onReview, onLogout, onAvatar, tab, setTab, chatNews, co, onIssue }) {
+const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, onShop, onReview, onLogout, onPassword, onAvatar, tab, setTab, chatNews, co, onIssue }) {
   const panel = useRef(null), ready = !!acc;
   useEffect(() => { if (ready && tab === 'chat' && panel.current) panel.current.previousElementSibling.scrollIntoView({ block: 'start' }); }, [ready, tab]);   // from the profile menu: straight to the messages
   const tabs = useMemo(() => chatNews ? ACC_TABS.map(t => t.value === 'chat' ? { ...t, label: <>{t.label}<News n={chatNews} /></> } : t) : ACC_TABS, [chatNews]);
@@ -1793,7 +1911,7 @@ const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, o
   return (
     <main className={'shell page widepage acc ' + enter} aria-busy={!acc && !err}>
       <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
-      <AccHead c={c} co={co} onIssue={onIssue} refId={acc && acc.referral ? acc.referral.code : ''} me={me} history={acc && acc.history || NONE} onShop={onShop} onReview={onReview} onLogout={onLogout} onAvatar={onAvatar} />
+      <AccHead c={c} co={co} onIssue={onIssue} refId={acc && acc.referral ? acc.referral.code : ''} me={me} history={acc && acc.history || NONE} onShop={onShop} onReview={onReview} onLogout={onLogout} onPassword={onPassword} login={acc && acc.login ? acc.login.password : undefined} onAvatar={onAvatar} />
       {!acc && err ? <div className="card acc-err" role="alert"><h3>Your orders didn't load</h3><p className="muted">{err}</p><Btn size="lg" onClick={onRetry}>Try again</Btn></div> : <>
       <div className="stats3">
         <StatCard k="Active subscriptions" v={s.active} />
