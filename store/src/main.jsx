@@ -435,10 +435,10 @@ const Nav = memo(function Nav({ onIssues, news, issues, onLink, live, me, onMyOr
         <a className="brand" href="#top" onClick={onLink('')} aria-label="Orbix home"><span className="brandlogo" role="img" aria-label="Orbix" /></a>
         {/* A mouse click or tap doesn't leave the link focused, so a later key press can't mark it; keyboard focus is kept */}
         <nav className="nav-links" aria-label="Main" onClick={e => { const a = e.target.closest('a'); if (a && e.detail > 0) a.blur(); }}>
+          <a href="/" onClick={onLink('')}>Home</a>
           <a href="#products" onClick={onLink('#products')}>Products</a>
           {live && <a href="#live" onClick={onLink('#live')}><span className="lv-dot sm" aria-hidden="true" />Live Orders</a>}
           <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
-          <a href="#why" onClick={onLink('#why')}>Why Orbix</a>
           <a href="/issues" aria-current={issues ? 'page' : undefined} onClick={e => { e.preventDefault(); onIssues(); }}>Issue Tracker{news > 0 && <i className="is-dot" role="img" aria-label="New reply" />}</a>
         </nav>
         <div className="nav-cta">
