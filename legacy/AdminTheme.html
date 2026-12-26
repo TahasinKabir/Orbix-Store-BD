@@ -396,9 +396,6 @@
   .avgrid button.on{border-color:var(--ink)}
   .avgrid button:hover{transform:scale(1.06)}
   @media(max-width:600px){.avgrid{grid-template-columns:repeat(4,1fr)}}
-  .sv-date{display:inline-flex;align-items:center;gap:6px}
-  .sv-date .sv-edit{width:28px;height:28px;margin:-4px -6px -4px 0}
-  .sv-date .sv-edit .ct-ico{width:15px;height:15px}
   .sv-editbox{margin-top:10px;padding-top:12px;border-top:1px solid var(--line)}
   .sv-editbox .field{margin-bottom:8px}
 
@@ -1162,4 +1159,52 @@ html{scrollbar-gutter:stable;scrollbar-color:var(--line2) transparent}
 .cpn-prod:hover{border-color:var(--line3)} .cpn-prod.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
 .cpn-prod:focus-visible,.cpn-chip button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .msg.cpn-loss{background:var(--warn-bg);color:var(--warn-fg);margin:0 0 10px}
+/* ---- Subscriptions list: icon-only actions (4.05) ---- */
+.ico-spin{width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:icoSpin .7s linear infinite}
+@keyframes icoSpin{to{transform:rotate(1turn)}}
+.sub-acts{align-items:center}
+.sub-acts .act.cx .ct-ico{color:var(--bad-fg)} .sub-acts .act.cx:hover{border-color:var(--bad-fg)}
+.sub-tbl td:nth-child(3),.sub-tbl td:nth-child(4),.sub-tbl td:last-child{white-space:nowrap}
+.sub-tbl td:last-child,.sub-tbl th:last-child{width:1%}
+@media(max-width:900px){
+  .sub-tbl thead{display:none}
+  .sub-tbl,.sub-tbl tbody{display:block}
+  .sub-tbl tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;padding:16px 0;border-top:1px solid var(--line)}
+  .sub-tbl tr:first-child{border-top:0}
+  .sub-tbl td,.sub-tbl td:last-child{display:block;width:auto;padding:0;border:0}
+  .sub-tbl td[colspan]{grid-column:1 / -1}
+  .sub-tbl tr:hover td{background:transparent}
+  .sub-tbl td.hide-sm{display:none}
+  .sub-tbl td:nth-child(2){grid-row:2;grid-column:1} .sub-tbl td:nth-child(3){grid-row:2;grid-column:2;text-align:right}
+  .sub-tbl td:nth-child(4){grid-row:1;grid-column:2;text-align:right}
+  #tab-subs #subQ{width:100%!important}
+  .sub-tbl td.right{grid-column:1 / -1;text-align:left}
+  .sub-acts{gap:8px} .sub-acts .btn.sm.icon-only{width:40px;height:40px}
+}
+/* ---- Subscription Details window (4.05): one label column, values wrap inside the box ---- */
+.modal>.card:has(.sv-grid),.modal-out>.card:has(.sv-grid){max-width:820px}
+.sv-head{align-items:flex-start;flex-wrap:nowrap} .sv-head h3{margin:0 0 2px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.sv-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;margin:16px 0 12px}
+.sv-grid .item{margin:0;padding:16px} .sv-strip{padding:14px 16px}
+.sv-t{display:block;margin-bottom:8px}
+.sv-r{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:start;padding:6px 0;line-height:20px}
+.sv-k{color:var(--muted);white-space:nowrap}
+.sv-v{display:flex;justify-content:flex-end;align-items:flex-start;gap:8px;min-width:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.sv-v .cpv{min-width:0;padding-block:4px;margin-block:-4px;text-align:right;line-height:20px;align-items:flex-start} .sv-v .cpv.mono{color:var(--text)} .sv-v .cpv>span:first-child{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.sv-v .cpv-ico{margin-top:3px} .sv-v .cpv.done::after{right:0;top:auto;bottom:calc(100% + 4px);transform:none}
+.sv-v .icon-chat{flex:none;width:26px;height:26px;margin:-3px 0} .sv-v .icon-chat .ct-ico{width:15px;height:15px}
+.sv-v .sv-edit.btn.icon-only{width:28px;height:28px;min-height:0;margin:-4px 0} .sv-v .sv-edit .ct-ico{width:15px;height:15px}
+.sv-v .pl-line{margin:-1px 0}
+@media(pointer:coarse){.sv-v .cpv{padding-block:8px;margin-block:-8px}}
+.sv-line{height:1px;margin:8px 0;background:var(--line)}
+.sv-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px} .sv-strip .sv-r{display:block;padding:0} .sv-strip .sv-k{display:block;font-size:12px;margin-bottom:4px}
+.sv-strip .sv-v{justify-content:flex-start;align-items:center;flex-wrap:wrap;text-align:left;min-height:24px}
+.sv-foot{justify-content:flex-end;margin-top:14px}
+@media(max-width:760px){
+  .sv-grid{grid-template-columns:minmax(0,1fr)}
+  .modal>.card:has(.sv-grid),.modal-out>.card:has(.sv-grid){max-width:none}
+  .sv-v .icon-chat{width:32px;height:32px;margin:-6px 0} .sv-v .sv-edit.btn.icon-only{width:34px;height:34px;margin:-7px 0}
+}
+@media(max-width:480px){.sv-strip{grid-template-columns:1fr;gap:0}.sv-strip .sv-r{display:grid;padding:6px 0}.sv-strip .sv-k{font-size:inherit;margin:0}.sv-strip .sv-v{justify-content:flex-end}}
+@media(prefers-reduced-motion:reduce){.ico-spin{animation-duration:2s}}
 </style>

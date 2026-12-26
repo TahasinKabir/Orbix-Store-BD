@@ -1295,7 +1295,8 @@
       On copy the icon turns into a green check with a small "Copied!" bubble for 1.8 s (Lucide Copy / Check). */
   const LU = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const CPV_ICO = `<span class="cpv-ico">${LU('<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>')}${LU('<path d="M20 6 9 17l-5-5"/>')}</span>`;
-  const copyVal = (text, label, cls) => text ? `<button type="button" class="cpv${cls ? ' ' + cls : ''}" data-cpv="${esc(text)}" title="Click to copy" aria-label="Copy ${esc(label)} ${esc(text)}"><span>${esc(text)}</span>${CPV_ICO}</button>` : '';
+  /* html = what is shown when it differs from the copied text */
+  const copyVal = (text, label, cls, html) => text ? `<button type="button" class="cpv${cls ? ' ' + cls : ''}" data-cpv="${esc(text)}" title="Click to copy" aria-label="Copy ${esc(label)} ${esc(text)}"><span>${html || esc(text)}</span>${CPV_ICO}</button>` : '';
   /** Phone as people dial it here: 01XXXXXXXXX, or +countrycode… for numbers from abroad */
   const phoneCopy = p => { const d = phoneLocal(p); return !d ? '' : /^01\d{9}$/.test(d) ? d : '+' + d; };
   const phoneRow = (row, p) => phoneCopy(p) ? row('Phone', copyVal(phoneCopy(p), 'phone number')) : '';
@@ -2649,20 +2650,31 @@
   const subBadge = s => { const k = subCat(s); return `<span class="badge sb-${k}">${SUB_CAT_LABEL[k]}</span>`; };
   const subNum = s => Number(String(s.subId || '').replace(/\D/g, '')) || 0;
   function subMatch(s, f){ return f === 'all' || subCat(s) === f; }
+  const SUB_ICO = d => `<svg class="ct-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  const ICON_RENEW = SUB_ICO('M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99');
+  const ICON_BAN = SUB_ICO('M18.364 18.364A9 9 0 0 0 5.636 5.636m12.728 12.728A9 9 0 0 1 5.636 5.636m12.728 12.728L5.636 5.636');   // not an X: that means close
+  const ICON_UNDO = SUB_ICO('M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3');
+  /** Icon-only row buttons. Names are in the tooltip and aria-label. A contact that isn't saved shows dimmed, so the icons stay in line. */
+  function subActions(s, c){
+    const id = esc(s.subId), who = esc(c.name && c.name !== '?' ? c.name : s.name), mu = msgrUrl(c.messenger);
+    const b = (cls, attr, ico, tip, name) => `<button type="button" class="btn ghost sm icon-only act ${cls}" ${attr} data-tip="${tip}" aria-label="${name} ${who}">${ico}</button>`;
+    const off = (cls, ico, tip) => `<span class="btn ghost sm icon-only act ${cls} off" role="img" data-tip="${tip}" aria-label="${tip}">${ico}</span>`;
+    const view = b('vw', `data-sview="${id}"`, ICON_EYE, 'View details', 'View details of');
+    if (s.status !== 'Active') return `<div class="acts sub-acts">${view}${b('ra', `data-reactivate="${id}"`, ICON_UNDO, 'Reactivate', 'Reactivate subscription of')}</div>`;
+    return `<div class="acts sub-acts">${view}${
+      c.whatsapp ? b('wa', `data-rwa="${id}"`, ICON_WA, 'WhatsApp', 'WhatsApp') : off('wa', ICON_WA, 'No WhatsApp number saved')}${
+      mu ? `<a class="btn ghost sm icon-only act ms" target="_blank" rel="noopener" href="${esc(mu)}" data-msgr-text="${esc(s.waText || renewMsg(Object.assign({}, s, { name: c.name || s.name })))}" data-nudge="${id}" data-via="Messenger" data-tip="Messenger · copies the message, opens the chat" aria-label="Messenger ${who}">${ICON_MS}</a>` : off('ms', ICON_MS, 'No Messenger saved')}${
+      c.email ? b('em', `data-rmail="${id}"`, ICON_MAIL, 'Email', 'Email') : off('em', ICON_MAIL, 'No email saved')}<span class="rq-sep"></span>${
+      `<button type="button" class="btn sm icon-only" data-renew="${id}" data-tip="Renew" aria-label="Renew subscription of ${who}">${ICON_RENEW}</button>`}${
+      b('cx', `data-cancel="${id}"`, ICON_BAN, 'Cancel subscription', 'Cancel subscription of')}</div>`;
+  }
   const subRow = s => { const c = custOf(s.cid); return `<tr>
           <td><b>${esc(s.name)}</b>${demoTag(s)}<div class="muted mono">${esc(s.cid)}</div></td>
           <td>${svcCell(s.service, s.plan, `<div class="muted">${money(s.price)}</div>`)}</td>
           <td>${esc(s.expiryDate)}<div class="muted">${s.daysLeft == null ? '' : s.daysLeft >= 0 ? s.daysLeft + ' day(s) left' : 'expired ' + (-s.daysLeft) + ' day(s) ago'}</div></td>
           <td>${subBadge(s)}</td>
           <td class="hide-sm">${esc(s.lastReminder || '—')}${Number(s.remindersSent) ? `<div class="muted">${s.remindersSent} sent</div>` : ''}</td>
-          <td class="right"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
-            <button class="btn ghost sm icon-only" data-sview="${esc(s.subId)}" title="View" aria-label="View">${ICON_EYE}</button>
-            ${s.status === 'Active' ? `${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, s.waText || renewMsg(Object.assign({}, s, { name: c.name || s.name })), 'Messenger', s.subId)}
-              ${c.email ? `<button class="btn ghost sm" data-rmail="${esc(s.subId)}">Email</button>` : ''}
-              <button class="btn sm" data-renew="${esc(s.subId)}">Renew</button>
-              <button class="btn ghost sm" data-cancel="${esc(s.subId)}">Cancel</button>`
-            : `<button class="btn ghost sm" data-reactivate="${esc(s.subId)}">Reactivate</button>`}
-          </div></td></tr>`; };
+          <td class="right">${subActions(s, c)}</td></tr>`; };
   /** The toolbar is drawn once; search, status and refreshes only touch rows and counts */
   function renderSubs(){
     if (!$('#subRows')) {
@@ -2673,7 +2685,7 @@
           <select id="subF" aria-label="Status" style="width:auto;min-width:210px">${SUB_FILTERS.map(([v, l]) => `<option value="${v}" ${SUB_F === v ? 'selected' : ''}>${l} (0)</option>`).join('')}</select>
           <span class="muted" id="subN"></span>
         </div>
-        <div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Plan</th><th>Expiry</th><th>Status</th><th class="hide-sm">Last reminder</th><th></th></tr></thead><tbody id="subRows"></tbody></table></div>
+        <div class="scroll"><table class="tbl sub-tbl"><thead><tr><th>Customer</th><th>Plan</th><th>Expiry</th><th>Status</th><th class="hide-sm">Last reminder</th><th class="right">Actions</th></tr></thead><tbody id="subRows"></tbody></table></div>
       </div>`;
       $('#subF').onchange = e => { SUB_F = e.target.value; subUpdate(); }; fdrop($('#subF'));
       $('#subQ').oninput = debounce(() => subUpdate());
@@ -2689,12 +2701,14 @@
     $('#subN').textContent = `${list.length} subscription(s)`;
     setRows($('#subRows'), list, { key: s => s.subId, html: subRow, bind: bindSubRows, empty: '<tr><td colspan="6" class="muted">No subscriptions here.</td></tr>' }, !refresh);
   }
+  /** "Claude · Pro for Nova Creative Studio", for the confirm questions */
+  const subLabel = id => { const s = D.subscriptions.find(x => x.subId === id) || {}; return `${[s.service, s.plan].filter(Boolean).join(' · ')} for ${s.name || s.cid}`; };
   function bindSubRows(rows){
     bindCommon(rows);
     inScope(rows, '[data-sview]').forEach(b => b.onclick = () => subView(b.dataset.sview));
     const setSt = (id, st, btn) => busy(btn, () => api('adminSetSubStatus', id, st).then(load, e => toast(errMsg(e))));
-    inScope(rows, '[data-cancel]').forEach(b => b.onclick = () => confirm('Cancel this subscription? Reminders will stop.') && setSt(b.dataset.cancel, 'Cancelled', b));
-    inScope(rows, '[data-reactivate]').forEach(b => b.onclick = () => setSt(b.dataset.reactivate, 'Active', b));
+    inScope(rows, '[data-cancel]').forEach(b => b.onclick = () => confirm(`Stop ${subLabel(b.dataset.cancel)}? The subscription will be marked Cancelled and its reminders will stop.`) && setSt(b.dataset.cancel, 'Cancelled', b));
+    inScope(rows, '[data-reactivate]').forEach(b => b.onclick = () => confirm(`Reactivate ${subLabel(b.dataset.reactivate)}? It will be marked Active again and reminders can go out.`) && setSt(b.dataset.reactivate, 'Active', b));
   }
 
   /** Full details of one subscription */
@@ -2702,34 +2716,40 @@
     const s = D.subscriptions.find(x => x.subId === subId); if (!s) return;
     const c = custOf(s.cid), inv = D.invoices.find(b => b.invoiceId === s.invoiceId);
     const it = inv ? (inv.items || []).find(x => x.service === s.service && (!s.expiryDate || x.expiryDate === s.expiryDate)) || {} : {};
-    const row = (k, v) => v || v === 0 ? `<div class="sumrow"><span class="muted">${k}</span><span style="text-align:right">${v}</span></div>` : '';
-    const m = modal(`<div class="row between"><div><h3 style="margin:0">${esc(s.service)} ${subBadge(s)}</h3><div class="muted mono">${esc(s.subId)}</div></div>
+    const row = (k, v) => v || v === 0 ? `<div class="sv-r"><span class="sv-k">${k}</span><span class="sv-v">${v}</span></div>` : '';
+    const soft = t => esc(t).replace(/([@/.])/g, '$1<wbr>');      // long emails and links break after @ / . first
+    const cv = (v, label, cls) => copyVal(v, label, cls, soft(v)), mu = msgrUrl(c.messenger), phone = phoneCopy(c.whatsapp);
+    const chat = (cls, href, name, ico) => `<a class="icon-chat ${cls}" target="_blank" rel="noopener" href="${esc(href)}" data-tip="Open ${name} chat" aria-label="Open ${name} chat">${ico}</a>`;
+    const m = modal(`<div class="row between sv-head"><div><h3>${esc(s.service)} ${subBadge(s)}</h3><div class="muted mono">${esc(s.subId)}</div></div>
         <button class="btn ghost sm" data-close>Close</button></div>
-      <div class="grid g2" style="margin-top:14px">
-        <div class="item"><b>Customer</b>
-          ${row('Name', `<span class="cp">${esc(c.name)}${copyBtn(c.name, 'name')}</span>`)}${row('CID', esc(s.cid))}
-          ${row('Contact', contactCell(c))}
-          ${row('Email', `<span class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</span>`)}
-          ${it.accountEmail ? row('Account email', esc(it.accountEmail)) : ''}
-          ${it.billingAddress ? row('Billing address', `<span class="cp">${esc(it.billingAddress)}${copyBtn(it.billingAddress, 'billing address')}</span>`) : ''}</div>
-        <div class="item"><b>Subscription</b>
+      <div class="sv-grid">
+        <div class="item"><b class="sv-t">Customer</b>
+          ${row('Name', cv(c.name, 'name'))}${row('CID', copyVal(s.cid, 'CID', 'mono'))}
+          ${phone ? row('WhatsApp', chat('wa', waUrl(c.whatsapp, `Hi ${c.name}, `), 'WhatsApp', ICON_WA) + cv(phone, 'phone number')) : ''}
+          ${mu ? row('Messenger', chat('ms', mu, 'Messenger', ICON_MS) + copyVal(mu, 'Messenger link', '', soft(msgrHandle(c.messenger)))) : ''}
+          ${phone || mu ? '' : row('Contact', '—')}
+          ${row('Email', cv(c.email, 'email') || '—')}
+          ${it.accountEmail ? row('Account email', cv(it.accountEmail, 'account email')) : ''}
+          ${it.billingAddress ? row('Billing address', cv(it.billingAddress, 'billing address')) : ''}</div>
+        <div class="item"><b class="sv-t">Subscription</b>
           ${row('Plan', svcName(s.service))}${row('Plan type', esc(s.plan))}
-          <div class="sumrow"><span class="muted">Start</span><span class="sv-date">${esc(s.startDate || '—')}<button type="button" class="btn ghost sm icon-only sv-edit" id="svEdit" title="Edit start date" aria-label="Edit start date">${ICON_PEN}</button></span></div>
+          ${row('Start', `<button type="button" class="btn ghost sm icon-only sv-edit" id="svEdit" title="Edit start date" aria-label="Edit start date">${ICON_PEN}</button>${esc(s.startDate || '—')}`)}
           ${row('Expiry', esc(s.expiryDate || '—'))}
           ${row('Days left', s.daysLeft == null ? '—' : s.daysLeft >= 0 ? s.daysLeft : 'expired ' + (-s.daysLeft) + ' day(s) ago')}
           <div id="svEditBox" class="sv-editbox" hidden></div>
+          <div class="sv-line"></div>
           ${row('Price', money(s.price))}${row('Your cost', money(s.cost || it.cost || 0))}${it.costUsd ? row('Your cost ($)', '$' + it.costUsd) : ''}
           ${row('Profit', money((s.price || 0) - (s.cost || it.cost || 0)))}</div>
       </div>
       ${it.details ? `<div class="item"><b>Plan details</b><div style="white-space:pre-wrap;margin-top:6px">${esc(it.details)}</div></div>` : ''}
-      <div class="item">${row('Invoice', inv ? `<a href="#" id="svInv" class="mono">${esc(inv.invoiceId)}</a> ${badge(inv.status)}` : '—')}
+      <div class="item sv-strip">${row('Invoice', inv ? `<a href="#" id="svInv" class="mono">${esc(inv.invoiceId)}</a> ${badge(inv.status)}` : '—')}
         ${row('Last reminder', esc(s.lastReminder || '—'))}${row('Reminders sent', esc(s.remindersSent || 0))}</div>
       ${s.nudgeAt || s.replyStatus || s.declinedAt ? `<div class="item"><b>Renewal follow-up</b>
         ${s.nudgeAt ? row('Reminder sent', esc(sentAt(s.nudgeAt)) + ' · ' + esc(viaTxt(s.nudgeVia))) : ''}
         ${row('Customer reply', s.declinedAt ? '<span class="st-badge rp-dec">Declined</span>' : replyBadge({ reply: s.replyStatus }))}
         ${s.replyNote ? row('Note', esc(s.replyNote)) : ''}${s.replyDate ? row('Check back', esc(dShort(s.replyDate))) : ''}
         ${s.replyAt ? row('Reply saved', esc(sentAt(s.replyAt))) : ''}</div>` : ''}
-      <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <div class="row sv-foot">
         ${c.whatsapp ? `<button class="btn wa sm ct-btn" data-rwa="${esc(s.subId)}">${ICON_WA}<span>WhatsApp</span></button>` : ''}${msgrBtn(c.messenger, s.waText || renewMsg(Object.assign({}, s, { name: c.name || s.name })), 'Messenger', s.subId)}${c.email ? `<button class="btn ghost sm" data-rmail="${esc(s.subId)}">Email</button>` : ''}
         <button class="btn sm" data-renew="${esc(s.subId)}">Renew</button></div>`);
     bindCopy('.modal');

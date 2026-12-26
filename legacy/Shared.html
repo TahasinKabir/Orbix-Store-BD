@@ -234,7 +234,7 @@
   document.addEventListener('DOMContentLoaded', () => cidScan(document));
   function errMsg(e){ return (e && e.message ? e.message : String(e)).replace(/^Error:\s*/,''); }
   function toast(t){ const el=document.createElement('div'); el.className='toast'; el.textContent=t; document.body.appendChild(el); setTimeout(()=>el.remove(),2600); }
-  async function busy(btn, fn){ if (!btn) return fn(); const t=btn.innerHTML; btn.disabled=true; btn.innerHTML='Please wait…'; try{ return await fn(); } finally{ btn.disabled=false; btn.innerHTML=t; } }
+  async function busy(btn, fn){ if (!btn) return fn(); const t=btn.innerHTML; btn.disabled=true; btn.innerHTML=btn.classList.contains('icon-only')?'<span class="ico-spin" role="img" aria-label="Please wait"></span>':'Please wait…'; try{ return await fn(); } finally{ btn.disabled=false; btn.innerHTML=t; } }
   function modal(html){ const m=document.createElement('div'); m.className='modal'; m.innerHTML=`<div class="card">${html}</div>`;
     m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) m.remove(); }); document.body.appendChild(m); return m; }
 
