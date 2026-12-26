@@ -33,7 +33,7 @@ const Ribbon = memo(function Ribbon({ ribbon: [light, main, shade] }) {
 });
 
 const Banner = ({ p, cfg, brand, pill }) => (
-  <header className="pdp-banner" style={{ '--pdp-glow': cfg.banner ? cfg.banner.glow : brand.glow }}>
+  <header className="pdp-banner" style={{ '--pdp-glow0': cfg.banner ? cfg.banner.glow : brand.glow }}>
     <Ribbon ribbon={cfg.banner ? cfg.banner.ribbon : [brand.accent, brand.glow, brand.mid]} />
     <span className="pdp-tile" aria-hidden="true"><ProductLogo name={p.name} image={p.image} /></span>
     <div className="pdp-id">
@@ -53,7 +53,7 @@ const PlanDetails = ({ p, plan, o, onOpts, about, cid, onOrder }) => {
         <dl key={plan.id} className="pdp-swap">
           {plan.specs.map(([k, v, more]) => <div key={k}><dt>{k}</dt><dd>{v.replace('{time}', durText(saved.months))}{more && <small>{more}</small>}</dd></div>)}
         </dl>
-        <PlanOptions p={p} plan={saved} o={o} onChange={onOpts} className="dark" />
+        <PlanOptions p={p} plan={saved} o={o} onChange={onOpts} className="brand" />
         <SubscriptionSummary p={p} plan={saved} o={o} />
         <SubscriptionAction plan={saved} about={about} cid={cid} onOrder={onOrder} />
         <a className="pdp-wa" target="_blank" rel="noopener noreferrer" href={askHref(about, cid)} aria-label={`Chat with our team about ${about} on WhatsApp`}>

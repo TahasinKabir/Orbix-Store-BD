@@ -201,7 +201,7 @@ export function PlanSheet({ p, k, cid, opts, onOpts, onClose, onPick, onOrder })
           <div key={plan.name || w.name} className="ps-swap">
             <p className="ps-price"><span>Selected Tier —</span> {ask ? <><b>{ON_REQUEST}</b> {vatNote(x, plan)}</> : <><b>{money(plan.price)}</b> / {durText(plan.months).replace(/^1 /, '')}{plan.perSeat ? ' per seat' : ''}</>}</p>
             {w.quick.length > 0 && <ul className="ps-quick">{w.quick.map(q => <li key={q}>{q}</li>)}</ul>}
-            <PlanOptions p={x} plan={plan} o={opts[x.productId]} onChange={v => onOpts(x.productId, v)} className="dark" />
+            <PlanOptions p={x} plan={plan} o={opts[x.productId]} onChange={v => onOpts(x.productId, v)} className="brand" />
             {x.description && !planInfo(x, plan) && <p className="ps-text">{x.description}</p>}
             {w.specs.length > 0 && <><h3>Plan Specifications</h3>
               <dl className="ps-specs">{w.specs.map(([i, l, v, more]) => <div key={l}><Icon name={i} /><dt>{l}</dt><dd>{v}{more && <small>{more}</small>}</dd></div>)}</dl></>}

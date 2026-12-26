@@ -16,7 +16,7 @@ const ProductCover = memo(function ProductCover({ p, brand, onDetail }) {
   return (
     <div className="pc-cover" onClick={() => onDetail(p)}>
       {brand.showDecorativeLogo !== false && (brandMark(p.name) || p.image) && <span className="pc-mark" aria-hidden="true">
-        {brand.cover ? <img src={brand.cover} alt="" /> : <ProductLogo name={p.name} image={p.image} />}</span>}
+        {brand.cover ? <><img className="dark" src={brand.cover} alt="" loading="lazy" /><img className="light" src={brand.coverLight} alt="" loading="lazy" /></> : <ProductLogo name={p.name} image={p.image} />}</span>}
       <span className={'pc-tile' + (brand.whiteTileLogo ? ' white' : '')} aria-hidden="true"><ProductLogo name={p.name} image={p.image} /></span>
       <h3 className="pc-name">{brand.title}</h3>
       <p className="pc-tag">{brand.match ? brand.tagline : p.description || brand.tagline}</p>
