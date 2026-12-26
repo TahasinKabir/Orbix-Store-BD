@@ -40,13 +40,15 @@ async function call(path, { key, body } = {}) {
 }
 const loadMine = async () => { const items = allIssues(); return items.length ? (await call('/mine', { body: { items } })).issues : []; };
 
+/** New replies: a dot for one, a number for more */
+export const News = ({ n }) => n > 1 ? <i className="is-count" role="img" aria-label={n + ' new messages'}>{n > 99 ? '99+' : n}</i> : <i className="is-dot" role="img" aria-label="New message" />;
 /** Unread replies for the dots in the menus, [issues, this customer's personal chat]: when the store opens, every 30 s, and once a chat was read */
 export function useIssueNews(paused, phone) {
   const [n, setN] = useState(0), [c, setC] = useState(0);
   useEffect(() => {
     let on = true;
     const look = () => { if (!document.hidden && allIssues().length) loadMine().then(l => { if (!on) return;
-      const u = l.filter(x => x.unread), mine = chatOf(phone); setN(u.filter(x => !isChat(x.id)).length); setC(u.filter(x => x.id === mine).length); }, () => {}); };
+      const u = l.filter(x => x.unread), mine = chatOf(phone), count = l => l.reduce((s, x) => s + Math.max(1, x.unreadN || 0), 0); setN(count(u.filter(x => !isChat(x.id)))); setC(count(u.filter(x => x.id === mine))); }, () => {}); };
     const first = setTimeout(look, 1500), t = setInterval(look, 30000);
     window.addEventListener('orbix_read', look);
     return () => { on = false; clearTimeout(first); clearInterval(t); window.removeEventListener('orbix_read', look); };
@@ -159,7 +161,7 @@ const Row = ({ x, onOpen }) => <button type="button" className={'is-row' + (x.un
   <span className="is-r1"><b className="mono">{x.id}</b><Status s={x.status} /><span className="is-ago">{ago(x.updated)}</span></span>
   {x.deletes && <span className="is-del">Deletes {left(x.deletes)}</span>}
   {x.product && <span className="is-r2"><ProductLogo name={x.product} size={18} />{x.product}</span>}
-  <span className="is-r3">{x.unread && <i className="is-dot" role="img" aria-label="New reply" />}<span>{x.preview === undefined ? 'Reported from another device' : (x.previewFrom === 'support' ? 'Orbix Support Team: ' : '') + x.preview}</span></span>
+  <span className="is-r3">{x.unread && <News n={x.unreadN} />}<span>{x.preview === undefined ? 'Reported from another device' : (x.previewFrom === 'support' ? 'Orbix Support Team: ' : '') + x.preview}</span></span>
 </button>;
 function Mine({ onOpen, phone, look, setLook }) {
   const [list, setList] = useState(null), [number, setNumber] = useState(look ? look.number : phone || ''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);

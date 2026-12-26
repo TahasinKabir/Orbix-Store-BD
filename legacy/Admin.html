@@ -344,7 +344,7 @@
    * Only when the answer changes does it fetch the notification list and reload the data.
    * New orders from customers and changes made by OTHER admins show as a pop-up, a bell count and (if allowed) a desktop alert.
    */
-  const NF = { v: null, items: [], known: null, seen: 0, timer: null, busy: false, stale: false, last: 0, title: document.title };
+  const NF = { v: null, items: [], known: null, top: 0, seen: 0, timer: null, busy: false, stale: false, last: 0, title: document.title };
   const NF_MS = 2000, NF_HIDDEN_MS = 15000;
   const NF_SVG = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>' + d + '</svg>';
   const NF_ICO = {
@@ -402,18 +402,32 @@
     if (s < 86400 && d.getDate() === new Date().getDate()) return 'Today, ' + clock;
     return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + clock;
   }
+  /** One entry per chat, however many messages it got: { a: its newest line, n, i: nfInfo }. Everything else stays one entry per line. */
+  function nfGroups(list){
+    const by = new Map(), out = [];
+    list.forEach(a => {
+      const i = nfInfo(a), k = i.issue && i.issue + (a.n > NF.seen ? '' : ' read'), g = k && by.get(k);
+      if (g) { g.n++; if (a.action === 'NEW_ISSUE') g.isNew = true; } else { const x = { a, n: 1, i, isNew: a.action === 'NEW_ISSUE' }; out.push(x); if (k) by.set(k, x); }
+    });
+    return out;
+  }
+  /** Messages you have already read in the chat don't count, even if the bell was not opened */
+  const nfUnread = g => { if (g.a.n <= NF.seen) return 0; const x = g.i.issue && ISS.map.get(g.i.issue); return x ? Math.min(g.n, x.unreadN || 0) : g.n; };
+  const nfTitle = (i, n, isNew, fresh) => {
+    const x = i.issue && ISS.map.get(i.issue), c = x && issCusts(x.whatsapp)[0], who = c ? (n > 1 ? ' from ' : ' · ') + nameCase(c.name) : '';
+    return (n > 1 && i.issue ? (isNew ? `New issue, ${n} messages` : `${n} ${fresh ? 'new ' : ''}messages`) : i.title) + who;
+  };
   function nfRender(){
-    const list = NF.items.filter(a => !nfMine(a));
-    const unread = list.filter(a => a.n > NF.seen).length;
+    const groups = nfGroups(NF.items.filter(a => !nfMine(a))), unread = groups.reduce((s, g) => s + nfUnread(g), 0);
     const c = $('#bellCount');
     c.textContent = unread > 99 ? '99+' : unread; c.classList.toggle('hidden', !unread);
     $('#bellBtn').classList.toggle('ring', unread > 0);
     document.title = (unread ? '(' + unread + ') ' : '') + NF.title;
     $('#nfDesk').classList.toggle('hidden', !('Notification' in window) || Notification.permission !== 'default');
-    $('#nfList').innerHTML = list.length ? list.slice(0, 40).map(a => { const i = nfInfo(a); return `
-      <button class="nf-item ${i.cls}${a.n > NF.seen ? ' unread' : ''}" data-nftab="${i.tab}" data-nfiss="${esc(i.issue)}">
+    $('#nfList').innerHTML = groups.length ? groups.slice(0, 40).map(g => { const { a, i } = g, u = nfUnread(g); return `
+      <button class="nf-item ${i.cls}${u ? ' unread' : ''}" data-nftab="${i.tab}" data-nfiss="${esc(i.issue)}">
         <span class="nf-ico">${i.ico}</span>
-        <span class="nf-body"><b>${esc(i.title)}</b><span>${esc(a.details || '')}</span><small title="${esc(a.time)}">${esc(nfAgo(a.time))}</small></span>
+        <span class="nf-body"><b>${esc(nfTitle(i, u || g.n, g.isNew, u))}</b><span>${esc(a.details || '')}</span><small title="${esc(a.time)}">${esc(nfAgo(a.time))}</small></span>
       </button>`; }).join('') : '<div class="nf-empty">No notifications yet. New orders and changes by other admins will show up here.</div>';
     $$('#nfList [data-nftab]').forEach(b => b.onclick = () => { nfGo(b.dataset.nftab, b.dataset.nfiss); $('#nfMenu').classList.add('hidden'); });
   }
@@ -431,17 +445,38 @@
         g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + t + 0.16); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.17); });
     } catch (e) {}
   }
-  function nfPop(a){
-    const i = nfInfo(a);
-    const el = document.createElement('button');
-    el.className = 'nf-pop ' + i.cls;
-    el.innerHTML = `<span class="nf-ico">${i.ico}</span><span class="nf-body"><b>${esc(i.title)}</b><span>${esc(a.details || '')}</span></span>`;
-    el.onclick = () => { nfGo(i.tab, i.issue); el.remove(); };
+  /** Pop-ups stay until you have had 8 seconds to see them: the time only runs while this browser tab is in front */
+  function nfHold(el){ clearTimeout(el._t); if (!document.hidden) el._t = setTimeout(() => el.remove(), 8000); }
+  function nfAlert(title, body, tag, open){
+    if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+    try { const n = new Notification(title, { body, tag, renotify: true }); n.onclick = () => { window.focus(); open(); n.close(); }; } catch (e) {}
+  }
+  function nfPopEl(key, cls){
     let box = $('#nfPops'); if (!box) { box = document.createElement('div'); box.id = 'nfPops'; document.body.appendChild(box); }
-    box.prepend(el); setTimeout(() => el.remove(), 8000);
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      try { const n = new Notification(i.title, { body: a.details || '', tag: 'orbix-' + a.n }); n.onclick = () => { window.focus(); nfGo(i.tab, i.issue); n.close(); }; } catch (e) {}
+    let el = [...box.children].find(x => x.dataset.for === key);
+    if (!el) { el = document.createElement('button'); el.className = 'nf-pop ' + cls; el.dataset.for = key; el._n = 0; box.prepend(el); }
+    nfHold(el); return el;
+  }
+  /** One pop-up per chat; more messages add to the one that is up */
+  function nfPop(g){
+    const { a, i } = g, key = i.issue || 'n' + a.n, el = nfPopEl(key, i.cls), open = () => { nfGo(i.tab, i.issue); el.remove(); };
+    el._n += g.n; el._new = el._new || g.isNew;
+    const title = nfTitle(i, el._n, el._new, true);
+    el.innerHTML = `<span class="nf-ico">${i.ico}</span><span class="nf-body"><b>${esc(title)}</b><span>${esc(a.details || '')}</span></span>`;
+    el.onclick = open; nfAlert(title, a.details || '', 'orbix-' + key, open);
+  }
+  /** Shows up to 5 (3 on phones). The rest are counted on one more pop-up that opens the bell, so nothing goes by unseen. */
+  function nfPopAll(groups){
+    const up = new Set([...($('#nfPops')?.children || [])].map(x => x.dataset.for)), max = innerWidth <= 600 ? 3 : 5;
+    let room = max - [...up].filter(k => k !== 'more').length;
+    const show = groups.filter(g => up.has(g.i.issue) || room-- > 0), rest = groups.filter(g => !show.includes(g)).reduce((s, g) => s + g.n, 0);
+    if (rest) {
+      const el = nfPopEl('more', 'more'), open = () => { el.remove(); if ($('#nfMenu').classList.contains('hidden')) $('#bellBtn').click(); };
+      el._n += rest; const title = `+${el._n} more notification${el._n === 1 ? '' : 's'}`;
+      el.innerHTML = `<span class="nf-body"><b>${title}</b><span>See all in the bell</span></span>`;
+      el.onclick = e => { e.stopPropagation(); open(); }; nfAlert(title, 'Open the bell to see all', 'orbix-more', open);
     }
+    show.reverse().forEach(nfPop);
   }
   /** Reload the data — but never under an open form, so nothing you are typing gets wiped. */
   function nfRefreshData(){
@@ -455,11 +490,10 @@
     const r = await fetch('/api/admin-notifications', { headers: { 'X-Admin-Token': TOKEN }, cache: 'no-store' }).then(x => x.json());
     if (!r || !r.ok) return;
     NF.items = (r.items || []).map(a => Object.assign(a, { n: Number(a.id) }));
-    const fresh = NF.known ? NF.items.filter(a => !NF.known.has(a.n) && !nfMine(a) && !(ISS.id && !document.hidden && nfInfo(a).issue === ISS.id)) : [];   // no pop-up for the chat you are in
-    NF.known = new Set(NF.items.map(a => a.n));
+    const fresh = NF.known ? NF.items.filter(a => !NF.known.has(a.n) && a.n > NF.top - 100 && !nfMine(a) && !(ISS.id && !document.hidden && nfInfo(a).issue === ISS.id)) : [];   // no pop-up for the chat you are in
+    NF.known = new Set(NF.items.map(a => a.n)); NF.top = NF.items.reduce((m, a) => Math.max(m, a.n), 0);   // an old line that moves up into the list is not news
     if (announce && fresh.length) {
-      fresh.slice(0, 3).reverse().forEach(nfPop);
-      if (fresh.length > 3) toast('+' + (fresh.length - 3) + ' more notifications');
+      nfPopAll(nfGroups(fresh));
       if (fresh.some(a => nfInfo(a).cls === 'order')) nfBeep();
       if (fresh.some(a => !nfInfo(a).issue)) nfRefreshData();   // issues have their own light refresh (issPull)
     }
@@ -489,7 +523,7 @@
     clearInterval(NF.timer); NF.timer = null; NF.v = null; NF.items = []; NF.known = null; document.title = NF.title;
     $('#bellCount').classList.add('hidden'); $('#nfMenu').classList.add('hidden');
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { NF.last = 0; nfTick(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { [...($('#nfPops')?.children || [])].forEach(nfHold); NF.last = 0; nfTick(); } });
   $('#bellBtn').onclick = e => {
     e.stopPropagation(); const m = $('#nfMenu'); m.classList.toggle('hidden');
     $('#bellBtn').setAttribute('aria-expanded', !m.classList.contains('hidden'));
@@ -4114,13 +4148,14 @@
    * nfTick asks /api/admin-live every 2 s; when its `issues` revision grows, issPull fetches only what changed since ISS.v.
    * The customer is matched here by WhatsApp number, so a new customer or a new number shows up by itself.
    */
-  const ISS = { v: -1, map: new Map(), msgs: new Map(), draft: new Map(), files: new Map(), pics: new Map(), ready: false, err: '', busy: false, f: 'all', q: '', id: '', el: null, back: null };
+  const ISS = { v: -1, map: new Map(), msgs: new Map(), draft: new Map(), files: new Map(), seenAt: new Map(), pics: new Map(), ready: false, err: '', busy: false, f: 'all', q: '', id: '', el: null, back: null };
   const ISS_ST = ['Open', 'In Progress', 'Resolved'], ISS_DOT = { Open: 'amber', 'In Progress': 'blue', Resolved: 'green' };
   const ISS_FILTERS = [['all', 'All'], ['Open', 'Open'], ['In Progress', 'In Progress'], ['Resolved', 'Resolved'], ['unread', 'Unread'], ['chat', 'Personal']];
   const issMatch = (x, f) => f === 'unread' ? x.unread : f === 'chat' ? isChat(x) : !isChat(x) && (f === 'all' || x.status === f);
   const issNum = x => Number(x.id.replace(/\D/g, ''));
   /** Personal chats (CHAT-001) travel with the issues but are not issues: no status, not in the cards, never deleted. An empty one is not listed. */
   const isChat = x => /^CHAT/.test(x.id), issAll = () => [...ISS.map.values()].filter(x => !isChat(x) || x.preview);
+  const issUnread = all => all.reduce((s, x) => s + (x.unread ? Math.max(1, x.unreadN || 0) : 0), 0);   // messages, not chats
   const issName = x => isChat(x) ? 'Personal chat' : x.id;
   async function issApi(path, body){
     const token = TOKEN, r = await fetch('/api/admin-issues' + path, { method: body ? 'POST' : 'GET', cache: 'no-store',
@@ -4146,12 +4181,13 @@
     return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : s < 7 * 86400 ? Math.floor(s / 86400) + 'd ago'
       : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   }
-  const issFull = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+  const BD = { timeZone: 'Asia/Dhaka' };   // chat times are always Dhaka time, wherever the admin is
+  const issFull = iso => new Date(iso).toLocaleString('en-GB', { ...BD, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
   /** Resolved issues delete themselves 7 days after they were resolved (tidy in lib/issues.js) */
   const issLeft = iso => { const h = Math.ceil((new Date(iso) - Date.now()) / 36e5); return h <= 1 ? 'within an hour' : h < 24 ? `in ${h}h` : `in ${Math.floor(h / 24)}d${h % 24 ? ` ${h % 24}h` : ''}`; };
   const issDel = x => x.status === 'Resolved' && x.deletes ? `<span class="tag-del" title="Resolved issues are deleted for good after 7 days, with their messages and files. Moving it back to Open or In Progress stops this, and so does a new customer message.">${ICON_CLOCK}Deletes <span data-del="${esc(x.deletes)}"></span></span>` : '';
   const issTimes = root => $$('[data-ago],[data-del]', root).forEach(e => { const t = e.dataset.del ? issLeft(e.dataset.del) : issAgo(e.dataset.ago); if (e.textContent !== t) e.textContent = t; });
-  setInterval(() => { if (document.hidden) return; if (TAB === 'issues' && $('#issRows')) issTimes($('#issRows')); if (ISS.el) issTimes(ISS.el); }, 20000);
+  setInterval(() => { if (document.hidden) return; if (TAB === 'issues' && $('#issRows')) issTimes($('#issRows')); if (ISS.el) { issTimes(ISS.el); issTicks(); } }, 20000);
 
   /** A row is replaced only by the same or a newer revision, so a slow answer can't bring an old status back */
   function issMerge(rows){
@@ -4165,31 +4201,32 @@
       const d = await issApi('?since=' + Math.max(0, ISS.v));
       ISS.v = d.issues.reduce((m, x) => Math.max(m, x.rev), Math.max(0, ISS.v)); ISS.err = '';
       const first = !ISS.ready, here = new Set(d.ids), gone = [...ISS.map.keys()].filter(id => !here.has(id)); ISS.ready = true;
-      gone.forEach(id => [ISS.map, ISS.msgs, ISS.draft, ISS.files].forEach(m => m.delete(id)));
+      gone.forEach(id => [ISS.map, ISS.msgs, ISS.draft, ISS.files, ISS.seenAt].forEach(m => m.delete(id)));
       if (gone.includes(ISS.id)) { toast(`${ISS.id} was deleted: it was resolved 7 days ago.`); issClose(); }
       issMerge(d.issues); if (first || gone.length) issDraw();
       if (ISS.id && d.issues.some(x => x.id === ISS.id)) issLoad(ISS.id);
     } catch (e) { if (!ISS.ready) { ISS.err = errMsg(e); issDraw(); } }
     finally { ISS.busy = false; }
   }
-  function issReset(){ issClose(true); ISS.v = -1; ISS.ready = false; ISS.err = ''; ISS.q = ''; ISS.f = 'all'; [ISS.map, ISS.msgs, ISS.draft, ISS.files].forEach(m => m.clear());
+  function issReset(){ issClose(true); ISS.v = -1; ISS.ready = false; ISS.err = ''; ISS.q = ''; ISS.f = 'all'; [ISS.map, ISS.msgs, ISS.draft, ISS.files, ISS.seenAt].forEach(m => m.clear());
     ISS.pics.forEach(p => p.then(u => URL.revokeObjectURL(u), () => {})); ISS.pics.clear(); $('#issCount').innerHTML = ''; $('#tab-issues').innerHTML = ''; }
 
   /** Everything that shows issues: tab badge, Overview shortcut, cards + table, open chat's header */
   function issDraw(){
-    const all = issAll(), open = all.filter(x => issMatch(x, 'Open')).length, unread = all.filter(x => x.unread).length;
-    const need = all.filter(x => issMatch(x, 'Open') || x.unread).length, c = $('#issCount'), t = need > 99 ? '99+' : String(need);
+    const all = issAll(), open = all.filter(x => issMatch(x, 'Open')).length, unread = issUnread(all);
+    const need = all.reduce((s, x) => s + (issMatch(x, 'Open') || x.unread ? Math.max(1, x.unreadN || 0) : 0), 0), c = $('#issCount'), t = need > 99 ? '99+' : String(need);
     if (c.textContent.trim() !== (need ? t : '')) {
-      c.innerHTML = need ? `<span class="badge b-Unpaid" title="${open} open · ${unread} unread">${t}</span>` : ''; tabInd(true);
-    } else if (need) c.firstElementChild.title = `${open} open · ${unread} unread`;
+      c.innerHTML = need ? `<span class="badge b-Unpaid" title="${open} open · ${unread} unread message${unread === 1 ? '' : 's'}">${t}</span>` : ''; tabInd(true);
+    } else if (need) c.firstElementChild.title = `${open} open · ${unread} unread message${unread === 1 ? '' : 's'}`;
     issOverview(all, open, unread);
     if ($('#issRows')) issUpdate(true);
     if (ISS.id) { issHead(); issTicks(); }
+    if (NF.known) nfRender();   // the bell leaves out messages that were read in their chat
   }
   /** Overview shortcut: filled in here, so a new message never redraws the whole Overview */
   function issOverview(all, open, unread){
     const el = $('#ovIssues'); if (!el) return;
-    all = all || issAll(); open = open ?? all.filter(x => issMatch(x, 'Open')).length; unread = unread ?? all.filter(x => x.unread).length;
+    all = all || issAll(); open = open ?? all.filter(x => issMatch(x, 'Open')).length; unread = unread ?? issUnread(all);
     const prog = all.filter(x => x.status === 'In Progress').length;
     el.classList.toggle('need', open + unread > 0);
     $('.v', el).textContent = ISS.ready ? open : '–';
@@ -4210,7 +4247,7 @@
   const issRow = x => `<tr class="cd-tr iss-tr${x.unread ? ' unread' : ''}" data-iss="${esc(x.id)}">
       <td>${isChat(x) ? `<span class="iss-pc">${ICON_CHAT}Personal</span>` : copyVal(x.id, 'Issue ID', 'mono iss-id')}</td>
       <td>${issWho(x)}</td>
-      <td><div class="iss-sum">${issProd(x.product)}<div class="iss-pv">${x.unread ? '<i class="iss-dot" title="New message from the customer"></i><span class="sr">Unread. </span>' : ''}<span>${x.previewFrom === 'support' ? '<b>You:</b> ' : ''}${esc(x.preview)}</span></div></div></td>
+      <td><div class="iss-sum">${issProd(x.product)}<div class="iss-pv">${x.unread ? (x.unreadN > 1 ? `<span class="iss-cnt" title="${x.unreadN} new messages from the customer">${x.unreadN}<span class="sr"> unread. </span></span>` : '<i class="iss-dot" title="New message from the customer"></i><span class="sr">Unread. </span>') : ''}<span>${x.previewFrom === 'support' ? '<b>You:</b> ' : ''}${esc(x.preview)}</span></div></div></td>
       <td>${isChat(x) ? '<span class="muted iss-ns">No status</span>' : `<div class="iss-st">${issSel(x, 'ist-' + x.id)}</div>${issDel(x)}`}</td>
       <td><span class="iss-ago" data-ago="${esc(x.updated)}" title="${esc(issFull(x.updated))}"></span></td>
       <td class="r"><button type="button" class="cd-btn inv iss-open" data-iopen="${esc(x.id)}" aria-label="Open chat for ${esc(x.id)}">${ICON_CHAT}Open Chat</button></td></tr>`;
@@ -4360,6 +4397,9 @@
   function issTicks(){
     const x = ISS.map.get(ISS.id); if (!x || !ISS.el) return;
     $$('.iss-tick', ISS.el).forEach(t => { const s = Number(t.dataset.tick) <= x.seen, w = s ? 'Seen' : 'Delivered'; if (t.title !== w) { t.classList.toggle('seen', s); t.title = w; t.setAttribute('aria-label', w); } });
+    const put = (e, t) => { if (e.textContent !== t) e.textContent = t; }, at = ISS.seenAt.get(ISS.id) || {};
+    $$('[data-sent]', ISS.el).forEach(e => put(e, issWhen(e.dataset.sent)));
+    $$('[data-seen]', ISS.el).forEach(e => { const s = at[e.dataset.seen]; e.hidden = !s; if (s) put(e, ' · Seen ' + issWhen(s)); });
   }
   /** The window opens at once (else it counts as a pop-up) and goes to WhatsApp when the link is ready */
   async function issLink(id, b){
@@ -4379,7 +4419,7 @@
   }
   const issChatsOf = phone => { const p = phoneLocal(phone); return p ? issAll().filter(x => isChat(x) && phoneLocal(x.whatsapp) === p).sort((a, b) => b.updated.localeCompare(a.updated)) : []; };
   async function issLoad(id){
-    try { const d = await issApi(`/${id}?after=${issLast(id)}`); issMerge([d.issue]); issAdd(id, d.messages); }
+    try { const d = await issApi(`/${id}?after=${issLast(id)}`); ISS.seenAt.set(id, d.seenAt); issMerge([d.issue]); issAdd(id, d.messages); }
     catch (e) { const w = ISS.id === id && $('.iss-wait', ISS.el); if (w) w.innerHTML = `${esc(errMsg(e))} <button type="button" class="link" data-iretry>Try again</button>`; }
   }
   function issAdd(id, list, mine){
@@ -4387,8 +4427,11 @@
     ISS.msgs.set(id, fresh.length ? had.concat(fresh).sort((a, b) => a.id - b.id) : had);
     if (ISS.id === id) issLog(id, mine);
   }
-  const issTime = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  const issDay = iso => { const d = new Date(iso), t = new Date(), y = new Date(Date.now() - 864e5); return d.toDateString() === t.toDateString() ? 'Today' : d.toDateString() === y.toDateString() ? 'Yesterday' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+  const issTime = iso => new Date(iso).toLocaleTimeString('en-US', { ...BD, hour: 'numeric', minute: '2-digit' });
+  const issDate = d => new Date(d).toLocaleDateString('en-GB', { ...BD, day: 'numeric', month: 'short', year: 'numeric' });
+  const issDay = iso => { const d = issDate(iso); return d === issDate(Date.now()) ? 'Today' : d === issDate(Date.now() - 864e5) ? 'Yesterday' : d; };
+  /** 3:05 AM today, else 26 Dec, 3:05 AM (with the year when it is another one) */
+  const issWhen = iso => { const d = issDate(iso), now = issDate(Date.now()); return (d === now ? '' : (d.slice(-4) === now.slice(-4) ? d.slice(0, -5) : d) + ', ') + issTime(iso); };
   /** Adds the messages that are not on screen yet and keeps to the bottom unless you scrolled up to read */
   function issLog(id, toEnd){
     const log = $('.iss-log', ISS.el), list = ISS.msgs.get(id) || [], w = $('.iss-wait', log); if (w) { w.remove(); toEnd = true; }
@@ -4399,7 +4442,7 @@
         const d = issDay(m.at); if (d !== day) { html += `<div class="iss-day">${esc(d)}</div>`; day = d; }
         html += m.from === 'system' ? `<div class="iss-sys">${esc(m.text)} · ${esc(issTime(m.at))}</div>`
           : `<div class="iss-m ${m.from === 'support' ? 'us' : 'them'}"><div class="iss-b">${m.image ? `<button type="button" class="iss-pic" aria-label="Open picture"><img data-ipic="${m.image}" alt="${m.from === 'support' ? 'Picture from Orbix Support Team' : 'Picture from the customer'}"></button>` : ''}${m.file ? `<button type="button" class="iss-file" data-ifile="${m.file.id}" data-name="${esc(m.file.name)}" title="Download ${esc(m.file.name)}"><span class="iss-fi">${ICON_FILE}</span><span><b>${esc(m.file.name)}</b><small>${esc(m.file.type.toUpperCase())} · ${issSize(m.file.size)}</small></span></button>` : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}</div>
-            <small title="${esc(issFull(m.at))}">${m.from === 'support' ? 'Orbix Support Team · ' : ''}${esc(issTime(m.at))}${m.from === 'support' ? issTick(m.id) : ''}</small></div>`;
+            <small title="${esc(issFull(m.at))}">${m.from === 'support' ? `<span>Orbix Support Team</span><span class="iss-when">Sent <span data-sent="${esc(m.at)}"></span><span data-seen="${m.id}" hidden></span>${issTick(m.id)}</span>` : esc(issTime(m.at))}</small></div>`;
       });
       log._last = add[add.length - 1].id; log._day = day;
       const tpl = document.createElement('template'); tpl.innerHTML = html;
@@ -4454,8 +4497,8 @@
   function issRead(id){
     const x = ISS.map.get(id); if (!x || !x.unread || document.hidden || ISS.id !== id) return;
     const upTo = (ISS.msgs.get(id) || []).reduce((m, y) => y.from === 'customer' ? y.id : m, 0); if (upTo < x.lastCustomer) return;
-    x.unread = false; issDraw();
-    issApi(`/${id}/read`, { upTo }).then(d => issMerge([d.issue]), () => { const n = ISS.map.get(id); if (n) { n.unread = true; issDraw(); } });
+    x.unread = false; x.unreadN = 0; issDraw(); $(`#nfPops [data-for="${id}"]`)?.remove();
+    issApi(`/${id}/read`, { upTo }).then(d => issMerge([d.issue]), () => { const n = ISS.map.get(id); if (n) { n.unread = true; n.unreadN = 1; issDraw(); } });
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ISS.id) issRead(ISS.id); });
 

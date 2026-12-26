@@ -312,7 +312,7 @@ app.get('/api/live-sales', async (req, res) => {
 
 /* ------------------------- admin notifications -------------------------
  * GET /api/admin-live           →  {"ok":true,"v":<newest log id>,"issues":<newest Issue Tracker revision>,"issueCount":<issues left>}   polled by the admin panel every few seconds
- * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60, fetched only when v changes
+ * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60 plus the newest 100 chat messages, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
 const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL', 'LIVE_APPROVE', 'LIVE_HIDE', 'ORDER_SOURCE', 'RENEWAL_INVOICE', 'RENEWAL_AUTO_DELETE'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
@@ -336,8 +336,10 @@ app.get('/api/admin-live', async (req, res) => {
 app.get('/api/admin-notifications', async (req, res) => {
   try {
     if (!(await adminSession(req, res))) return;
-    const { rows } = await getPool().query(`SELECT id::int AS id, to_char(time, 'YYYY-MM-DD"T"HH24:MI:SS') AS time, actor, action, details
-      FROM activity_log WHERE NOT (action = ANY($1)) ORDER BY id DESC LIMIT 60`, [NOTIFY_SKIP]);
+    const COLS = `id::int AS id, to_char(time, 'YYYY-MM-DD"T"HH24:MI:SS') AS time, actor, action, details`;
+    // Apart, so a busy chat can't push orders out of the list
+    const { rows } = await getPool().query(`(SELECT ${COLS} FROM activity_log WHERE NOT (action = ANY($1)) ORDER BY activity_log.id DESC LIMIT 60)
+      UNION ALL (SELECT ${COLS} FROM activity_log WHERE action = 'ISSUE_REPLY' ORDER BY activity_log.id DESC LIMIT 100) ORDER BY id DESC`, [NOTIFY_SKIP.concat('ISSUE_REPLY')]);
     res.json({ ok: true, items: rows });
   } catch (e) { console.error('[admin-notifications] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });

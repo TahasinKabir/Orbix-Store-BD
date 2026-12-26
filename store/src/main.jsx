@@ -14,7 +14,7 @@ import { orderSum, PlanOptions, priceOf } from './plan-options.jsx';
 import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
-import { Issues, ISSUES_PATH, PersonalChat, pathIssue, takeIssueLink, useIssueNews } from './issues.jsx';
+import { Issues, ISSUES_PATH, News, PersonalChat, pathIssue, takeIssueLink, useIssueNews } from './issues.jsx';
 import { productTitle } from './product-brands.js';
 import { badgeOf, firstPlan, planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
 import { askHref, customPriced, durText, holdClass, Html, Ico, minSeats, planAbout, planType, ProductLogo, reducedMotion, Seg, wa, WaIcon } from './shared.jsx';
@@ -443,7 +443,7 @@ const Nav = memo(function Nav({ onChat, chatNews, onIssues, news, issues, onLink
           <a href="#products" onClick={onLink('#products')}>Products</a>
           {live && <a href="#live" onClick={onLink('#live')}><span className="lv-dot sm" aria-hidden="true" />Live Orders</a>}
           <a href="#reviews" onClick={onLink('#reviews')}>Reviews</a>
-          <a href="/issues" aria-current={issues ? 'page' : undefined} onClick={e => { e.preventDefault(); onIssues(); }}>Issue Tracker{news > 0 && <i className="is-dot" role="img" aria-label="New reply" />}</a>
+          <a href="/issues" aria-current={issues ? 'page' : undefined} onClick={e => { e.preventDefault(); onIssues(); }}>Issue Tracker{news > 0 && <News n={news} />}</a>
         </nav>
         <div className="nav-cta">
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -488,13 +488,13 @@ function ProfileMenu({ onChat, chatNews, onIssues, me, onMyOrders, onLogout }) {
     <button type="button" ref={btn} className={'ppill' + (open ? ' on' : '')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}
       title={me.name ? me.name + ' · ' + me.cid : me.cid}>
       {src ? <img className="ppill-av" src={src} alt="" /> : <span className="ppill-av ini">{initials(me.name || 'C')}</span>}
-      <span className="ppill-t">{firstName(me.name) || me.cid}</span>{chatNews > 0 && <i className="is-dot" role="img" aria-label="New message from Orbix Support Team" />}
+      <span className="ppill-t">{firstName(me.name) || me.cid}</span>{chatNews > 0 && <News n={chatNews} />}
       <svg className="ppill-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{HI.chevDown.map((d, i) => <path key={i} d={d} />)}</svg>
     </button>
     {shown && <div className="pmenu-card" data-state={open ? 'open' : 'closed'} inert={!open} role="menu" aria-label="Account" onKeyDown={onMenuKey}>
       <div className="pmenu-who"><b>{me.name || 'Customer'}</b><span className="mono">{me.cid}</span></div>
       <button type="button" role="menuitem" onClick={pick(onMyOrders)}><Ico d={I.bag} size={18} />My Orders</button>
-      <button type="button" role="menuitem" onClick={pick(onChat)}><Ico d={I.chat} size={18} />Personal chat{chatNews > 0 && <i className="is-dot" role="img" aria-label="New message" />}</button>
+      <button type="button" role="menuitem" onClick={pick(onChat)}><Ico d={I.chat} size={18} />Personal chat{chatNews > 0 && <News n={chatNews} />}</button>
       <button type="button" role="menuitem" onClick={pick(onIssues)}><Ico d={I.chat} size={18} />Issue Tracker</button>
       <button type="button" role="menuitem" onClick={pick(onLogout)}><Ico d={I.logout} size={18} />Log out</button>
     </div>}
@@ -1671,7 +1671,7 @@ const ACC_TABS = [{ value: 'subs', label: 'Plans', title: 'My subscriptions' }, 
 const Account = memo(function Account({ acc, me, err, direct, onRetry, onBack, onShop, onReview, onLogout, onAvatar, tab, setTab, chatNews }) {
   const panel = useRef(null), ready = !!acc;
   useEffect(() => { if (ready && tab === 'chat' && panel.current) panel.current.previousElementSibling.scrollIntoView({ block: 'start' }); }, [ready, tab]);   // from the profile menu: straight to the messages
-  const tabs = useMemo(() => chatNews ? ACC_TABS.map(t => t.value === 'chat' ? { ...t, label: <>{t.label}<i className="is-dot" role="img" aria-label="New message" /></> } : t) : ACC_TABS, [chatNews]);
+  const tabs = useMemo(() => chatNews ? ACC_TABS.map(t => t.value === 'chat' ? { ...t, label: <>{t.label}<News n={chatNews} /></> } : t) : ACC_TABS, [chatNews]);
   const [enter] = useState(direct ? 'accfade' : 'viewfade');   // the 1.5s page transition plays between pages, not on a direct open
   const c = acc && acc.customer, purchases = acc ? acc.purchases : NONE, s = acc ? acc.summary : {};
   const kept = useRef({});                                    // last invoice objects, so an unchanged invoice row isn't drawn again
