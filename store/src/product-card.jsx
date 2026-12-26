@@ -5,6 +5,7 @@
 import { memo, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
 import { ANY_PLAN, cardRows, planInfo } from './products-config.js';
+import { orderSum } from './plan-options.jsx';
 import { askHref, customPriced, durText, minSeats, planAbout, planType, ProductLogo, WaIcon } from './shared.jsx';
 
 const SHOW_PLANS = 4;    // a product with more plans than this first shows FIRST_PLANS and a "more plans" button, so rows of cards stay even
@@ -66,11 +67,11 @@ function SubscriptionPlanSelector({ p, title, plans, rows, k, onPick, onOpen }) 
   </>);
 }
 
-export const SubscriptionSummary = ({ plan, from }) => {
-  const seats = minSeats(plan), ask = customPriced(plan);
+export const SubscriptionSummary = ({ p, plan, o, from }) => {
+  const { seats, email, total } = orderSum(p, plan, o), ask = customPriced(plan);
   return (
-    <div className="pc-sum"><span>{from && !ask ? 'Starts from' : 'Subscription total'}{seats > 1 && !ask ? <small>{seats} seats</small> : null}</span>
-      <b className={ask ? 'pc-req' : ''} aria-live="polite">{ask ? ON_REQUEST : money(plan.price * seats)}</b></div>);
+    <div className="pc-sum"><span>{from && !ask ? 'Starts from' : 'Subscription total'}{seats > 1 && !ask ? <small>{seats} seats</small> : null}{email ? <small>with ready-made email</small> : null}</span>
+      <b className={ask ? 'pc-req' : ''} aria-live="polite">{ask ? ON_REQUEST : money(total)}</b></div>);
 };
 
 const Arrow = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg>;
@@ -85,9 +86,10 @@ const ChoosePlan = ({ about, onOpen }) => <button type="button" className="pc-bt
 const ProductSupportLink = ({ about, cid }) => <a className="pc-help" target="_blank" rel="noopener noreferrer" href={askHref(about, cid)}
   aria-label={`Chat with our team about ${about} on WhatsApp`}><WaIcon size={15} />Chat with our team</a>;
 
-/** onDetail = the cover (product page or window), onOpen = the Plan Details pop-up, away = it is open over this card.
+/** onDetail = the cover (product page or window), onOpen = the Plan Details pop-up, away = it is open over this card,
+ *  o = seats and extras chosen for this product (plan-options.jsx).
  *  k = index of the chosen plan (kept by the page, so the details window and the card always agree) */
-export const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail, onOpen, away, cid }) {
+export const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail, onOpen, away, cid, o }) {
   const brand = productBrand(p.name), plans = p.plans.length ? p.plans : ANY_PLAN, rows = cardRows(p, plans);
   const row = rows.find(r => r.on.includes(k)) || rows[0], several = row.count > 1, plan = plans[row.i];   // several: the exact plan is picked in the pop-up
   const about = several ? `${brand.title} ${row.title}` : planAbout(p, p.plans.length ? plan : null);
@@ -97,7 +99,7 @@ export const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, on
       <div className="pc-body">
         <SubscriptionPlanSelector p={p} title={brand.title} plans={plans} rows={rows} k={k} onPick={i => onPick(p.productId, i)} onOpen={() => onOpen(p.productId)} />
         <div className="pc-foot">
-          <SubscriptionSummary plan={plan} from={several} />
+          <SubscriptionSummary p={p} plan={plan} o={o} from={several} />
           {several ? <ChoosePlan about={about} onOpen={() => onOpen(p.productId)} />
             : <SubscriptionAction plan={plan} about={about} cid={cid} onOrder={() => onOrder(p, plan)} />}
           <ProductSupportLink about={about} cid={cid} />

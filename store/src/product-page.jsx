@@ -5,6 +5,7 @@ import { memo, useEffect, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
 import { Tick } from './plan-sheet.jsx';
 import { planWords, ProductPlanRow, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
+import { PlanOptions } from './plan-options.jsx';
 import { includedIn, pageTabs, productsConfig } from './products-config.js';
 import { askHref, durText, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
 
@@ -42,7 +43,7 @@ const Banner = ({ p, cfg, brand, pill }) => (
   </header>);
 
 /** Everything that changes with the plan sits in keyed blocks, so a new plan fades in (150ms, opacity and transform only) */
-const PlanDetails = ({ plan, about, cid, onOrder }) => {
+const PlanDetails = ({ p, plan, o, onOpts, about, cid, onOrder }) => {
   const saved = plan.saved || NO_PRICE;
   return (
     <aside className="pdp-card pdp-sum" aria-label="Plan Details">
@@ -52,7 +53,8 @@ const PlanDetails = ({ plan, about, cid, onOrder }) => {
         <dl key={plan.id} className="pdp-swap">
           {plan.specs.map(([k, v, more]) => <div key={k}><dt>{k}</dt><dd>{v.replace('{time}', durText(saved.months))}{more && <small>{more}</small>}</dd></div>)}
         </dl>
-        <SubscriptionSummary plan={saved} />
+        <PlanOptions p={p} plan={saved} o={o} onChange={onOpts} className="dark" />
+        <SubscriptionSummary p={p} plan={saved} o={o} />
         <SubscriptionAction plan={saved} about={about} cid={cid} onOrder={onOrder} />
         <a className="pdp-wa" target="_blank" rel="noopener noreferrer" href={askHref(about, cid)} aria-label={`Chat with our team about ${about} on WhatsApp`}>
           <WaIcon size={17} />Chat with our team</a>
@@ -61,7 +63,7 @@ const PlanDetails = ({ plan, about, cid, onOrder }) => {
 };
 
 /** chosen(p) = name of the plan chosen on the product's card, so the page opens on it. A shared page opens on the slug's own product. */
-export function ProductPage({ slug, catalog, siteOf, loading, chosen, cid, onBack, onOrder }) {
+export function ProductPage({ slug, catalog, siteOf, loading, chosen, cid, opts, onOpts, onBack, onOrder }) {
   const cfg = productsConfig[slug], uid = useId(), group = useId();
   const tabs = catalog ? pageTabs(slug, catalog) : [];
   const title = tabs.length ? cfg.title || productBrand(tabs[0].p.name).title : '';
@@ -100,7 +102,7 @@ export function ProductPage({ slug, catalog, siteOf, loading, chosen, cid, onBac
             </div>
           </section>
         </div>
-        <PlanDetails plan={plan} about={about} cid={cid} onOrder={() => onOrder(p, plan.saved)} />
+        <PlanDetails p={p} plan={plan} o={opts[p.productId]} onOpts={x => onOpts(p.productId, x)} about={about} cid={cid} onOrder={() => onOrder(p, plan.saved)} />
         <div className="pdp-below">
           {inc && <section className="pdp-card pdp-in"><h2>{inc.title}</h2>
             <ul key={plan.id} className="ps-feats pdp-swap">{inc.items.map(f => <li key={f}><Tick />{f}</li>)}</ul></section>}

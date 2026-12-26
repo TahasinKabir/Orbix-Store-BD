@@ -127,6 +127,10 @@ const CONFIG = {
     { key: 'max',  name: 'Claude Max',  price: 14350 },
     { key: 'team', name: 'Claude Team', price: 3335, perSeat: true, minSeats: 2 },
   ],
+  // Optional extra at the store checkout: a ready-made email for the account. price is added once, to the first invoice only (its own line,
+  // no subscription), so renewals keep the plan's price. Discounts are for the plan, never for this. products = saved product names.
+  READY_EMAIL: { name: 'Ready-made email', price: 150, products: ['Claude'] },
+  STORE_MAX_SEATS: 100,   // most seats in one store order of a per-seat plan (Claude Team); admin can bill more
   // Referral program (store orders only): a friend's code gives this % off their first online order, and once that order
   // is paid the code's owner gets the same % off one online order. See REFERRAL PROGRAM below.
   REFERRAL_PCT: 5,
@@ -172,7 +176,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '3.99';
+const SERVER_VERSION = '4.00';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -227,13 +231,13 @@ const SHEETS = {
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
               'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)',
               'Order Source', 'Live Feed Approved', 'Live Published At', 'Demo',
-              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID'],
+              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID', 'Ready-made Email'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
               'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson',
               'channel', 'liveFeedApproved', 'livePublishedAt', 'isDemo',
-              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId'],   // the order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
+              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId', 'readyEmail'],   // readyEmail = what the ready-made email cost, a part of price. The order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -367,7 +371,7 @@ function getStoreConfig() {
     }),
     addressProducts: CONFIG.ADDRESS_PRODUCTS, addressWarning: CONFIG.ADDRESS_WARNING, policy: getPolicy_(),
     ownerFacebook: c.OWNER_FACEBOOK, contacts: CONFIG.CONTACT_LINKS, founder: CONFIG.FOUNDER, serverVersion: SERVER_VERSION,
-    referralPct: CONFIG.REFERRAL_PCT, siteUrl: CONFIG.SITE_URL,
+    referralPct: CONFIG.REFERRAL_PCT, siteUrl: CONFIG.SITE_URL, readyEmail: CONFIG.READY_EMAIL, maxSeats: CONFIG.STORE_MAX_SEATS,
   };
 }
 
@@ -622,7 +626,7 @@ function purchaseHistory_(bills, requests, withAmounts) {
     const inv = b.items ? b : adminInvoice_(b);
     add(b.cid, { id: b.invoiceId, orderId: b.orderId || '', date: String(b.date).slice(0, 10), state: 'Paid',
       items: inv.items.map(function (it) { return { product: it.service, plan: it.plan || '', months: num_(it.months), days: num_(it.days),
-        startDate: it.startDate || '', expiryDate: it.expiryDate || '' }; }) }, num_(b.paid));
+        startDate: it.startDate || '', expiryDate: it.expiryDate || '', addon: !!it.addon }; }) }, num_(b.paid));
   });
   requests.forEach(function (r) {
     // With an invoice the invoice decides (also when it was deleted), so an order is never listed twice
@@ -665,7 +669,7 @@ function lookupCustomer(cidInput, by) {
     history: purchaseHistory_(invoices, readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }), show)[cid] || [],
     subscriptions: subs,
     requests: readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === cid; }).map(function (r) {
-      return { requestId: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status), promoType: r.promoType || '', couponCode: r.promoType === 'coupon' ? r.promoCode : '' }; })
+      return { requestId: r.requestId, orderId: r.orderId || '', date: String(r.date).slice(0, 10), product: r.product, plan: r.plan, status: reqStatus_(r.status), readyEmail: num_(r.readyEmail) > 0, promoType: r.promoType || '', couponCode: r.promoType === 'coupon' ? r.promoCode : '' }; })
       .sort(byDesc_('requestId')),
     referral: referralView_(c),
     coupons: customerCoupons_(cid),
@@ -946,6 +950,10 @@ function adminCreateInvoice(token, b) {
     const price = num_(it.price);
     if (!service) throw new Error('Item ' + (i + 1) + ': select a plan.');
     if (price <= 0) throw new Error('Item ' + (i + 1) + ': price must be greater than 0.');
+    if (it.addon) {                                    // one-time extra of a store order (ready-made email): no period, so no subscription and no renewal
+      if (num_(it.cost) < 0) throw new Error('Item ' + (i + 1) + ': cost cannot be negative.');
+      return { service: service, plan: '', qty: 1, months: 0, days: 0, details: '', accountEmail: '', price: price, cost: num_(it.cost), costUsd: 0, startDate: '', expiryDate: '', addon: true };
+    }
     const start = parseDate_(it.startDate) || parseDate_(todayStr_());
     const days = num_(it.days);
     let expiry = parseDate_(it.expiryDate);
@@ -979,12 +987,13 @@ function adminCreateInvoice(token, b) {
              startDate: fmt_(start), expiryDate: expiry ? fmt_(expiry) : '' };
   });
   if (!items.length) throw new Error('Add at least one item.');
+  if (items.every(function (x) { return x.addon; })) throw new Error('Add a product. The ' + CONFIG.READY_EMAIL.name.toLowerCase() + ' is only an extra.');
 
   // Referral or coupon discount of the store order this bill is for, worked out here and never taken from the browser. It covers that order
   // only: lines the admin adds to the bill get none, and a lower price lowers it. b.discount is the admin's own discount on top.
   const subtotal = sum_(items, 'price');
   const promo = vreq && vreq.promoType && vreq.cid === cid
-    ? { promoType: vreq.promoType, promoCode: vreq.promoCode, promoCid: vreq.promoCid, promoPct: vreq.promoPct, couponId: vreq.couponId, promoDiscount: promoOff_(vreq, Math.min(subtotal, num_(vreq.price))) } : {};
+    ? { promoType: vreq.promoType, promoCode: vreq.promoCode, promoCid: vreq.promoCid, promoPct: vreq.promoPct, couponId: vreq.couponId, promoDiscount: promoOff_(vreq, Math.min(planSum_(items), promoBase_(vreq))) } : {};
   if (num_(b.discount) < 0) throw new Error('Discount must be between 0 and the subtotal.');
   const calc = calcTotals_(subtotal, round2_(num_(b.discount) + num_(promo.promoDiscount)), b.method);   // Bank or bKash only
   const paid = num_(b.paid);
@@ -1022,7 +1031,7 @@ function adminCreateInvoice(token, b) {
       // A manual order (New Order) also gets an Order Updates row, Done and linked to its invoice, so it carries
       // its Order Source (Website / WhatsApp / Facebook) and can be approved for the public Live Sales feed.
       ensureHeaders_(SHEETS.REQUESTS);
-      const first = items[0];
+      const first = items.filter(function (x) { return !x.addon; })[0];
       appendRow_(SHEETS.REQUESTS, { requestId: nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5), orderId: orderId, date: new Date(),
         cid: cid, name: customer.name, whatsapp: customer.whatsapp || '', productId: '',
         product: items.map(function (x) { return x.service; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' + '),
@@ -2102,7 +2111,7 @@ function emailInvoice_(invoiceId) {
   const pm = invPayMethod_(inv), bk = pm.type === 'Mobile';
   const rows = [['Item', 'Period', 'Price']].concat(inv.items.map(function (it) {
     return [it.service + (it.plan ? ' — ' + it.plan : ''),
-      { html: periodBarEmail_(it.startDate, it.expiryDate) }, money_(it.price)];
+      it.addon ? 'One time' : { html: periodBarEmail_(it.startDate, it.expiryDate) }, money_(it.price)];
   }));
   const inline = {};
   const totals = [['Subtotal', money_(inv.subtotal)]];
@@ -2346,7 +2355,7 @@ function getCatalog() {
     .map(function (p) { delete p.sort; return p; });
 }
 
-/** Public: customer requests a product plan. r = { cid, productId, plan, method, note } */
+/** Public: customer requests a product plan. r = { cid, productId, plan, qty (seats), readyEmail (true = add one), method, note } */
 function requestProduct(r) {
   r = r || {};
   // The customer orders with their CID or the phone number they registered with.
@@ -2357,7 +2366,8 @@ function requestProduct(r) {
   catch (e) { throw new Error(String(e.message).replace(' Check it or message us on Messenger.', ' Check it, or create your account first.')); }
   const cid = c.cid;
   const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Product not found.'));
-  const plan = pickPlan_(p, r.plan, r.months, { qty: r.qty });
+  const plan = pickPlan_(p, r.plan, r.months, { qty: r.qty, maxQty: CONFIG.STORE_MAX_SEATS });
+  const email = r.readyEmail === true ? readyEmailPrice_(p) || fail_('A ready-made email is not available for ' + p.name + '.') : 0;
   if (!plan) throw new Error('Select a plan.');
   // ChatGPT / Claude invoices need a billing address: ask for it with the first such order.
   if (needsAddress_(p.name) && (!c.address || c.address === cfg_().ADDRESS_NOT_NEEDED || String(c.address).length < 5)) {
@@ -2374,11 +2384,13 @@ function requestProduct(r) {
   const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
   if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on Messenger.');
   cache.put(rl, String(n + 1), 600);
-  const res = createRequest_(c, p, plan, method ? method.name : '', r.note, { promo: promo });
+  const res = createRequest_(c, p, plan, method ? method.name : '', r.note, { promo: promo, readyEmail: email });
   // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
   return { requestId: res.requestId, orderId: res.orderId, product: res.product, plan: res.plan, price: res.price, months: res.months, cid: cid,
-    promoType: res.promoType, promoCode: res.promoCode, promoPct: res.promoPct, discount: res.discount, fee: res.fee, total: res.total };
+    promoType: res.promoType, promoCode: res.promoCode, promoPct: res.promoPct, discount: res.discount, readyEmail: res.readyEmail, fee: res.fee, total: res.total };
 }
+/** What the ready-made email costs with this product, 0 = not offered. The price always comes from here, never from the browser. */
+function readyEmailPrice_(p) { const x = CONFIG.READY_EMAIL; return x.products.indexOf(String(p.name).trim()) >= 0 ? num_(x.price) : 0; }
 
 /* ============================ REFERRAL PROGRAM ============================
  * Every customer has one permanent Refer ID (REFN89, see newReferId_). It is the only referral code. These are short and easy to guess,
@@ -2431,10 +2443,14 @@ function promoOff_(o, price) { return !o || !o.promoType ? 0 : num_(o.promoPct) 
 /** Promo part of an invoice's discount (smaller when an admin lowered the discount afterwards) */
 function promoCut_(inv) { return inv.promoType ? Math.min(num_(inv.promoDiscount), num_(inv.discount)) : 0; }
 function promoLabel_(o) { return ({ reward: 'Referral reward', coupon: 'Coupon discount' }[o.promoType] || 'Referral discount') + (num_(o.promoPct) ? ' (' + num_(o.promoPct) + '%)' : '') + (o.promoCode ? ' · ' + o.promoCode : ''); }
+/** The part of an order's price a discount works on: everything but the ready-made email */
+function promoBase_(r) { return round2_(num_(r.price) - num_(r.readyEmail)); }
+/** The same for invoice lines */
+function planSum_(items) { return sum_((items || []).filter(function (x) { return !x.addon; }), 'price'); }
 /** What an invoice line sold for after its share of the promo discount (per-product sales and profit) */
 function promoNet_(inv, it) {
-  const cut = promoCut_(inv), price = num_(it.price);
-  return cut && num_(inv.subtotal) ? price - cut * price / num_(inv.subtotal) : price;
+  const cut = it.addon ? 0 : promoCut_(inv), price = num_(it.price), base = cut ? planSum_(inv.items) : 0;
+  return base ? price - cut * price / base : price;
 }
 
 /** Every order that used a code, a reward or a coupon and still stands: [{ cid, promoType, promoCid, couponId, paid }].
@@ -2520,7 +2536,7 @@ function checkPromoCode(q) {
   if (!promoKey_(q.code)) throw new Error('Enter a coupon or Refer ID.');
   const c = findCustomerForLookup_(who, q.phone ? 'phone' : 'cid');
   const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(q.productId || '')) || fail_('Product not found.'));
-  const plan = pickPlan_(p, q.plan, q.months, { qty: q.qty }) || fail_('Select a plan.');
+  const plan = pickPlan_(p, q.plan, q.months, { qty: q.qty, maxQty: CONFIG.STORE_MAX_SEATS }) || fail_('Select a plan.');
   const promo = orderPromo_(c, { promoCode: q.code }, p, plan.price);
   return { type: promo.promoType, code: promo.promoCode, pct: promo.promoPct || 0, amount: num_(promo.promoDiscount), minOrder: promo.minOrder || 0 };
 }
@@ -2863,7 +2879,7 @@ function adminUpdateRequestPrice(token, id, price, cost) {
   const r = findBy_(SHEETS.REQUESTS, 'requestId', String(id)) || fail_('Request not found.');
   if (r.invoiceId) throw new Error('This order already has invoice ' + r.invoiceId + '. Change the price on the invoice.');
   if (num_(price) < 0 || num_(cost) < 0) throw new Error('Prices cannot be negative.');
-  const q = requestQuote_(price, cost, String(r.method) === 'MFS' ? 'bKash' : r.method, promoOff_(r, price));
+  const q = requestQuote_(price, cost, String(r.method) === 'MFS' ? 'bKash' : r.method, promoOff_(r, Math.max(0, num_(price) - num_(r.readyEmail))));
   updateRow_(SHEETS.REQUESTS, r.requestId, { promoDiscount: r.promoType ? q.discount : '', price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit, handledBy: admin });
   log_(admin, 'UPDATE_REQUEST', (r.orderId || r.requestId) + ' price ' + money_(q.price) + ' / cost ' + money_(q.cost));
   return { price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit };
@@ -2918,7 +2934,7 @@ function reviewBuyers_(input, by) {
   const out = hits.map(function (c) {
     const products = [];
     (history[c.cid] || []).forEach(function (h) { h.items.forEach(function (it) {
-      const l = reviewLabel_(it.product, it.plan);
+      const l = it.addon ? '' : reviewLabel_(it.product, it.plan);
       if (l && products.indexOf(l) < 0) products.push(l);
     }); });
     return { customer: c, products: products };
@@ -2991,24 +3007,25 @@ function adminDeleteReview(token, id) {
 function createRequest_(c, p, plan, methodName, note, src) {
   src = src || {};
   const promo = src.promo || {};                   // the order's one discount, from orderPromo_ (store checkout only)
-  const q = requestQuote_(plan.price, plan.cost, methodName, promoOff_(promo, plan.price));
+  const email = num_(src.readyEmail), price = round2_(plan.price + email);   // the discount is for the plan only
+  const q = requestQuote_(price, plan.cost, methodName, promoOff_(promo, plan.price));
   const res = withLock_(function () {
     ensureHeaders_(SHEETS.REQUESTS);               // adds the new charge / profit column titles on older sheets
     const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
     const orderId = nextOrderId_();
     appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
-      productId: p.productId, product: p.name, plan: plan.name, months: plan.months, price: plan.price, cost: plan.cost,
+      productId: p.productId, product: p.name, plan: plan.name, months: plan.months, price: price, cost: plan.cost, readyEmail: email || '',
       method: methodName || '', note: clean_(note), status: 'Processing', invoiceId: '', handledBy: '',
       fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       channel: src.by ? orderChannel_(src.channel) : 'Website', liveFeedApproved: '',
       promoType: promo.promoType || '', promoCode: promo.promoCode || '', promoCid: promo.promoCid || '', promoPct: promo.promoPct || '',
       promoDiscount: promo.promoType ? q.discount : '', couponId: promo.couponId || '' });
-    return { requestId: id, orderId: orderId, product: p.name, plan: plan.name, price: plan.price, months: plan.months, discount: q.discount, fee: q.fee, total: q.total, profit: q.profit,
+    return { requestId: id, orderId: orderId, product: p.name, plan: plan.name, price: price, readyEmail: email, months: plan.months, discount: q.discount, fee: q.fee, total: q.total, profit: q.profit,
       promoType: promo.promoType || '', promoCode: promo.promoCode || '', promoPct: promo.promoPct || '' };
   });
   // The website's admin panel turns Log lines into notifications (bell + pop-up): NEW_ORDER = new customer, REQUEST = existing customer.
   log_(src.by || c.cid, src.isNew ? 'NEW_ORDER' : 'REQUEST', res.orderId + ' · ' + c.name + ' (' + c.cid + ') · ' + p.name + ' / ' + plan.name +
-    ' · ' + money_(promo.promoType ? q.total : q.total || plan.price) + (promo.promoType ? ' · ' + promoLabel_(promo) + ' −' + money_(q.discount) : ''));
+    (email ? ' + ' + CONFIG.READY_EMAIL.name : '') + ' · ' + money_(promo.promoType ? q.total : q.total || price) + (promo.promoType ? ' · ' + promoLabel_(promo) + ' −' + money_(q.discount) : ''));
   if (!src.by) orderEmail_(c, p, plan, methodName, note, res, !!src.isNew);
   return res;
 }
@@ -3024,8 +3041,9 @@ function orderEmail_(c, p, plan, methodName, note, res, isNew) {
       ['WhatsApp', c.whatsapp ? { html: '<a href="https://wa.me/' + c.whatsapp + '">+' + c.whatsapp + '</a>' } : '—']];
     if (c.email) rows.push(['Email', c.email]);
     rows.push(['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)]);
+    if (res.readyEmail) rows.push([CONFIG.READY_EMAIL.name, '+ ' + money_(res.readyEmail) + ' · assign one from Ready Mails']);
     if (res.discount) rows.push([promoLabel_(res), '− ' + money_(res.discount)]);
-    if ((res.discount || num_(res.total)) && num_(res.total) !== num_(plan.price)) rows.push([res.discount ? 'Total' : 'Total (with fee)', money_(res.total)]);
+    if ((res.discount || num_(res.total)) && num_(res.total) !== num_(plan.price)) rows.push([res.discount || res.readyEmail ? 'Total' : 'Total (with fee)', money_(res.total)]);
     const pm = methodByName_(methodName);
     rows.push(['Payment method', pm ? (pm.label || pm.name) : (methodName || '—')], ['Note', note || '—'], ['Time', Utilities.formatDate(new Date(), tz_(), 'd MMM yyyy, h:mm a')]);
     MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot',
@@ -3226,7 +3244,7 @@ function pickPlan_(p, variantName, months, opts) {
   if (num_(v.price) <= 0 && !planIsCustom_(v)) throw new Error('This plan has no price yet. Set it in Products.');
   let name = /\b(month|year)s?\b/i.test(v.name) ? v.name : v.name + ' · ' + durationLabel_(m);
   // Per-seat plans (Claude Team): price = seat price × seats, never fewer than the plan's minimum.
-  const qty = planQty_(v, opts.qty);
+  const qty = planQty_(v, opts.qty, opts.maxQty);
   if (planPerSeat_(v)) name += ' · ' + qty + ' seat' + (qty > 1 ? 's' : '');
   return { name: name, variant: v.name, months: m, qty: qty, price: round2_(num_(v.price) * qty), cost: round2_(num_(v.cost) * qty) };
 }
@@ -3235,13 +3253,13 @@ function planIsCustom_(v) { return !!(v && (v.isCustomPrice === true || String(v
 function planPerSeat_(v) { return !!(v && (v.perSeat === true || String(v.perSeat) === 'true')); }
 function planMinQty_(v) { return planPerSeat_(v) ? Math.max(1, Math.round(num_(v.minQuantity)) || 1) : 1; }
 /** Seats asked for: blank = the minimum; fewer than the minimum is refused. */
-function planQty_(v, qty) {
+function planQty_(v, qty, max) {
   if (!planPerSeat_(v)) return 1;
   const min = planMinQty_(v);
   if (qty === undefined || qty === null || qty === '') return min;
   const q = Math.round(num_(qty));
   if (!(q >= min)) throw new Error('Minimum ' + min + ' seats for this plan.');
-  if (q > 500) throw new Error('Too many seats.');
+  if (q > (max || 500)) throw new Error('Up to ' + (max || 500) + ' seats per order. For more, ask us on WhatsApp.');
   return q;
 }
 /** Months a plan covers: saved months, else read from its name ("· 3 months", "1 year"), else 1. */
@@ -3646,7 +3664,7 @@ function publicInvoice_(r) {
   const o = adminInvoice_(r);
   delete o.createdBy; delete o.notes; delete o.cost; delete o.profit; delete o.promoCid; delete o.couponId;
   o.items = o.items.map(function (it) { return { service: it.service, plan: it.plan, months: it.months,
-    startDate: it.startDate, expiryDate: it.expiryDate, price: it.price }; });
+    startDate: it.startDate, expiryDate: it.expiryDate, price: it.price, addon: !!it.addon }; });
   return o;
 }
 

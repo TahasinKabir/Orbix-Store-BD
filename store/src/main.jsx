@@ -10,6 +10,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
+import { orderSum, PlanOptions } from './plan-options.jsx';
 import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
@@ -201,6 +202,8 @@ function App() {
   const [cat, setCat] = useState('all');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState({});                 // productId → chosen plan index
+  const [opts, setOpts] = useState({});               // productId → { seats, email } chosen for it; null patch = back to the start
+  const onOpts = useCallback((id, x) => setOpts(s => ({ ...s, [id]: x ? { ...s[id], ...x } : undefined })), []);
   const [view, setView] = useState(pathView);
   const [slug, setSlug] = useState(pathSlug);         // which product page is open (view 'product')
   const [acc, setAcc] = useState(null);
@@ -367,14 +370,14 @@ function App() {
     <Nav onLink={navLink} live={sales.items.length > 0} me={me} onMyOrders={openMyOrders} onLogin={openLogin} onLogout={signOut} onRegister={openRegister} />
     {view === 'home' && <main key="home" className={(quick.current ? 'accfade' : 'viewfade') + (opened.current ? ' again' : '')}>
       <Hero catalog={catalog} me={me} onBrowse={toProducts} onMyOrders={openMyOrders} onLogin={openLogin} onRegister={openRegister} onOpen={openDetail} />
-      <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} onPick={onPick}
+      <Products catalog={catalog} err={catErr} cat={cat} setCat={setCat} q={q} setQ={setQ} sel={sel} opts={opts} onPick={onPick}
         onOrder={onOrder} onDetail={openDetail} onOpen={setSheet} open={sheet} cid={me ? me.cid : ''} />
       <LiveSales data={sales} />
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
     </main>}
     {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} catalog={catalog} siteOf={plansUrl} loading={!catalog && !catErr}
-      chosen={p => (p.plans[sel[p.productId] ?? firstPlan(p)] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
+      opts={opts} onOpts={onOpts} chosen={p => (p.plans[sel[p.productId] ?? firstPlan(p)] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
     {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')}
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
@@ -387,9 +390,9 @@ function App() {
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
     <LoginModal open={cidOpen} onOpenChange={setCidOpen} onLogin={signIn} onDone={onLoggedIn} onRegister={openRegister} />
-    <PlanSheet p={sheet && view === 'home' && catalog ? catalog.find(p => p.productId === sheet) : null} k={sel[sheet]} cid={me ? me.cid : ''} onClose={closeSheet} onPick={onPick} onOrder={onOrder} />
+    <PlanSheet p={sheet && view === 'home' && catalog ? catalog.find(p => p.productId === sheet) : null} k={sel[sheet]} opts={opts} onOpts={onOpts} cid={me ? me.cid : ''} onClose={closeSheet} onPick={onPick} onOrder={onOrder} />
     <DetailSheet p={detail} k={detail ? sel[detail.productId] ?? firstPlan(detail) : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
-    {order && <OrderModal key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
+    {order && <OrderModal o={opts[order.p.productId]} onOpts={onOpts} key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
       onLogin={() => openLogin()} onLogout={signOut} onClose={() => setOrder(null)} onRegister={() => openRegister({ productId: order.p.productId, plan: order.plan.name })} />}
     <ReviewModal open={reviewOpen} onOpenChange={setReviewOpen} cid={myCid} />
   </>);
@@ -662,7 +665,7 @@ function Chev() {
 }
 
 /* ------------------------------ products ------------------------------ */
-const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, sel, onPick, onOrder, onDetail, onOpen, open, cid }) {
+const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, sel, onPick, onOrder, onDetail, onOpen, open, cid, opts }) {
   const all = catalog || [];
   const n = k => all.filter(p => k === 'all' || catKey(p.category) === k).length;
   const ql = q.trim().toLowerCase();
@@ -683,7 +686,7 @@ const Products = memo(function Products({ catalog, err, cat, setCat, q, setQ, se
           {err ? <div className="empty">{err}</div>
             : !catalog ? [0, 1, 2, 3].map(i => <div key={i} className="ph-card" />)
             : list.length ? list.map(p => <ProductCard key={p.productId} p={p} k={Math.min(sel[p.productId] ?? firstPlan(p), Math.max(0, p.plans.length - 1))}
-                onPick={onPick} onOrder={onOrder} onDetail={onDetail} onOpen={onOpen} away={open === p.productId} cid={cid} />)
+                onPick={onPick} onOrder={onOrder} onDetail={onDetail} onOpen={onOpen} away={open === p.productId} cid={cid} o={opts[p.productId]} />)
             : <div className="empty">No products match. <a href="#" onClick={e => { e.preventDefault(); setQ(''); setCat('all'); }}>Show all products</a> or message us on WhatsApp.</div>}
         </div>
       </div>
@@ -898,9 +901,10 @@ const PromoTag = ({ type, coupon }) => <span className="reftag"><Ico d={type ===
   {type === 'coupon' ? 'Coupon ' + coupon : `${REF_PCT}% ${type === 'reward' ? 'referral reward' : 'referral discount'}`}</span>;
 /** Subtotal → discount → payment charge → final total */
 const PROMO_NAME = { reward: 'Referral reward', code: 'Referral discount', coupon: 'Coupon discount' };
-const RefBill = ({ price, discount, type, pct, code, method, fee, total }) => <div className="refbill" aria-live="polite">
+const RefBill = ({ price, email, discount, type, pct, code, method, fee, total }) => <div className="refbill" aria-live="polite">
   <div><span>Subtotal</span><span>{money(price)}</span></div>
   <div className="pos"><span>{PROMO_NAME[type]}{type === 'coupon' && code ? ' ' + code : ''}{pct ? ` (−${pct}%)` : ''}</span><span>−{money(discount)}</span></div>
+  {email > 0 && <div><span>Ready-made email</span><span>{money(email)}</span></div>}
   {fee > 0 && <div><span>{pmLabel(method)} charge ({chargeText(methodOf(method).fee, methodOf(method).flat)})</span><span>{money(fee)}</span></div>}
   <div className="t"><span>Final total</span><span>{money(total)}</span></div></div>;
 const Why = memo(function Why() {
@@ -1043,11 +1047,9 @@ function LoginModal({ open, onOpenChange, onLogin, onDone, onRegister }) {
 }
 
 const ORDER_BY = { cid: LOOKUP_BY.cid, phone: LOOKUP_BY.phone };
-function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout }) {
+function OrderModal({ order, o, onOpts, cid, acc, onClose, onRegister, onLogin, onLogout }) {
   const { p, plan } = order;
-  const min = minSeats(plan);
-  const [seats, setSeats] = useState(min);
-  const total = (Number(plan.price) || 0) * (plan.perSeat ? seats : 1);
+  const { seats, plan: total, email, total: sum } = orderSum(p, plan, o);   // total = the plan (what discounts work on), sum = with the ready-made email
   const ref = useRef(null);
   const [by, setBy] = useState('cid');
   const who = ORDER_BY[by];
@@ -1066,7 +1068,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
   const [switched, setSwitched] = useState('');   // says which discount was swapped out
   const low = !!promo && total < promo.minOrder;  // fewer seats can bring the order under a coupon's minimum
   const active = useReward ? { type: 'reward', pct: REF_PCT } : promo && !low ? promo : null;
-  const cut = active ? promoCutOf(active, total) : 0, net = round2(total - cut);
+  const cut = active ? promoCutOf(active, total) : 0, net = round2(total - cut + email);
   const mm = methodOf(method), fee = methodCharge(mm, net);
   const whoNow = () => me ? { cid: me.cid } : { [by === 'cid' ? 'cid' : 'phone']: by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim() };
   const dropCode = () => { setPromo(null); setCodeErr(''); setSwitched(''); };
@@ -1091,24 +1093,23 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
     const byNow = me ? 'cid' : by;
     const c = me ? me.cid : by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
     if (!c) { setErr(who.empty); return; }
-    if (plan.perSeat && !(seats >= min)) { setErr(`Minimum ${min} seats for ${p.name}.`); return; }
     if (useReward && code.trim()) { setCodeErr(`Tap Apply to use ${code.trim()} instead of your reward, or clear this box.`); return; }
     if (low) { setErr(`${promo.code} needs an order of at least ${money(promo.minOrder)}. Add seats or clear the code.`); return; }
     const f = Object.fromEntries(new FormData(e.target));
     setErr(''); setBusy(true);
     try {
-      const r = await run('requestProduct', { [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, qty: plan.perSeat ? seats : undefined, method, note,
+      const r = await run('requestProduct', { [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, qty: plan.perSeat ? seats : undefined, readyEmail: email > 0, method, note,
         promoCode: useReward ? '' : code.trim(), useReward,
         address: f.address || '', city: f.city || '', postalCode: f.postalCode || '' });
-      setDone({ ...r, cid: r.cid || c });
+      setDone({ ...r, cid: r.cid || c }); onOpts(p.productId, null);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (
     <Modal open onOpenChange={o => { if (!o) onClose(); }} title={done ? 'Request sent' : 'Order'} size="lg">
       {done ? <div className="mform center">
         <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
-        <p>Your order <b className="mono">{done.orderId || done.requestId}</b> for <b>{done.product}</b> ({planType({ type: done.plan })}) is received. We'll contact you shortly.</p>
-        {done.discount > 0 && <RefBill price={done.price} discount={done.discount} type={done.promoType} pct={done.promoPct} code={done.promoCode} method={method} fee={done.fee} total={done.total} />}
+        <p>Your order <b className="mono">{done.orderId || done.requestId}</b> for <b>{done.product}</b> ({planType({ type: done.plan })}{done.readyEmail ? ' with a ready-made email' : ''}) is received. We'll contact you shortly.</p>
+        {done.discount > 0 && <RefBill price={round2(done.price - (done.readyEmail || 0))} email={done.readyEmail} discount={done.discount} type={done.promoType} pct={done.promoPct} code={done.promoCode} method={method} fee={done.fee} total={done.total} />}
         <div className="mrow">
           <Button size="lg" onClick={onClose}>Close</Button>
           <a className="btn lg" target="_blank" rel="noopener" href={MESSENGER}>Message us on Messenger</a>
@@ -1116,16 +1117,8 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
       : <form className="mform" onSubmit={submit}>
         <div className="osum"><ProductLogo name={p.name} image={p.image} /><div><b>{productTitle(p.name)}</b>
           <div className="muted"><span className={'ptype ' + planType(plan)}>{planOnPage(p, plan) || planType(plan)}</span> {durText(plan.months)}</div></div>
-          <div className="oprice">{money(total)}</div></div>
-        {plan.perSeat && <div className="seatrow">
-          <div><div className="flabel">Seats</div><div className="muted small">{money(plan.price)} per seat · Min. {min} seats</div></div>
-          <div className="stepper" role="group" aria-label="Seats">
-            <button type="button" aria-label="Fewer seats" disabled={seats <= min} onClick={() => setSeats(n => Math.max(min, n - 1))}>−</button>
-            <input className="tin" inputMode="numeric" aria-label="Seats" value={seats}
-              onChange={e => { const v = parseInt(e.target.value.replace(/\D/g, ''), 10); setSeats(Number.isFinite(v) ? Math.min(500, v) : min); }}
-              onBlur={() => setSeats(n => Math.max(min, n || min))} />
-            <button type="button" aria-label="More seats" disabled={seats >= 500} onClick={() => setSeats(n => Math.min(500, n + 1))}>+</button>
-          </div></div>}
+          <div className="oprice">{money(sum)}</div></div>
+        <PlanOptions p={p} plan={plan} o={o} onChange={x => onOpts(p.productId, x)} />
         {me ? <div className="whobox">
           <div className="whobox-h"><span className="flabel">Ordering as</span>
             <a href="#" className="small" onClick={e => { e.preventDefault(); onLogout(); }}>Not you? Log out</a></div>
@@ -1168,10 +1161,10 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
           : low ? <span className="neg">This coupon needs an order of at least {money(promo.minOrder)}.</span>
           : promo ? <span className="pos">✓ {promo.pct ? promo.pct + '%' : money(cut)} {PROMO_NAME[promo.type].toLowerCase()} applied</span> : null}
           {switched && <span className="muted">{switched}</span>}</div>
-        {active ? <RefBill price={total} discount={cut} type={active.type} pct={active.pct} code={active.code} method={method} fee={fee} total={round2(net + fee)} />
+        {active ? <RefBill price={total} email={email} discount={cut} type={active.type} pct={active.pct} code={active.code} method={method} fee={fee} total={round2(net + fee)} />
         : <div className="ototal">{mm && (mm.fee || mm.flat)
-          ? <>{pmLabel(method)} adds {chargeText(mm.fee, mm.flat)} {mm.note || 'charge'}. Total about <b>{money(total + fee)}</b></>
-          : <>No extra charge. Total <b>{money(total)}</b></>}</div>}
+          ? <>{pmLabel(method)} adds {chargeText(mm.fee, mm.flat)} {mm.note || 'charge'}. Total about <b>{money(round2(net + fee))}</b></>
+          : <>No extra charge. Total <b>{money(net)}</b></>}</div>}
         <Msg err={err} />
         <div className="mrow"><Button type="button" size="lg" onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="filled" size="lg" loading={busyNow}>Send request</Button></div>
@@ -1648,7 +1641,7 @@ const InvPanel = memo(function InvPanel({ list, cid }) {
 });
 
 const ReqRow = memo(function ReqRow({ r }) {
-  return <tr><td className="mono">{r.orderId || r.requestId}</td><td><ProductCell name={r.product} plan={r.plan}>{r.promoType && <PromoTag type={r.promoType} coupon={r.couponCode} />}</ProductCell></td>
+  return <tr><td className="mono">{r.orderId || r.requestId}</td><td><ProductCell name={r.product} plan={r.plan}>{r.readyEmail && <span className="muted small">+ Ready-made email</span>}{r.promoType && <PromoTag type={r.promoType} coupon={r.couponCode} />}</ProductCell></td>
     <td className="hide-sm">{r.date}</td><td><Html html={badge(r.status)} /></td></tr>;
 });
 const ReqPanel = memo(function ReqPanel({ list, onShop }) {

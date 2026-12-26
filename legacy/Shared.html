@@ -332,7 +332,7 @@
     return [...(r ? [[promoLabel(o), r]] : []), ...(rest > 0 ? [['Discount', rest]] : [])]; };
   function invoiceHTML(inv, cust){
     const items = (inv.items || []).map(it => `<tr><td>${productCell(it.service, it.plan)}</td>
-      <td class="pb-cell">${periodBar(it.startDate, it.expiryDate)}</td><td class="right">${money(it.price)}</td></tr>`).join('');
+      <td class="pb-cell">${it.addon ? 'One time' : periodBar(it.startDate, it.expiryDate)}</td><td class="right">${money(it.price)}</td></tr>`).join('');
     const pays = (inv.payments || []).map(p => `<div class="sumrow muted"><span>${esc(String(p.date).slice(0,10))} · ${esc(pmLabel(p.method))}${p.trxId ? ' · ' + esc(p.trxId) : ''}</span><span>${money(p.amount)}</span></div>`).join('');
     const lineAddr = ((inv.items || []).find(it => it.billingAddress) || {}).billingAddress;
     const addr = lineAddr || [cust.address, cust.city, cust.postalCode].filter(Boolean).join(', ');
