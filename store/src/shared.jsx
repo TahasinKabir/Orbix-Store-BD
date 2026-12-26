@@ -4,7 +4,8 @@
 import { memo, useMemo } from 'react';
 import { productTitle } from './product-brands.js';
 
-export const planType = pl => pl && pl.type ? pl.type : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
+/** The plan's saved type. Claude's "Ultra (20x)" is only its saved name (older orders use it): Anthropic calls the plan Ultra. */
+export const planType = pl => pl && pl.type ? pl.type.replace(/^Ultra \(20x\)/i, 'Ultra') : /shared|people|family/i.test(pl && pl.name || '') ? 'Shared' : 'Personal';
 export const durText = m => { m = Number(m) || 1; return m % 12 === 0 ? (m / 12 === 1 ? '1 year' : m / 12 + ' years') : m + (m === 1 ? ' month' : ' months'); };
 export const customPriced = pl => !pl || !!pl.isCustomPrice || !(Number(pl.price) > 0);   // a plan with no fixed price is ordered by asking
 export const minSeats = pl => pl && pl.perSeat ? Math.max(1, Number(pl.minQuantity) || 1) : 1;

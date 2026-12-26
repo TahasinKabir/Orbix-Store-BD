@@ -5,8 +5,8 @@
 /* global money */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { productBrand } from './product-brands.js';
-import { ANY_PLAN, ON_REQUEST, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
-import { firstPlan, cardRows, planInfo } from './products-config.js';
+import { ON_REQUEST, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
+import { ANY_PLAN, includedIn, firstPlan, cardRows, planInfo } from './products-config.js';
 import { customPriced, durText, holdClass, minSeats, planAbout, planType, ProductLogo, reducedMotion, Rich, Seg } from './shared.jsx';
 
 /* ------------------------------ motion ------------------------------ */
@@ -178,6 +178,7 @@ export function PlanSheet({ p, k, cid, onClose, onPick, onOrder }) {
 
   const x = last.current.p, brand = productBrand(x.name), plans = x.plans.length ? x.plans : ANY_PLAN;
   const kk = Math.min(last.current.k, plans.length - 1), plan = plans[kk], w = sheetWords(x, plan, brand);
+  const info = planInfo(x, plan), inc = includedIn(info && info.def, plan);
   const row = cardRows(x, plans).find(r => r.on.includes(kk)), ask = customPriced(plan);
   return (
     <dialog ref={dlg} role="dialog" className="ps" style={brand.vars} data-open={open || undefined} aria-labelledby="psTitle"
@@ -202,8 +203,8 @@ export function PlanSheet({ p, k, cid, onClose, onPick, onOrder }) {
             {x.description && !planInfo(x, plan) && <p className="ps-text">{x.description}</p>}
             {w.specs.length > 0 && <><h3>Plan Specifications</h3>
               <dl className="ps-specs">{w.specs.map(([i, l, v, more]) => <div key={l}><Icon name={i} /><dt>{l}</dt><dd>{v}{more && <small>{more}</small>}</dd></div>)}</dl></>}
-            {plan.features && plan.features.length > 0 && <><h3>What's included</h3>
-              <ul className="ps-feats">{plan.features.map(f => <li key={f}><Tick />{f}</li>)}</ul></>}
+            {inc && <><h3>{inc.title}</h3>
+              <ul className="ps-feats">{inc.items.map(f => <li key={f}><Tick />{f}</li>)}</ul></>}
             {w.terms.length > 0 && <section className="ps-terms"><h3>Terms and Conditions</h3>
               <ol>{w.terms.map((t, i) => <li key={i}><Rich text={t} /></li>)}</ol></section>}
           </div>

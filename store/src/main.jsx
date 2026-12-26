@@ -373,8 +373,8 @@ function App() {
       <Reviews data={reviews} onWrite={onWrite} />
       <Why />
     </main>}
-    {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} p={pageProduct} site={pageProduct ? plansUrl(pageProduct) : ''} loading={!catalog && !catErr}
-      first={pageProduct && (pageProduct.plans[sel[pageProduct.productId] ?? firstPlan(pageProduct)] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
+    {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} catalog={catalog} siteOf={plansUrl} loading={!catalog && !catErr}
+      chosen={p => (p.plans[sel[p.productId] ?? firstPlan(p)] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
     {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')}
       onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
@@ -1107,7 +1107,7 @@ function OrderModal({ order, cid, acc, onClose, onRegister, onLogin, onLogout })
     <Modal open onOpenChange={o => { if (!o) onClose(); }} title={done ? 'Request sent' : 'Order'} size="lg">
       {done ? <div className="mform center">
         <div className="okmark"><Ico d={I.check} size={28} sw={2} /></div>
-        <p>Your order <b className="mono">{done.orderId || done.requestId}</b> for <b>{done.product}</b> ({done.plan}) is received. We'll contact you shortly.</p>
+        <p>Your order <b className="mono">{done.orderId || done.requestId}</b> for <b>{done.product}</b> ({planType({ type: done.plan })}) is received. We'll contact you shortly.</p>
         {done.discount > 0 && <RefBill price={done.price} discount={done.discount} type={done.promoType} pct={done.promoPct} code={done.promoCode} method={method} fee={done.fee} total={done.total} />}
         <div className="mrow">
           <Button size="lg" onClick={onClose}>Close</Button>

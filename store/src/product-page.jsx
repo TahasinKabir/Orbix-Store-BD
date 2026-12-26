@@ -4,8 +4,8 @@
 import { memo, useEffect, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
 import { Tick } from './plan-sheet.jsx';
-import { ANY_PLAN, planWords, ProductPlanRow, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
-import { productTabs, productsConfig } from './products-config.js';
+import { planWords, ProductPlanRow, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
+import { includedIn, pageTabs, productsConfig } from './products-config.js';
 import { askHref, durText, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
 
 const NO_PRICE = { months: 1, isCustomPrice: true };   // a plan with no saved price yet
@@ -36,7 +36,7 @@ const Banner = ({ p, cfg, brand, pill }) => (
     <Ribbon ribbon={cfg.banner ? cfg.banner.ribbon : [brand.accent, brand.glow, brand.mid]} />
     <span className="pdp-tile" aria-hidden="true"><ProductLogo name={p.name} image={p.image} /></span>
     <div className="pdp-id">
-      <div className="pdp-title"><h1>{brand.title}</h1><span className="pdp-pill" key={pill}>{pill}</span></div>
+      <div className="pdp-title"><h1>{cfg.title || brand.title}</h1><span className="pdp-pill" key={pill}>{pill}</span></div>
       <p>{cfg.subtitle || `${brand.tagline.replace(/\.$/, '')} · ${brand.category}`}</p>
     </div>
   </header>);
@@ -52,7 +52,6 @@ const PlanDetails = ({ plan, about, cid, onOrder }) => {
         <dl key={plan.id} className="pdp-swap">
           {plan.specs.map(([k, v, more]) => <div key={k}><dt>{k}</dt><dd>{v.replace('{time}', durText(saved.months))}{more && <small>{more}</small>}</dd></div>)}
         </dl>
-        {saved.features && saved.features.length > 0 && <div key={plan.id + 'f'} className="pdp-more pdp-swap"><h2>What's included</h2><ul className="ps-feats">{saved.features.map(f => <li key={f}><Tick />{f}</li>)}</ul></div>}
         <SubscriptionSummary plan={saved} />
         <SubscriptionAction plan={saved} about={about} cid={cid} onOrder={onOrder} />
         <a className="pdp-wa" target="_blank" rel="noopener noreferrer" href={askHref(about, cid)} aria-label={`Chat with our team about ${about} on WhatsApp`}>
@@ -61,18 +60,17 @@ const PlanDetails = ({ plan, about, cid, onOrder }) => {
     </aside>);
 };
 
-/** first = name of the plan chosen on the product's card, so the page opens on it */
-export function ProductPage({ slug, p: product, site, loading, first, cid, onBack, onOrder }) {
+/** chosen(p) = name of the plan chosen on the product's card, so the page opens on it. A shared page opens on the slug's own product. */
+export function ProductPage({ slug, catalog, siteOf, loading, chosen, cid, onBack, onOrder }) {
   const cfg = productsConfig[slug], uid = useId(), group = useId();
-  const p = product && !product.plans.length ? { ...product, plans: ANY_PLAN } : product;   // nothing saved yet: one "on request" plan
-  const title = p ? productBrand(p.name).title : '';
-  const tabs = p ? productTabs(cfg, p) : [];
+  const tabs = catalog ? pageTabs(slug, catalog) : [];
+  const title = tabs.length ? cfg.title || productBrand(tabs[0].p.name).title : '';
   const [tabKey, setTab] = useState(() => {
-    const saved = p && p.plans.find(x => x.name === first);
-    const t = saved && (tabs.find(x => x.plans.some(y => y.id === first)) || tabs.find(x => x.partOf && x.partOf.test(saved.type || '')));
-    return t ? t.key : '';
+    const own = tabs.filter(t => t.slug === slug); if (!own.length) return '';
+    const first = chosen(own[0].p), saved = own[0].p.plans.find(x => x.name === first);
+    return (own.find(t => t.plans.some(x => x.id === first)) || own.find(t => saved && t.partOf && t.partOf.test(saved.type || '')) || own[0]).key;
   });
-  const [picks, setPicks] = useState(() => ({ [tabKey]: first }));   // tab → chosen plan, so each tab remembers its own
+  const [picks, setPicks] = useState(() => Object.fromEntries(tabs.map(t => [t.key, chosen(t.p)])));   // tab → chosen plan, so each tab remembers its own
   useEffect(() => {
     if (!title) return;
     const old = document.title; document.title = `${title} plans & prices in BDT · Orbix`;
@@ -84,8 +82,8 @@ export function ProductPage({ slug, p: product, site, loading, first, cid, onBac
     {loading ? <div className="ph-card" /> : <div className="empty">This product isn't available right now. Message us on WhatsApp and we'll help.</div>}</main>;
 
   const tab = tabs.find(x => x.key === tabKey) || tabs[0];
-  const plan = tab.plans.find(x => x.id === picks[tab.key]) || tab.plans.find(x => x.badge) || tab.plans[0];
-  const about = tabAbout(product, tab, plan, plan.saved);
+  const p = tab.p, site = siteOf(p), plan = tab.plans.find(x => x.id === picks[tab.key]) || tab.plans.find(x => x.badge) || tab.plans[0];
+  const about = tabAbout(p, tab, plan, plan.saved), inc = includedIn(plan, plan.saved);
   return (
     <main className="shell page pdp viewfade" style={productBrand(p.name).vars}>
       <div className="pdp-links">{back}{site && <a className="pdp-back" href={site} target="_blank" rel="noopener noreferrer">Official website <span aria-hidden="true">↗</span></a>}</div>
@@ -103,10 +101,14 @@ export function ProductPage({ slug, p: product, site, loading, first, cid, onBac
           </section>
         </div>
         <PlanDetails plan={plan} about={about} cid={cid} onOrder={() => onOrder(p, plan.saved)} />
-        {plan.terms.length > 0 && <section className="pdp-card pdp-in pdp-terms">
-          <h2>Terms and Conditions</h2>
-          <ol key={plan.terms === tab.plans[0].terms ? tab.key : plan.id} className="pdp-swap">{plan.terms.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ol>
-        </section>}
+        <div className="pdp-below">
+          {inc && <section className="pdp-card pdp-in"><h2>{inc.title}</h2>
+            <ul key={plan.id} className="ps-feats pdp-swap">{inc.items.map(f => <li key={f}><Tick />{f}</li>)}</ul></section>}
+          {plan.terms.length > 0 && <section className="pdp-card pdp-in pdp-terms">
+            <h2>Terms and Conditions</h2>
+            <ol key={plan.terms === tab.plans[0].terms ? tab.key : plan.id} className="pdp-swap">{plan.terms.map((x, i) => <li key={i}><Rich text={x} /></li>)}</ol>
+          </section>}
+        </div>
       </div>
     </main>);
 }

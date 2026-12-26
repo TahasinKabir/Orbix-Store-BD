@@ -4,13 +4,12 @@
 /* global money, brandMark */
 import { memo, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
-import { cardRows, planInfo } from './products-config.js';
+import { ANY_PLAN, cardRows, planInfo } from './products-config.js';
 import { askHref, customPriced, durText, minSeats, planAbout, planType, ProductLogo, WaIcon } from './shared.jsx';
 
 const SHOW_PLANS = 4;    // a product with more plans than this first shows FIRST_PLANS and a "more plans" button, so rows of cards stay even
 const FIRST_PLANS = 3;
 export const ON_REQUEST = 'On request';
-export const ANY_PLAN = [{ type: 'All plans', note: 'Ask for the latest options', isCustomPrice: true }];   // a product with no saved plans yet
 
 const ProductCover = memo(function ProductCover({ p, brand, onDetail }) {
   return (

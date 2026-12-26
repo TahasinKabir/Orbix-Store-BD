@@ -9,6 +9,7 @@
  *   subtitle  line under the name in the banner; without it the tagline and category from product-brands.js
  *   banner  glow = tint behind the ribbon, ribbon = [light, main, shade] of the ribbon; without it the brand's colours from
  *           product-brands.js, which also holds the button and tick colours
+ *   page    products that share one page: the slugs whose tabs it shows, each tab selling its own product. title = the banner's name then
  *   tabs    label     on the switcher (a single tab needs none)       pill   next to the name in the banner
  *           about     how a WhatsApp message names the tab
  *     plans   type      which saved plan (its plan type in Admin → Products)
@@ -18,6 +19,7 @@
  *             terms     numbered list; **bold**
  *             quick     the pop-up's small badges      sheet   its spec grid: [icon (plan-sheet.jsx), label, value, small line]
  *             (facts() below writes specs and sheet from one list; {time} works there too)
+ *             included  { title, items }: a list with ticks, instead of the features saved in admin
  *     cardRow name of the one row that stands for this tab's plans on the store's product card ("Starts from" the cheapest);
  *             without it the card lists each plan
  *     partOf  a saved plan that stands for the whole tab: a plan of this tab that isn't saved on its own yet shows "On request"
@@ -86,12 +88,19 @@ const single = (pill, plans) => [{ key: 'plans', pill, plans }];
 const INCLUDED = 'Included';
 const ADDRESS = name => `Your **billing address** is needed with your first ${name} order.`;
 
-// claude.com/pricing, claude.com/changelog/ultra-plan, support.claude.com (Max plan, Team plan)
-const CLAUDE_TERMS = ['Usage limits are set by Anthropic and vary with the model, chat length and file size.', ADDRESS('Claude')];
-const CLAUDE_CODE = ['code', 'Claude Code', INCLUDED];
-const CLAUDE_FIRST = ['spark', 'Priority Access', 'New models and features'];
-const TEAM_TOOLS = [CLAUDE_CODE, ['limit', 'Admin Tools', 'Central billing, SSO and admin controls'], ['search', 'Enterprise Search', INCLUDED]];
-// chatgpt.com/pricing, help.openai.com (ads)
+// Claude: the plan lists of claude.com/pricing as the owner sent them (Dec 27 2026; no Enterprise), and Max's 5x from support.claude.com
+const CLAUDE_LIMITS = 'Usage limits apply. How fast you reach a limit depends on the model you use, how long your chats are, and how large your files are.';
+const CLAUDE_TERMS = ['Whether you can use Claude Duet depends on the **country your plan is billed in**.', 'Anthropic can change its plans and limits.', ADDRESS('Claude')];
+const CLAUDE_MORE = { title: 'Everything in Pro, plus', items: ['Recommended for Claude Code and long-running tasks', 'Early access to advanced Claude features', 'Priority access at high traffic times'] };
+const TEAM_SIZE = ['seats', 'Team Size', '2 to 150 users'];
+const TEAM_ADMIN = ['limit', 'Admin', 'Central billing and SSO'];
+const TEAM = { quick: ['Claude Code', 'Admin controls'], terms: ['Usage limits apply, and they count for each seat.', ...CLAUDE_TERMS],
+  included: { title: "What's included", items: ['Claude Duet', 'Claude Code', 'Claude Design, Slides, and Docs', 'Claude Data and Motion', 'Claude Science', 'Connect Microsoft 365, @Claude, and more',
+    'Enterprise search across your organization', 'Central billing and administration', 'Single sign-on (SSO)', 'Admin controls for remote and local connectors',
+    'Enterprise deployment for the Claude desktop app', 'No model training on your content by default', 'Mix and match seat types'] } };
+const CLAUDE_PAGE = { title: 'Claude', page: ['claude', 'claude-team'] };
+// ChatGPT: Plus and Pro from OpenAI's upgrade page as the owner sent it (Dec 27 2026); Go from chatgpt.com/pricing and help.openai.com (ads)
+const GPT_DOTS = 'Dots have extended usage for a **limited time**.';
 const GPT_LIMITS = 'Usage limits are set by OpenAI and can change.';
 // one.google.com/about/google-ai-plans, gemini.google/subscriptions
 const GOOGLE_TERMS = ['Usage limits are set by Google. They refresh every 5 hours until a weekly limit is reached.'];
@@ -108,27 +117,37 @@ const spotify = (type, title, note, accounts, terms = []) => facts(type, title, 
 // elevenlabs.io/pricing
 const eleven = (type, title, credits, audio, cloning) => facts(type, title, `{time} · ${credits} credits`, [['spark', 'Credits', credits + ' per month'], ['sound', 'Audio Quality', ...audio], ['mic', 'Voice Cloning', cloning], ['limit', 'Commercial License', INCLUDED]],
   { named: 'ElevenLabs ' + title, quick: [credits + ' credits', 'Commercial use'] });
+export const ANY_PLAN = [{ type: 'All plans', note: 'Ask for the latest options', isCustomPrice: true }];   // a product with no saved plans yet
 const ANY = /^all plans$/i;   // stands in while a product has no saved plans
 
 export const productsConfig = {
-  claude: { match: /^claude$/i, tabs: single('For one person', [
-    facts(/^pro$/i, 'Pro', '{time} · Claude Code included', [['chart', 'Usage', 'More than Free', '5-hour and weekly limits'], CLAUDE_CODE, ['folder', 'Projects', INCLUDED], ['apps', 'Works With', 'Chrome and Microsoft 365']],
-      { named: 'Claude Pro', quick: ['Claude Code', 'Projects'], terms: CLAUDE_TERMS }),
-    facts(/^max( \(?5x\)?)?$/i, 'Max (5x)', '{time} · 5x Pro usage', [['chart', 'Usage', '5x Pro', 'every 5 hours and every week'], CLAUDE_CODE, CLAUDE_FIRST, ['folder', 'Everything in Pro', INCLUDED]],
-      { named: 'Claude Max (5x)', quick: ['5x Pro usage', 'Claude Code'], terms: CLAUDE_TERMS }),
-    facts(/^(ultra|max)( \(?20x\)?)$|^ultra$/i, 'Ultra (20x)', '{time} · Highest usage', [['chart', 'Usage', '10x Pro every week', 'The plan formerly called Max 20x'], ['time', '5-hour Limit', 'None', 'for verified accounts'], CLAUDE_CODE, CLAUDE_FIRST],
-      { named: 'Claude Ultra (20x)', quick: ['Highest usage', 'Claude Code'], terms: CLAUDE_TERMS }),
-  ]) },
-  'claude-team': { match: /^claude team$/i, tabs: single('Team plans', [
-    facts(/^team( \(per seat\))?$/i, 'Team (per seat)', '{time}', [['chart', 'Usage', '1.25x Pro per session', 'for each member, plus a weekly limit'], ['seats', 'Members', '2 or more'], ...TEAM_TOOLS],
-      { named: 'Claude Team', quick: ['Claude Code', 'Admin tools'], terms: CLAUDE_TERMS }),
-    ...['Team Max (5x)', 'Team Ultra'].map(t => facts(new RegExp('^' + t.replace(/[()]/g, '\\$&') + '$', 'i'), t, '{time}', TEAM_TOOLS, { named: 'Claude ' + t, quick: ['Claude Code', 'Admin tools'], terms: CLAUDE_TERMS })),
-  ]) },
+  claude: { match: /^claude$/i, ...CLAUDE_PAGE, tabs: [{ key: 'individual', label: 'Individual', pill: 'Individual', plans: [
+    facts(/^pro$/i, 'Pro', '{time} · Research, code, and organize', [['chart', 'Usage', 'Higher limits than Free'], ['spark', 'Best For', 'Research, code, and organize']],
+      { named: 'Claude Pro', quick: ['Claude Code', 'More models'], terms: [CLAUDE_LIMITS, ...CLAUDE_TERMS],
+        included: { title: 'Everything in Free, and', items: ['Claude Duet, a proactive agent for your best work', 'Claude Code directly in your codebase', 'Claude Data', 'Higher usage limits', 'Access to more Claude models'] } }),
+    facts(/^max( \(?5x\)?)?$/i, 'Max (5x)', '{time} · 5x Pro usage', [['chart', 'Usage', '5x Pro', 'every 5 hours and every week'], ['spark', 'Best For', 'Claude Code and long-running tasks']],
+      { named: 'Claude Max (5x)', quick: ['5x Pro usage', 'Priority access'], terms: [CLAUDE_LIMITS, ...CLAUDE_TERMS], included: CLAUDE_MORE }),
+    facts(/^(ultra|max)( \(?20x\)?)$|^ultra$/i, 'Ultra', '{time} · Up to 10x Pro usage', [['chart', 'Usage', 'Up to 10x Pro', 'every week'], ['time', '5-hour Limit', 'None', 'for verified accounts'], ['spark', 'Best For', 'Claude Code and long-running tasks']],
+      { named: 'Claude Ultra', quick: ['Up to 10x Pro usage', 'Priority access'], terms: [CLAUDE_LIMITS, 'The 5-hour limit is removed only for **verified accounts**.', ...CLAUDE_TERMS],
+        included: { ...CLAUDE_MORE, items: ['Up to 10x Pro usage every week', ...CLAUDE_MORE.items] } }),
+  ] }] },
+  // Team Max and Team Ultra: how they match Anthropic's Standard and Premium seats is the owner's to say, so no usage is written for them
+  'claude-team': { match: /^claude team$/i, ...CLAUDE_PAGE, tabs: [{ key: 'team', label: 'Team', pill: 'Team · 2 to 150 users', plans: [
+    facts(/^team( \(per seat\))?$/i, 'Team (per seat)', '{time}', [['chart', 'Usage', 'More than Pro', 'for each seat'], TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team', ...TEAM }),
+    facts(/^team max( \(?5x\)?)?$/i, 'Team Max (5x)', '{time}', [TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team Max (5x)', ...TEAM }),
+    facts(/^team ultra$/i, 'Team Ultra', '{time}', [TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team Ultra', ...TEAM }),
+  ] }] },
   chatgpt: { match: /^chat\s*gpt$/i, tabs: single('Individual plans', [
     facts(/^(gpt |chatgpt )?go$/i, 'GPT Go', '{time} · More than Free', [['chat', 'Text Chats', 'Unlimited', 'Abuse guardrails apply'], ['image', 'Uploads & Images', 'More than Free'], ['spark', 'Memory', 'Longer than Free'], ['screen', 'Ads', 'May include ads']],
       { named: 'ChatGPT Go', quick: ['More chats', 'More images'], terms: [GPT_LIMITS, 'OpenAI may show **ads** on the Go plan.', ADDRESS('ChatGPT')] }),
-    facts(/^(gpt |chatgpt )?plus$/i, 'GPT Plus', '{time} · Advanced reasoning', [['spark', 'Models', 'Advanced reasoning'], ['search', 'Deep Research', 'Expanded'], ['image', 'Uploads & Images', 'More than Go'], ['code', 'Codex', 'Expanded access', 'Desktop, web and mobile'], ['chat', 'Memory & Context', 'Expanded'], ['screen', 'Ads', 'No ads']],
-      { named: 'ChatGPT Plus', quick: ['Advanced reasoning', 'Codex', 'No Ads'], terms: [GPT_LIMITS, ADDRESS('ChatGPT')] }),
+    facts(/^(gpt |chatgpt )?plus$/i, 'GPT Plus', '{time} · Advanced capabilities', [['spark', 'Models', 'Advanced', 'for complex tasks'], ['cloud', 'Storage', '20 GB', 'with expanded memory'], ['code', 'Codex', INCLUDED, 'to automate coding'], ['screen', 'Ads', 'No ads']],
+      { named: 'ChatGPT Plus', quick: ['Advanced models', 'Codex', 'No Ads'], terms: [GPT_LIMITS, GPT_DOTS, ADDRESS('ChatGPT')],
+        included: { title: "What's included", items: ['Advanced models for complex tasks', 'Dots, your proactive assistant', 'Higher quality image creation', 'Agentic actions across apps and files', 'Codex to automate coding',
+          'Expanded memory and 20 GB of storage', 'Larger projects to organize your work', 'Tools for personal finance and data analysis', 'No ads'] } }),
+    // Not sold yet: shows by itself once "GPT Pro" is saved in admin. These are the facts of OpenAI's $100 level (it also has 200 and 500)
+    facts(/^(gpt |chatgpt )?pro$/i, 'GPT Pro', '{time} · Frontier intelligence', [['spark', 'Models', 'Most capable', "OpenAI's frontier Pro model"], ['cloud', 'Storage', '100 GB', 'with maximum memory'], ['chart', 'Usage', 'More than Plus', 'every week'], ['screen', 'Ads', 'No ads']],
+      { named: 'ChatGPT Pro', quick: ['Frontier Pro model', '100 GB', 'No Ads'], terms: [GPT_LIMITS, GPT_DOTS, ADDRESS('ChatGPT')],
+        included: { title: "What's included", items: ["OpenAI's most capable frontier Pro model", 'Dots that can take on more', 'More weekly usage than Plus', 'Maximum memory and 100 GB of storage', 'Early access to new tools and models', 'No ads'] } }),
   ]) },
   gemini: { match: /^(gemini|google ai)/i, tabs: single('Google AI plans', [
     facts(/^google ai plus$/i, 'Google AI Plus', '{time} · 400 GB storage', [['chart', 'Gemini Usage', '2x Free'], storage('400 GB'), ['spark', 'Deep Research', INCLUDED], ['folder', 'Gemini in Gmail', INCLUDED]], { quick: ['2x Free usage', '400 GB'], terms: GOOGLE_TERMS }),
@@ -208,6 +227,15 @@ const pageOf = name => Object.entries(productsConfig).find(([, c]) => c.match.te
 /** '/products/netflix' for a product that has a page, else '' */
 export const productPath = name => { const f = pageOf(name); return f ? '/products/' + f[0] : ''; };
 
+/** Every tab of a page with the product it sells (p), also when the page is shared by several products */
+export function pageTabs(slug, catalog) {
+  return (productsConfig[slug].page || [slug]).flatMap(s => {
+    const cfg = productsConfig[s], p = catalog.find(x => cfg.match.test(String(x.name || '').trim()));
+    return p ? productTabs(cfg, p.plans.length ? p : { ...p, plans: ANY_PLAN }).map(t => ({ ...t, slug: s, p })) : [];   // nothing saved yet: one "on request" plan
+  });
+}
+/** What a plan includes: { title, items } or null */
+export const includedIn = (def, saved) => def && def.included || (saved && saved.features && saved.features.length ? { title: "What's included", items: saved.features } : null);
 /** The page's tabs with each plan joined to its saved plan. saved = the catalog plan (null = not saved on its own: ask for the price).
  *  A type sold for several lengths gives one row per length. Tabs with nothing to sell are left out. */
 export function productTabs(cfg, p) {
@@ -246,7 +274,7 @@ export function cardRows(p, plans) {
 }
 /** "Shared Screens · TV Plan" for a saved plan at checkout; '' when the product has no page or the plan isn't on it */
 export function planOnPage(p, saved) {
-  const x = planInfo(p, saved); return x ? (x.tab.label ? x.tab.label + ' · ' : '') + x.def.title : '';
+  const x = planInfo(p, saved); return x ? (x.tab.label && !x.def.title.startsWith(x.tab.label) ? x.tab.label + ' · ' : '') + x.def.title : '';
 }
 /** Index of the plan a product opens on: the first one with a badge written here ("Most Popular"), else the first plan */
 export const firstPlan = p => Math.max(0, p.plans.findIndex(x => { const f = planInfo(p, x); return f && f.def.badge; }));
