@@ -6,8 +6,8 @@ import { productBrand } from './product-brands.js';
 import { Tick } from './plan-sheet.jsx';
 import { planWords, ProductPlanRow, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
 import { PlanOptions } from './plan-options.jsx';
-import { vatNote, includedIn, pageTabs, productsConfig } from './products-config.js';
-import { askHref, durText, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
+import { badgeOf, vatNote, includedIn, pageTabs, productsConfig } from './products-config.js';
+import { askHref, customPriced, durText, ProductLogo, Rich, Seg, WaIcon } from './shared.jsx';
 
 const NO_PRICE = { months: 1, isCustomPrice: true };   // a plan with no saved price yet
 
@@ -84,7 +84,7 @@ export function ProductPage({ slug, catalog, siteOf, loading, chosen, cid, opts,
     {loading ? <div className="ph-card" /> : <div className="empty">This product isn't available right now. Message us on WhatsApp and we'll help.</div>}</main>;
 
   const tab = tabs.find(x => x.key === tabKey) || tabs[0];
-  const p = tab.p, site = siteOf(p), plan = tab.plans.find(x => x.id === picks[tab.key]) || tab.plans.find(x => x.badge) || tab.plans[0];
+  const p = tab.p, site = siteOf(p), plan = tab.plans.find(x => x.id === picks[tab.key]) || tab.plans.find(x => badgeOf(x, x.saved) && !customPriced(x.saved)) || tab.plans[0];
   const about = tabAbout(p, tab, plan, plan.saved), inc = includedIn(plan, plan.saved);
   return (
     <main className="shell page pdp viewfade" style={productBrand(p.name).vars}>

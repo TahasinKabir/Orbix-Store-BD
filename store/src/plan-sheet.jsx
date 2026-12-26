@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { productBrand } from './product-brands.js';
 import { ON_REQUEST, SubscriptionAction, SubscriptionSummary, tabAbout } from './product-card.jsx';
 import { PlanOptions } from './plan-options.jsx';
-import { ANY_PLAN, includedIn, firstPlan, cardRows, planInfo, vatNote } from './products-config.js';
+import { ANY_PLAN, badgeOf, includedIn, firstPlan, cardRows, planInfo, vatNote } from './products-config.js';
 import { customPriced, durText, holdClass, minSeats, planAbout, planType, ProductLogo, reducedMotion, Rich, Seg } from './shared.jsx';
 
 /* ------------------------------ motion ------------------------------ */
@@ -146,10 +146,10 @@ export const Tick = () => <svg viewBox="0 0 20 20" width="16" height="16" fill="
 /** What the pop-up shows for a plan */
 function sheetWords(p, plan, brand) {
   const info = planInfo(p, plan), seats = minSeats(plan);
-  if (info) return { name: info.def.named || info.def.title, pill: info.tab.pill, quick: [...(info.def.quick || []), ...(plan.badge && !info.def.badge ? [plan.badge] : [])],
+  if (info) return { name: info.def.named || info.def.title, pill: info.tab.pill, badge: badgeOf(info.def, plan), quick: info.def.quick || [],
     specs: (info.def.sheet || []).map(r => r.map(v => v && v.replace('{time}', durText(plan.months)))), terms: info.def.terms || [], about: tabAbout(p, info.tab, info.def, plan) };
   const none = !p.plans.length, name = none ? brand.title : planType(plan);
-  return { name, pill: none ? brand.category || p.category : name === brand.title ? durText(plan.months) : brand.title, quick: plan.badge ? [plan.badge] : [], terms: [], about: planAbout(p, none ? null : plan),
+  return { name, pill: none ? brand.category || p.category : name === brand.title ? durText(plan.months) : brand.title, badge: badgeOf(null, plan), quick: [], terms: [], about: planAbout(p, none ? null : plan),
     specs: none ? [] : [['time', 'Duration', durText(plan.months)],
       ...(plan.perSeat ? [['tag', 'Price per seat', customPriced(plan) ? ON_REQUEST : money(plan.price)], ['seats', 'Minimum', seats + (seats === 1 ? ' seat' : ' seats')]] : [])] };
 }
@@ -190,7 +190,7 @@ export function PlanSheet({ p, k, cid, opts, onOpts, onClose, onPick, onOrder })
           <span className="ps-grip" aria-hidden="true" />
           <div className="ps-head">
             <span className="ps-logo" aria-hidden="true"><ProductLogo name={x.name} image={x.image} /></span>
-            <div className="ps-id"><h2 id="psTitle">{w.name} Details</h2><span className="ps-pill">{w.pill}</span></div>
+            <div className="ps-id"><h2 id="psTitle">{w.name} Details</h2><span className="ps-pill">{w.pill}</span>{w.badge && <em className="pdp-badge">{w.badge}</em>}</div>
             <button type="button" className="ps-x" aria-label="Close" onClick={onClose}>
               <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg></button>
           </div>

@@ -3696,7 +3696,7 @@
           <label><input type="checkbox" data-po="isCustomPrice" ${pl.isCustomPrice ? 'checked' : ''}> Ask for price <span class="muted">(store shows "Ask on WhatsApp")</span></label>
           <label><input type="checkbox" data-po="perSeat" ${pl.perSeat ? 'checked' : ''}> Price per seat</label>
           ${pl.perSeat ? `<label>Min. seats <input data-pk="minQuantity" type="number" min="1" max="100" step="1" value="${esc(pl.minQuantity || 2)}"></label>` : ''}
-          <label>Badge <input data-pk="badge" class="po-badge" maxlength="20" value="${esc(pl.badge || '')}" placeholder="e.g. Popular"></label>
+          <label>Badge <input data-pk="badge" class="po-badge" maxlength="20" value="${esc(pl.badge || '')}" placeholder="e.g. Most Popular"></label>
           <label class="po-feats">Features <span class="muted">(one per line, shown with ticks on the store)</span>
             <textarea data-pk="features" rows="2" placeholder="30k credits/mo">${esc((pl.features || []).join('\n'))}</textarea></label>
         </div></div>`; }).join('') + `<datalist id="planTypes">${[...new Set(PLAN_TYPES.concat(...D.products.map(x => x.plans.map(planType))))].map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;

@@ -4,7 +4,7 @@
 /* global money, brandMark */
 import { memo, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
-import { ANY_PLAN, cardRows, planInfo, vatNote } from './products-config.js';
+import { ANY_PLAN, badgeOf, cardRows, planInfo, vatNote } from './products-config.js';
 import { orderSum } from './plan-options.jsx';
 import { askHref, customPriced, durText, minSeats, planAbout, planType, ProductLogo, WaIcon } from './shared.jsx';
 
@@ -43,13 +43,13 @@ export function ProductPlanRow({ plan, title, note, badge, vat, from, group, on,
 }
 
 /** A plan's name, small line and badge as written in products-config.js: the same on the card and on the product's page */
-export const planWords = (def, plan) => ({ title: def.title, badge: def.badge || plan.badge, note: def.note.replace('{time}', durText(plan.months)) });
+export const planWords = (def, plan) => ({ title: def.title, badge: badgeOf(def, plan), note: def.note.replace('{time}', durText(plan.months)) });
 /** How a WhatsApp message names a plan of a tab: "Netflix Shared Screens (TV Plan)", "Prime Video (3 months)" */
 export const tabAbout = (p, tab, def, plan) => tab.about ? `${productBrand(p.name).title} ${tab.about} (${def.title})` : planAbout(p, p.plans.length ? plan : null);
 /** The words of a card row; a plan that isn't in products-config.js keeps its saved ones */
 const rowWords = (p, plan, r) => {
   if (r.count > 1) return { title: r.title, from: true, note: `${durText(plan.months)} · ${r.count} plans` };
-  const info = planInfo(p, plan); return info ? planWords(info.def, plan) : { badge: plan.badge };
+  const info = planInfo(p, plan); return info ? planWords(info.def, plan) : { badge: badgeOf(null, plan) };
 };
 function SubscriptionPlanSelector({ p, title, plans, rows, k, onPick, onOpen }) {
   const id = useId(), [all, setAll] = useState(false);

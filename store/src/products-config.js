@@ -292,8 +292,10 @@ export function cardRows(p, plans) {
 export function planOnPage(p, saved) {
   const x = planInfo(p, saved); return x ? (x.tab.label && !x.def.title.startsWith(x.tab.label) ? x.tab.label + ' · ' : '') + x.def.title : '';
 }
-/** Index of the plan a product opens on: the first one with a badge written here ("Most Popular"), else the first plan */
-export const firstPlan = p => Math.max(0, p.plans.findIndex(x => { const f = planInfo(p, x); return f && f.def.badge; }));
+/** A plan's badge: the one written here, else the one saved in admin. "Popular" always reads "Most Popular". */
+export const badgeOf = (def, saved) => { const b = def && def.badge || saved && saved.badge || ''; return /popular/i.test(b) ? 'Most Popular' : b; };
+/** Index of the plan a product opens on: the first one with a badge, else the first plan. A badged plan without a fixed price is skipped. */
+export const firstPlan = p => Math.max(0, p.plans.findIndex(x => Number(x.price) > 0 && !x.isCustomPrice && badgeOf((planInfo(p, x) || {}).def, x)));
 /** "+ 15% VAT" beside a plan's price, wording only (no total or invoice uses it); '' for most plans */
 export const vatNote = (p, saved) => { const f = p && planInfo(p, saved); return f && f.def.vat ? `+ ${f.def.vat}% VAT` : ''; };
 /** { tab, def }: what this file says about a saved plan, or null */

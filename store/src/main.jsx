@@ -15,7 +15,7 @@ import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
 import { productTitle } from './product-brands.js';
-import { firstPlan, planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
+import { badgeOf, firstPlan, planOnPage, productPath, productsConfig, sortProducts, storePlans } from './products-config.js';
 import { askHref, customPriced, durText, holdClass, Html, Ico, minSeats, planAbout, planType, ProductLogo, reducedMotion, Seg, wa, WaIcon } from './shared.jsx';
 import { Button, Glass, Input, SearchField, SegmentedControl, Select, Sheet } from 'glisse';
 
@@ -45,7 +45,7 @@ const OFFICIAL_PLANS = [
 ];
 const plansUrl = p => { const m = OFFICIAL_PLANS.find(([re]) => re.test(p.name || '')); return m ? m[1] : p.url || ''; };
 /** Plan badge ("Popular") and the selected plan's feature list with ticks */
-const PlanBadge = ({ pl }) => pl && pl.badge ? <span className="pbadge">{pl.badge}</span> : null;
+const PlanBadge = ({ pl }) => pl && pl.badge ? <span className="pbadge">{badgeOf(null, pl)}</span> : null;
 const PlanFeats = ({ pl }) => pl && pl.features && pl.features.length ? <ul className="pfeats" aria-label={planType(pl) + ' features'}>
   {pl.features.map((f, i) => <li key={i}><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="m5 10.5 3.2 3L15 6.5" /></svg>{f}</li>)}</ul> : null;
 const planPrice = pl => customPriced(pl) ? 'Ask' : money(pl.price) + (pl.perSeat ? '/seat' : '');
@@ -496,7 +496,7 @@ function ProfileMenu({ me, onMyOrders, onLogout }) {
 const CAR_MS = 2900;   // each card holds still for 2s in the middle, plus the 0.9s ease-in-out slide
 const carFrom = p => { const pl = (p.plans || []).filter(x => !customPriced(x) && Number(x.price) > 0).sort((a, b) => a.price * minSeats(a) - b.price * minSeats(b))[0];
   return pl ? { price: pl.price * minSeats(pl), perSeat: pl.perSeat, months: Number(pl.months) || 1 } : null; };
-const carTag = p => { const b = (p.plans || []).map(x => x.badge).find(Boolean); return b || (catKey(p.category) === 'AI' ? 'AI' : catKey(p.category) === 'OTT' ? 'Streaming' : p.category || ''); };
+const carTag = p => { const b = (p.plans || []).map(x => badgeOf(null, x)).find(Boolean); return b || (catKey(p.category) === 'AI' ? 'AI' : catKey(p.category) === 'OTT' ? 'Streaming' : p.category || ''); };
 function HeroCarousel({ items, onOpen }) {
   const n = items.length;
   const [cur, setCur] = useState(0);
