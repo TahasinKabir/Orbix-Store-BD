@@ -48,6 +48,8 @@ Existing admin passwords keep working: the password hashes are copied as they ar
 | `SMTP_USER` | the Gmail address emails are sent from |
 | `SMTP_PASS` | a Gmail **app password** (Google Account → Security → 2-Step Verification → App passwords) |
 | `SMTP_FROM` | optional: a different "from" address that your Gmail is allowed to send as |
+| `OTP_PHONE` | optional: name of the SMS / WhatsApp service that sends login codes (see `lib/otp-senders.js`) |
+| `OTP_SECRET` | optional: key for login codes; without it one is made from `DATABASE_URL` |
 | `APP_TIMEZONE` | optional, default `Asia/Dhaka` |
 
 3. Click **Deploy**. Open `https://<project>.vercel.app/healthz` — it should say `{"ok":true}`.

@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.13';
+const SERVER_VERSION = '4.14';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -445,7 +445,7 @@ function registerCustomer(form) {
   if (!form.agreePolicy) throw new Error('Please read and accept the Policy & Rules.');
   const res = withLock_(function () {
     const rows = readRows_(SHEETS.CUSTOMERS);
-    if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
+    if (registered_(rows, data)) return { existing: true };
     const cid = nextCid_(rows);
     if (!data.avatar) data.avatar = avatarFor_(data.gender, cid);
     appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, referId: newReferId_(data, rows), product: p.name + ' — ' + plan.name, registeredAt: new Date(),
@@ -462,12 +462,17 @@ function registerCustomer(form) {
 }
 
 /** Sign-up without an order: saves the customer and returns the new CID. No product request is made. */
+/** The phone number or the email already has an account. The page never says which of the two, or whose it is. Login codes go to the email,
+ *  so two new accounts can't share one. */
+function registered_(rows, data) {
+  return rows.some(function (r) { return normalizePhone_(r.whatsapp) === data.whatsapp || String(r.email || '').trim().toLowerCase() === data.email; });
+}
 function registerAccount_(form) {
   if (form.gender !== 'Male' && form.gender !== 'Female') throw new Error('Select your gender.');
   const data = validateCustomer_(form, {});
   const res = withLock_(function () {
     const rows = readRows_(SHEETS.CUSTOMERS);
-    if (rows.some(function (r) { return r.whatsapp === data.whatsapp; })) return { existing: true };
+    if (registered_(rows, data)) return { existing: true };
     const cid = nextCid_(rows);
     if (!data.avatar) data.avatar = avatarFor_(data.gender, cid);
     appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, referId: newReferId_(data, rows), product: '', registeredAt: new Date(),
@@ -569,7 +574,8 @@ function assignMissingOrderIds_() {
 function setCustomerAvatar(cidInput, avatar) {
   const cid = normCid_(cidInput);
   const c = cid && findBy_(SHEETS.CUSTOMERS, 'cid', cid);
-  if (!c) throw new Error('Customer not found.');
+  if (!c) throw new Error(otpPolicy_().all ? NEEDS_CODE_ : 'Customer not found.');
+  guardCustomer_(c);
   const a = validAvatar_(avatar, c.gender);
   if (!a) throw new Error('Pick one of the avatars shown.');
   updateRow_(SHEETS.CUSTOMERS, cid, { avatar: a });
@@ -585,10 +591,53 @@ function needsAddress_(productName) {
  * Existing customer: CID → whole profile + purchase history by month.
  * Money amounts are NOT sent unless CONFIG.SHOW_AMOUNTS_TO_CUSTOMER is true.
  */
+/* Login codes (lib/otp.js). app_settings OTP says who needs one: nobody, the demo numbers, or everyone. customerSession_ = what this
+ * browser has confirmed with a code, { phone } or { cid, email }; the website fills it in for every request (lib/runtime.js). */
+const NEEDS_CODE_ = 'Log in with a code first. This account is protected.';   // the store and lib/otp.js know it by its first words
+function customerSession_() { return {}; }
+function sessionOpens_(c) {   // same rule as opens() in lib/otp.js
+  const s = customerSession_();
+  return s.phone ? s.phone === otpPhone_(c.whatsapp) : !!s.email && s.cid === c.cid && s.email === String(c.email || '').trim().toLowerCase();
+}
+function otpPolicy_() {
+  let o = {}; try { o = JSON.parse(getProp_('OTP') || '{}') || {}; } catch (e) {}
+  return { all: o.mode === 'all', numbers: o.mode === 'demo' && o.numbers ? o.numbers : [] };
+}
+/** 015…, 15…, 88015…, +88015…, 0088015… → 88015…; '' when it is not a Bangladeshi mobile number. Same rule as phoneOf in lib/otp.js. */
+function otpPhone_(v) {
+  const m = String(v || '').replace(/\D/g, '').match(/^(?:00)?(?:88)?0?(1[3-9]\d{8})$/);
+  return m ? '880' + m[1] : '';
+}
+function codeNeeded_(phone) {   // for this number, before asking who is looking
+  const p = otpPolicy_(), d = otpPhone_(phone);
+  return p.all || (!!d && p.numbers.indexOf(d) >= 0);
+}
+function guardCustomer_(c) { if (codeNeeded_(c.whatsapp) && !sessionOpens_(c)) throw new Error(NEEDS_CODE_); return c; }
+/** Where a login code can go: { needed, exists, cid, phone, email }, only what is saved on the account. Never sent to the browser. */
+function otpTarget_(who, by) {
+  const p = by === 'phone' ? otpPhone_(who) : '';
+  if (by === 'phone' && !p) throw new Error('Enter a valid Bangladesh mobile number (01XXXXXXXXX).');
+  let hits = [];
+  if (p) hits = readRows_(SHEETS.CUSTOMERS).filter(function (c) { return otpPhone_(c.whatsapp) === p; });
+  else { try { hits = matchCustomers_(who, by); } catch (e) { if (!/^No customer found/.test(e.message)) throw e; } }
+  const c = hits.filter(function (x) { return codeNeeded_(x.whatsapp); })[0], email = c ? String(c.email || '').trim().toLowerCase() : '';
+  return { needed: !!c || codeNeeded_(p), exists: !!c, cid: c ? c.cid : '', phone: c ? otpPhone_(c.whatsapp) : p, email: EMAIL_RX_.test(email) ? email : '' };
+}
 /** My Orders: find the customer by CID, phone number or email. `by` is 'cid' | 'phone' | 'email' (blank = detect). */
 function findCustomerForLookup_(input, by) { return findCustomersForLookup_(input, by)[0]; }
-/** Same, but every match: a family or shop can share one phone number or email. Throws when there is none. */
+/** Same, but every match: a family or shop can share one phone number or email. Throws when there is none, and when an account needs a
+ *  login code this browser hasn't given. Public functions must find customers here, or call guardCustomer_ themselves. */
 function findCustomersForLookup_(input, by) {
+  let hits;
+  try { hits = matchCustomers_(input, by); }
+  catch (e) {   // the same answer as for an account that needs a code, so it doesn't tell which numbers have one
+    if (/^No customer found/.test(e.message) && codeNeeded_(by === 'phone' || !by ? input : '')) throw new Error(NEEDS_CODE_);
+    throw e;
+  }
+  const mine = hits.filter(sessionOpens_);
+  return mine.length ? mine : hits.map(guardCustomer_);
+}
+function matchCustomers_(input, by) {
   const raw = clean_(input);
   if (!raw || /^CID-?$/i.test(raw)) throw new Error('Please enter your CID, phone number or email.');
   if (!by) by = raw.indexOf('@') >= 0 ? 'email' : (!/^cid/i.test(raw) && raw.replace(/\D/g, '').length >= 10 ? 'phone' : 'cid');
@@ -2743,7 +2792,7 @@ function findCompany_(input) {
   const isPhone = !/^cid/i.test(raw) && raw.replace(/\D/g, '').length >= 10;
   let c;
   try { c = findCustomerForLookup_(raw, isPhone ? 'phone' : 'cid'); }
-  catch (e) { throw new Error('No company found with that ' + (isPhone ? 'phone number' : 'CID') + '. Check it or ask us on WhatsApp.'); }
+  catch (e) { if (e.message === NEEDS_CODE_) throw e; throw new Error('No company found with that ' + (isPhone ? 'phone number' : 'CID') + '. Check it or ask us on WhatsApp.'); }
   if (String(c.type) !== 'Company') throw new Error(c.cid + ' is a personal account, not a company. Use New User, or ask us on WhatsApp.');
   return c;
 }

@@ -208,7 +208,8 @@ app.post(['/api', '/exec'], async (req, res) => {
       const { result } = await withStore(s => withDash(s, fn, body.args), baseUrl(req));
       out = { ok: true, result: result.result, dash: result.dash };
     } else {
-      const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => call(s, fn, body.args), baseUrl(req));
+      const session = fn.startsWith('admin') ? null : await otp.session(req);   // what this visitor confirmed with a login code
+      const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => { s.session = session; return call(s, fn, body.args); }, baseUrl(req));
       out = { ok: true, result };
     }
   } catch (e) {
@@ -217,6 +218,19 @@ app.post(['/api', '/exec'], async (req, res) => {
   }
   res.set('Cache-Control', 'no-store').json(out);
 });
+
+/* Customer login codes: /api/otp for the store, /api/admin-otp for Settings → Login codes (lib/otp.js) */
+const otp = require('./lib/otp')({ jsonBody, adminSession, limitVisitor });
+app.use('/api/otp', otp.pub);
+app.use('/api/admin-otp', otp.adm);
+/** True when this customer needs a login code and the visitor hasn't given it. For routes that don't go through Code.gs (guardCustomer_ there). */
+async function lockedFor(req, cid) {
+  const { mode, numbers } = await otp.settings();
+  if (mode === 'off') return false;
+  const { rows } = await getPool().query('SELECT cid, whatsapp, email FROM customers WHERE cid = $1', [cid]);
+  if (mode === 'demo' && !(rows.length && numbers.includes(otp.phoneOf(rows[0].whatsapp)))) return false;
+  return !rows.length || !otp.opens(await otp.session(req), rows[0]);
+}
 
 /* Fingerprint / Face ID sign-in for admins (passkeys) */
 app.use('/api/passkey', (req, res, next) => require('./lib/passkeys').router(req, res, next));   // its library loads on first use, not on every start
@@ -241,7 +255,8 @@ const LIVE_SQL = `SELECT
     (SELECT string_agg(t.request_id || t.status || t.invoice_id, '|' ORDER BY t.request_id) FROM requests t WHERE t.promo_type = 'code' AND t.promo_cid = $1),
     (SELECT string_agg(t.invoice_id || t.status, '|' ORDER BY t.invoice_id) FROM invoices t WHERE t.promo_type = 'code' AND t.promo_cid = $1),
     (SELECT string_agg(t::text, '|' ORDER BY t.coupon_id) FROM coupons t WHERE position('"' || $1 || '"' IN t.cids_json) > 0),
-    $2::text)) END AS account`;
+    $2::text)) END AS account,
+  CASE WHEN $1 = '' THEN '' ELSE coalesce((SELECT t.value FROM app_settings t WHERE t.key = 'OTP'), '') END AS otp`;
 async function liveHashes(cid) {
   const d = new Date(), today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();   // TZ = Asia/Dhaka
   return (await getPool().query(LIVE_SQL, [cid, today])).rows[0];
@@ -253,6 +268,7 @@ app.get('/api/live', async (req, res) => {
     const cid = String(req.query.cid || '').trim().toUpperCase().slice(0, 40);
     await maybePurge();
     const h = await liveHashes(cid);
+    if (h.account && h.otp && await lockedFor(req, cid)) h.account = null;
     let build = ''; try { build = storeBundle().v; } catch (e) {}   // open pages reload themselves when this changes
     res.json({ ok: true, products: h.products, reviews: h.reviews, sales: h.sales, config: h.config, account: h.account, build });
   } catch (e) { console.error('[live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
@@ -311,7 +327,7 @@ app.get('/api/live-sales', async (req, res) => {
 });
 
 /* ------------------------- admin notifications -------------------------
- * GET /api/admin-live           →  {"ok":true,"v":<newest log id>,"issues":<newest Issue Tracker revision>,"issueCount":<issues left>}   polled by the admin panel every few seconds
+ * GET /api/admin-live           →  {"ok":true,"v":<newest log id>,"issues":<newest Issue Tracker revision>,"issueCount":<issues left>,"code":<newest login code waiting>}   polled by the admin panel every few seconds
  * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60 plus the newest 100 chat messages, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
@@ -329,8 +345,8 @@ app.get('/api/admin-live', async (req, res) => {
   try {
     if (!(await adminSession(req, res))) return;
     await maybePurge();
-    const { rows } = await getPool().query('SELECT (SELECT coalesce(max(id), 0) FROM activity_log)::text AS v, (SELECT coalesce(max(rev), 0) FROM issues)::int AS issues, (SELECT count(*) FROM issues)::int AS n');
-    res.json({ ok: true, v: rows[0].v, issues: rows[0].issues, issueCount: rows[0].n });
+    const { rows } = await getPool().query('SELECT (SELECT coalesce(max(id), 0) FROM activity_log)::text AS v, (SELECT coalesce(max(rev), 0) FROM issues)::int AS issues, (SELECT count(*) FROM issues)::int AS n, (SELECT coalesce(max(id), 0) FROM login_codes WHERE sealed <> \'\' AND expires_at > now())::int AS code');
+    res.json({ ok: true, code: rows[0].code, v: rows[0].v, issues: rows[0].issues, issueCount: rows[0].n });
   } catch (e) { console.error('[admin-live] ' + e.message); res.status(500).json({ ok: false, error: 'unavailable' }); }
 });
 app.get('/api/admin-notifications', async (req, res) => {
@@ -346,6 +362,15 @@ app.get('/api/admin-notifications', async (req, res) => {
 
 /* Issue Tracker: store page /issues and the admin panel's Issues tab (lib/issues.js) */
 const issues = require('./lib/issues')({ jsonBody, adminSession, limitVisitor });
+// A personal chat starts from a CID alone, and its answer holds the customer's number
+app.post('/api/issues/chat', async (req, res, next) => {
+  try {
+    await ensureSchema();
+    req.body = await jsonBody(req, 4.3e6);
+    if (!(await lockedFor(req, String(req.body.cid || '').slice(0, 40)))) return next();
+    res.set('Cache-Control', 'no-store').status(401).json({ ok: false, error: 'Log in with a code first. This account is protected.' });
+  } catch (e) { console.error('[issues] ' + e.message); res.status(500).json({ ok: false, error: 'Something went wrong. Please try again.' }); }
+});
 app.use('/api/issues', issues.pub);
 app.use('/api/admin-issues', issues.adm);
 

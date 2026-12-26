@@ -507,11 +507,49 @@
     try {
       const r = await fetch('/api/admin-live', { headers: { 'X-Admin-Token': TOKEN }, cache: 'no-store' }).then(x => x.json());
       if (!r || !r.ok) return;
+      if ((r.code || 0) !== OTP.id) otpPull(r.code || 0);
       if (r.issues > ISS.v || (ISS.ready && r.issueCount !== ISS.map.size)) issPull();   // something new, or something deleted
       if (r.v !== NF.v) { const first = NF.v === null; NF.v = r.v; await nfPull(!first); }
       else if (NF.stale) nfRefreshData();
     } catch (e) { /* offline for a moment: try again on the next tick */ }
     finally { NF.busy = false; }
+  }
+  /* ---- customer login codes (lib/otp.js) ----
+   * On "Demo", a code that can't be emailed is shown here to signed-in admins, on any tab, until it is used or runs out. */
+  const OTP = { id: 0, timer: null };
+  const otpReq = body => fetch('/api/admin-otp', { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': TOKEN }, cache: 'no-store', body: body ? JSON.stringify(body) : undefined })
+    .then(r => r.json(), () => { throw new Error('Cannot reach the server. Check your internet connection.'); }).then(d => { if (!d.ok) throw new Error(d.error || 'Server error.'); return d; });
+  async function otpPull(id){
+    OTP.id = id; clearInterval(OTP.timer); $('#otpBox')?.remove();
+    if (!id) return;
+    let d; try { d = await otpReq(); } catch (e) { OTP.id = 0; return; }
+    const c = d.codes[0]; if (!c || OTP.id !== id) return;
+    const end = Date.now() + c.left * 1000, box = document.createElement('div');
+    box.id = 'otpBox'; box.setAttribute('role', 'status');
+    box.innerHTML = `<div class="otp-h"><b>Customer login code</b><button type="button" class="otp-x" aria-label="Hide">×</button></div>
+      <div class="otp-c">${esc(c.code)}</div><div class="otp-s">${esc(c.phone ? '0' + c.phone.slice(3) : '')} · <span></span></div>${c.note ? `<div class="otp-s">${esc(c.note)}, so the code is shown here.</div>` : ''}`;
+    $('.otp-x', box).onclick = () => { clearInterval(OTP.timer); box.remove(); };
+    const tick = () => { const s = Math.ceil((end - Date.now()) / 1000); if (s <= 0) { clearInterval(OTP.timer); return box.remove(); } $('.otp-s span', box).textContent = 'works for ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+    tick(); document.body.appendChild(box); OTP.timer = setInterval(tick, 1000);
+  }
+  /** Settings → Login codes */
+  async function otpCard(){
+    const el = $('#otpList'); if (!el) return;
+    let d; try { d = await otpReq(); } catch (e) { el.innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; return; }
+    const dis = d.main ? '' : 'disabled', email = d.ways.includes('email');
+    const opt = (v, t, sub, off) => `<label class="otp-o${off ? ' off' : ''}"><input type="radio" name="otpMode" value="${v}" ${d.mode === v ? 'checked' : ''} ${dis || off ? 'disabled' : ''}><span><b>${t}</b><small>${sub}</small></span></label>`;
+    el.innerHTML = `<form id="otpForm"><p class="muted" style="margin:0 0 12px">Customers type a 4-digit code before their account opens. ${email ? 'Codes are sent by email.' : 'Email is not set up yet, so demo codes are shown here in the panel.'}</p>
+      ${opt('off', 'Off', 'Log in with a phone number, CID or email, without a code')}
+      ${opt('demo', 'Demo', 'Only the numbers below need a code')}
+      ${opt('all', 'Everyone', !d.ways.length ? 'Set up email first' : d.without ? `${d.without} of ${d.customers} customers have no ${email ? 'email' : 'phone number'} saved and could not log in` : 'Every customer needs a code', !d.ways.length)}
+      ${d.ways.length && d.without ? `<div class="otp-s" style="margin:4px 0 0 27px">Add an ${email ? 'email' : 'phone number'} in Customers for: ${esc(d.list.join(', '))}${d.without > d.list.length ? ' and ' + (d.without - d.list.length) + ' more' : ''}</div>` : ''}
+      <div class="field" style="margin-top:12px"><label for="otpNums">Demo numbers</label><input id="otpNums" ${dis} value="${esc(d.numbers.map(n => '0' + n.slice(3)).join(', '))}" placeholder="01XXXXXXXXX, 01XXXXXXXXX" autocomplete="off"></div>
+      ${d.main ? '<button class="btn" type="submit">Save login codes</button>' : '<span class="muted">Only the Main admin can change this.</span>'}<div id="otpMsg"></div></form>`;
+    $('#otpForm').onsubmit = async e => { e.preventDefault();
+      const mode = (el.querySelector('[name=otpMode]:checked') || {}).value;
+      if (mode === 'all' && d.mode !== 'all' && !confirm('Every customer will need a code to log in.' + (d.without ? ' ' + d.without + ' of them have nothing saved that a code can be sent to.' : '') + ' Switch on for everyone?')) return;
+      try { await busy(e.submitter, () => otpReq({ mode, numbers: $('#otpNums').value })); await otpCard(); $('#otpMsg').innerHTML = '<div class="msg ok">Saved. The store uses it now.</div>'; }
+      catch (x) { $('#otpMsg').innerHTML = `<div class="msg err">${esc(errMsg(x))}</div>`; } };
   }
   function nfStart(){
     if (NF.timer) return;
@@ -520,6 +558,7 @@
     NF.timer = setInterval(nfTick, NF_MS); nfTick();
   }
   function nfReset(){
+    clearInterval(OTP.timer); OTP.id = 0; $('#otpBox')?.remove();
     clearInterval(NF.timer); NF.timer = null; NF.v = null; NF.items = []; NF.known = null; document.title = NF.title;
     $('#bellCount').classList.add('hidden'); $('#nfMenu').classList.add('hidden');
   }
@@ -3963,7 +4002,7 @@
     el.innerHTML = `
       <div class="settings-nav chips" style="margin-bottom:14px">
         <a class="chip-btn" href="#setProfile">Profile</a><a class="chip-btn" href="#setMsg">Messages</a><a class="chip-btn" href="#setBiz">Business &amp; payments</a>
-        <a class="chip-btn" href="#teamCard">Admin team</a><a class="chip-btn" href="#setPolicy">Policy</a><a class="chip-btn" href="#setDemo">Demo data</a></div>
+        <a class="chip-btn" href="#teamCard">Admin team</a><a class="chip-btn" href="#setPolicy">Policy</a><a class="chip-btn" href="#setOtp">Login codes</a><a class="chip-btn" href="#setDemo">Demo data</a></div>
       <div class="grid g2">
         <div class="card" id="setProfile"><h3>My profile <span class="badge ${isMain ? 'b-New' : 'b-Renewed'}">${isMain ? 'Main admin' : 'Admin'}</span></h3>
           <form id="meForm">
@@ -4048,6 +4087,7 @@
           <div class="row" style="margin-top:10px"><button class="btn" type="submit">Save Policy &amp; Rules</button><span class="muted" style="font-size:12px">Shows on the customer registration form right away.</span></div>
           <div id="polMsg"></div></form></div>
 
+        <div class="card" style="grid-column:1/-1" id="setOtp"><h3>Login codes</h3><div id="otpList" class="muted">Loading…</div></div>
         <div class="card demo-card" style="grid-column:1/-1" id="setDemo">${demoCardBody(isMain)}</div>
       </div>`;
     const msg = (id, ok, t) => $(id).innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${esc(t)}</div>`;
@@ -4086,6 +4126,7 @@
       try { await busy(e.submitter, () => api('adminSavePolicy', t)); CFG.policy = t.trim(); msg('#polMsg', 1, 'Saved. Customers will see the new Policy & Rules.'); }
       catch (err) { msg('#polMsg', 0, errMsg(err)); } };
     bindDemoCard(isMain);
+    otpCard();
     pkCard();
     $('#pkAdd').onclick = async e => { $('#pkMsg').innerHTML = '';
       try { const r = await busy(e.currentTarget, pkAddDevice); if (r) { toast('Added ' + r.name); pkCard(); } }

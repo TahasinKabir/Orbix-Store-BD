@@ -164,6 +164,11 @@ const saveSession = c => { const s = { cid: c.cid, name: c.name || '', avatar: c
 const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} };
 const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
 const NOT_FOUND = /^No customer found/i;
+const NEEDS_CODE = /^Log in with a code/i;            // this account opens only with a login code (guardCustomer_ in Code.gs)
+/** Login codes (lib/otp.js). A right code gives this browser a session cookie that scripts can't read. */
+const otpApi = (path, body, extra) => fetch('/api/otp' + path, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, ...extra })
+  .then(r => r.json().then(d => ({ ...d, status: r.status })), () => { throw new Error('Cannot reach the server. Check your internet connection.'); })
+  .then(d => { if (!d.ok) throw Object.assign(new Error(d.error || 'Server error.'), { status: d.status }); return d; });
 const localPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; };
 
 /* Direct links: /signup (or /new-user, /register), /login, /my-orders, /issues and /issues/<Issue ID> (issues.jsx), /products/<slug> (products-config.js). The address follows the view so links can be shared. */
@@ -216,7 +221,8 @@ function App() {
   const [reviews, setReviews] = useState(BOOT && BOOT.reviews || { count: 0, average: 0, items: [] });
   const [sales, setSales] = useState(BOOT && BOOT.sales || { orders: 0, customers: 0, items: [] });   // Live Sales feed (#live)
   const [cidOpen, setCidOpen] = useState(false);
-  const [loginThen, setLoginThen] = useState('');     // 'orders' → open My Orders after signing in
+  const [loginThen, setLoginThen] = useState('');     // 'orders' → open My Orders after signing in; 'stay' → leave the page as it is
+  const [loginFor, setLoginFor] = useState(null);     // { who, by }: opens straight at the code step (a new account)
   const [order, setOrder] = useState(null);           // { p, plan }
   const [reviewOpen, setReviewOpen] = useState(false);
   const [regPreset, setRegPreset] = useState(null);   // { productId, plan } when coming from an order
@@ -259,7 +265,9 @@ function App() {
   const [accTab, setAccTab] = useState('subs');
   const accOpen = useRef(false); accOpen.current = !!acc;
   const meRef = useRef(me); meRef.current = me;
-  const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setCidOpen(true); }, []);
+  const openLogin = useCallback((then) => { setLoginThen(then === 'orders' ? 'orders' : ''); setLoginFor(null); setCidOpen(true); }, []);
+  /* Signing in after sign-up counts as a login: with codes on, the new email is confirmed first. */
+  const confirmNew = useCallback(cid => { clearSession(); setMe(null); setLoginThen('stay'); setLoginFor({ who: cid, by: 'cid' }); setCidOpen(true); }, []);
   const openRegister = useCallback(preset => { setRegPreset(preset && preset.productId ? preset : null); setOrder(null); setDetail(null); setCidOpen(false); showView('new'); }, [showView]);
   const onOrder = useCallback((p, plan) => { setDetail(null); setSheet(''); setOrder({ p, plan }); }, []);
   const onPick = useCallback((id, k) => setSel(s => ({ ...s, [id]: k })), []);
@@ -267,12 +275,13 @@ function App() {
 
   /* Sign in: the server matches the phone (017…, 88017…, +88017…), CID (with or without CID-, any case) or email. */
   const outs = useRef(0);                             // how many times someone signed out
+  const enter = useCallback(a => { setAcc(a); setAccErr(''); setMyCid(a.customer.cid); setMe(saveSession(a.customer)); }, []);
   const signIn = useCallback(async (q, by) => {
     const n = outs.current, a = await run('lookupCustomer', q, by || 'cid');
     if (n !== outs.current) return a;                 // signed out while this was on its way
-    setAcc(a); setMyCid(a.customer.cid); setMe(saveSession(a.customer));
+    enter(a);
     return a;
-  }, []);
+  }, [enter]);
   /* Load the signed-in customer. My Orders is already open with placeholders meanwhile. An answer that arrives after signing
      out (or as someone else) is dropped. A customer that no longer exists is signed out. */
   const loadAcc = useCallback(async cid => {
@@ -283,18 +292,19 @@ function App() {
       setAcc(old => mergeAcc(old, a)); setMyCid(a.customer.cid); setMe(saveSession(a.customer));
     } catch (e) {
       if (!mine()) return;
-      if (!NOT_FOUND.test(errMsg(e))) return setAccErr(errMsg(e));
+      if (!NOT_FOUND.test(errMsg(e)) && !NEEDS_CODE.test(errMsg(e))) return setAccErr(errMsg(e));
       clearSession(); setMe(null); setAcc(null); setMyCid('');
       if (viewRef.current === 'account') { goHome(''); openLogin('orders'); }
     }
   }, [goHome, openLogin]);
   const signOut = useCallback(() => {
-    outs.current++; clearSession(); setMe(null); setAcc(null); setAccErr(''); setMyCid('');
+    outs.current++; clearSession(); otpApi('/logout', {}, { keepalive: true }).catch(() => {}); setMe(null); setAcc(null); setAccErr(''); setMyCid('');
     if (viewRef.current === 'account') { goHome(''); quick.current = true; }
     toast('Signed out');
   }, [goHome]);
-  const onLoggedIn = useCallback(a => {
-    if (loginThen === 'orders') showView('account');
+  const ordering = useRef(false); ordering.current = !!order;
+  const onLoggedIn = useCallback((a, withCode) => {
+    if (loginThen === 'orders' || (withCode && loginThen !== 'stay' && !ordering.current)) { if (loginThen !== 'orders') setAccTab('subs'); showView('account'); }   // after a code the profile opens, unless an order is being filled in
     else toast('Welcome back, ' + (firstName(a.customer.name) || a.customer.cid));
   }, [loginThen, showView]);
   const accErrRef = useRef(''); accErrRef.current = accErr;
@@ -392,7 +402,7 @@ function App() {
     {view === 'product' && <ProductPage key={slug + (pageProduct ? '' : '-wait')} slug={slug} catalog={catalog} siteOf={plansUrl} loading={!catalog && !catErr}
       opts={opts} onOpts={onOpts} chosen={p => (p.plans[sel[p.productId] ?? firstPlan(p)] || {}).name} cid={me ? me.cid : ''} onBack={toProducts} onOrder={onOrder} />}
     {view === 'new' && <Register catalog={catalog || []} preset={regPreset} onBack={navLink('')} onMyOrders={() => openLogin('orders')} onProfile={openMyOrders}
-      onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(() => {}); }} onBrowse={toProducts}
+      onDone={r => { setMyCid(r.cid); setMe(saveSession(r)); signIn(r.cid, 'cid').catch(x => { if (NEEDS_CODE.test(errMsg(x))) confirmNew(r.cid); }); }} onBrowse={toProducts}
       onContinue={pr => { const p = (catalog || []).find(x => x.productId === pr.productId); const plan = p && (p.plans.find(x => x.name === pr.plan && !customPriced(x)) || p.plans.find(x => !customPriced(x)));
         if (p && plan) setOrder({ p, plan }); else toProducts({ preventDefault() {} }); }} />}
     {view === 'account' && me && <Account acc={acc} me={me} err={accErr} direct={direct.current} onRetry={retryAcc} onBack={toStore} onShop={toProducts}
@@ -403,7 +413,7 @@ function App() {
     {stale && <div className="updbar" role="status"><span>A new version of the store is ready.</span>
       <Button size="sm" variant="filled" onClick={() => location.reload()}>Reload</Button></div>}
 
-    <LoginModal open={cidOpen} onOpenChange={setCidOpen} onLogin={signIn} onDone={onLoggedIn} onRegister={openRegister} />
+    <LoginModal start={loginFor} open={cidOpen} onOpenChange={setCidOpen} onLogin={signIn} onEnter={enter} onDone={onLoggedIn} onRegister={openRegister} />
     <PlanSheet p={sheet && view === 'home' && catalog ? catalog.find(p => p.productId === sheet) : null} k={sel[sheet]} opts={opts} onOpts={onOpts} cid={me ? me.cid : ''} onClose={closeSheet} onPick={onPick} onOrder={onOrder} />
     <DetailSheet p={detail} k={detail ? sel[detail.productId] ?? firstPlan(detail) : 0} onClose={() => setDetail(null)} onPick={onPick} onOrder={onOrder} />
     {order && <OrderModal o={opts[order.p.productId]} onOpts={onOpts} key={order.p.productId + order.plan.name + (acc ? acc.customer.cid : '')} order={order} cid={myCid} acc={acc}
@@ -1020,12 +1030,79 @@ const LOOKUP_BY = {
   email: { label: 'Email', field: 'Email address',     ph: 'you@example.com', empty: 'Type the email address you registered with.' },
 };
 const LOGIN_ORDER = ['phone', 'cid', 'email'];
-function LoginModal({ open, onOpenChange, onLogin, onDone, onRegister }) {
+const WAYS = {
+  email: { label: 'Email', to: 'The email saved on your account', sent: 'If this account has an email saved, a 4-digit code is on its way to it. Check your Spam folder too.' },
+  phone: { label: 'Phone', to: 'The phone number saved on your account', sent: 'If there is an account with these details, a 4-digit code is on its way to its phone number.' },
+  panel: { label: 'Admin panel', to: '', sent: 'Demo: the 4-digit code is shown in the Orbix admin panel.' },
+};
+const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+/** Second step of the login for accounts that need a code: choose where to send it (only when there is a choice), then type it. */
+function LoginCode({ who, by, onBack, onRight, onRegister }) {
+  const [ways, setWays] = useState(null); const [way, setWay] = useState('');
+  const [sent, setSent] = useState(null);              // { id, way, until, again } once a code was asked for
+  const [code, setCode] = useState(''); const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(''); const [none, setNone] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const ref = useRef(null), asked = useRef(false);
+  const send = async w => {
+    setErr(''); setCode(''); setBusy('send');
+    try {
+      const d = await otpApi('/start', { who, by, way: w }), t = Date.now();
+      setNow(t); setSent({ id: d.id, way: d.way, until: t + d.expires * 1000, again: t + d.wait * 1000 });
+    } catch (x) { setErr(errMsg(x)); }
+    finally { setBusy(''); }
+  };
+  useEffect(() => {
+    if (asked.current) return; asked.current = true;
+    otpApi('/ways').then(d => { setWays(d.ways); setWay(d.ways[0]); if (d.ways.length === 1) send(d.ways[0]); }, x => setErr(errMsg(x)));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!sent) return; ref.current && ref.current.focus(); const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, [sent]);
+  const check = async c => {
+    if (busyNow) return;
+    if (c.length < 4) { setErr('Type the 4 digits of your code.'); return; }
+    setErr(''); setBusy('check');
+    try { const d = await otpApi('/verify', { id: sent.id, code: c }); if (d.none) setNone(true); else onRight(d.account); }
+    catch (x) { setErr(errMsg(x)); setCode(''); if (x.status === 410) setSent(s => ({ ...s, until: 0 })); setTimeout(() => ref.current && ref.current.focus(), 0); }
+    finally { setBusy(''); }
+  };
+  const type = v => { const c = v.replace(/\D/g, '').slice(0, 4); setCode(c); setErr(''); if (c.length === 4) check(c); };
+  const left = sent ? Math.max(0, Math.ceil((sent.until - now) / 1000)) : 0, wait = sent ? Math.max(0, Math.ceil((sent.again - now) / 1000)) : 0;
+  const back = <button type="button" className="linkbtn" onClick={onBack}>Use other details</button>;
+  if (none) return <div className="mform login">
+    <p>The code is right, but there is no Orbix account with these details yet.</p>
+    <Btn variant="filled" size="lg" className="wide" onClick={onRegister}>Create a new account</Btn>
+    <div className="login-foot">{back}</div></div>;
+  if (!sent) return <form className="mform login" onSubmit={e => { e.preventDefault(); if (way) send(way); }}>
+    {ways && ways.length > 1 ? <>
+      <p className="muted">This account opens with a 4-digit code. Where should we send it?</p>
+      <div className="otp-ways" role="radiogroup" aria-label="Send the code to">{ways.map(w => <label key={w} className={way === w ? 'on' : ''}>
+        <input type="radio" name="way" value={w} checked={way === w} onChange={() => setWay(w)} /><span><b>{WAYS[w].label}</b><small>{WAYS[w].to}</small></span></label>)}</div>
+    </> : <p className="muted">{err ? 'We could not get a code for you.' : 'Getting your code…'}</p>}
+    <div aria-live="polite"><Msg err={err} /></div>
+    {(err || (ways && ways.length > 1)) && ways && <Btn type="submit" variant="filled" size="lg" className="wide" loading={busyNow === 'send'}>{err ? 'Try again' : 'Send code'}</Btn>}
+    <div className="login-foot">{back}</div></form>;
+  return <form className="mform login" onSubmit={e => { e.preventDefault(); check(code); }} noValidate>
+    <p className="muted">{WAYS[sent.way].sent}</p>
+    <label className="flabel" htmlFor="otpIn">4-digit code</label>
+    <div className={'otp-in' + (err ? ' bad' : '')}>
+      <input id="otpIn" ref={ref} value={code} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="\d*" disabled={!left}
+        aria-invalid={!!err} aria-describedby="otpMsg" />
+      {[0, 1, 2, 3].map(i => <span key={i} className={i === Math.min(code.length, 3) && left ? 'cur' : ''} aria-hidden="true">{code[i] || ''}</span>)}
+    </div>
+    <div id="otpMsg" aria-live="polite">{err ? <Msg err={err} /> : !left ? <Msg err="This code has expired. Please get a new one." /> : null}</div>
+    {left > 0 && <Btn type="submit" variant="filled" size="lg" className="wide" loading={busyNow === 'check'}>Log in</Btn>}
+    <div className="login-foot">
+      <span>{left > 0 && <>The code works for {clock(left)}. </>}{wait > 0 ? <>New code in {clock(wait)}</> : <button type="button" className="linkbtn" disabled={!!busyNow} onClick={() => send(sent.way)}>Get a new code</button>}</span>
+      <span>{ways && ways.length > 1 && <><button type="button" className="linkbtn" onClick={() => { setSent(null); setErr(''); }}>Send it another way</button> · </>}{back}</span>
+    </div></form>;
+}
+
+function LoginModal({ start, open, onOpenChange, onLogin, onEnter, onDone, onRegister }) {
   const ref = useRef(null);
   const [by, setBy] = useState('phone');
   const [err, setErr] = useState(''); const [missing, setMissing] = useState(false); const [busyNow, setBusy] = useState(false);
+  const [need, setNeed] = useState(null);              // { who, by }: this account needs a code
   const focus = d => setTimeout(() => ref.current && ref.current.focus(), d);
-  useEffect(() => { if (open) { setErr(''); setMissing(false); focus(60); } }, [open]);
+  useEffect(() => { if (open) { setErr(''); setMissing(false); setNeed(start || null); if (!start) focus(60); } }, [open]);
   useEffect(() => { setErr(''); setMissing(false); if (open) focus(30); }, [by]);
   const m = LOOKUP_BY[by];
   const submit = async e => {
@@ -1034,13 +1111,14 @@ function LoginModal({ open, onOpenChange, onLogin, onDone, onRegister }) {
     if (!v) { setErr(m.empty); setMissing(false); return; }
     setErr(''); setMissing(false); setBusy(true);
     try { const a = await onLogin(v, by); onOpenChange(false); onDone(a); }
-    catch (x) { const t = errMsg(x); if (NOT_FOUND.test(t)) setMissing(true); else setErr(t); }
+    catch (x) { const t = errMsg(x); if (NEEDS_CODE.test(t)) setNeed({ who: v, by }); else if (NOT_FOUND.test(t)) setMissing(true); else setErr(t); }
     finally { setBusy(false); }
   };
   const reg = e => { e.preventDefault(); onRegister(); };
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Log in" size="lg">
-      <form className="mform login" onSubmit={submit} noValidate>
+    <Modal open={open} onOpenChange={onOpenChange} title={need ? 'Enter your code' : 'Log in'} size="lg">
+      {need ? <LoginCode {...need} onBack={() => { setNeed(null); focus(30); }} onRegister={onRegister} onRight={a => { onEnter(a); onOpenChange(false); onDone(a, true); }} />
+      : <form className="mform login" onSubmit={submit} noValidate>
         <p className="muted">Sign in with the phone number, CID or email you registered with.</p>
         <SegmentedControl className="lookup-by" aria-label="Sign in with" value={by} onValueChange={setBy} size="md"
           items={LOGIN_ORDER.map(value => ({ value, label: LOOKUP_BY[value].label }))} />
@@ -1060,7 +1138,7 @@ function LoginModal({ open, onOpenChange, onLogin, onDone, onRegister }) {
           <span>New to Orbix? <a href="#" onClick={reg}>Create a new account</a></span>
           <span>Forgot your CID? <a target="_blank" rel="noopener" href={wa(`Hi ${BRAND}, I forgot my CID. Can you help me log in?`)}>Ask us on WhatsApp</a></span>
         </div>
-      </form>
+      </form>}
     </Modal>);
 }
 
@@ -1356,7 +1434,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onProfile, onDone, onBr
           <fieldset className="fs"><legend>Personal information</legend>
             <div className="field"><label>Full name <span className="req">*</span></label><input name="name" required autoComplete="name" placeholder="e.g. Tahasin Kabir" /></div>
             <div className="grid g2">
-              <div className="field"><label>Email address <span className="req">*</span></label><input name="email" type="email" required autoComplete="email" placeholder="e.g. you@gmail.com" /></div>
+              <div className="field"><label>Email address <span className="req">*</span></label><input name="email" type="email" required autoComplete="email" placeholder="e.g. you@gmail.com" aria-describedby="regEmailHint" /><small id="regEmailHint" className="muted">Use an email you can open.</small></div>
               <div className="field"><label>Phone number (WhatsApp) <span className="req">*</span></label><input name="whatsapp" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" /></div>
             </div>
             <div className="field"><label>Gender <span className="req">*</span></label>
@@ -1373,7 +1451,7 @@ function Register({ catalog, preset, onBack, onMyOrders, onProfile, onDone, onBr
           <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
           <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit &amp; get my CID</Button>
           <Msg err={err} />
-          {existing && <div className="msg err">This phone number is already registered. Use <a href="#" onClick={e => { e.preventDefault(); onMyOrders(); }}>My Orders</a> with your phone number or CID, or <a target="_blank" rel="noopener" href={MESSENGER}>message us on Messenger</a>.</div>}
+          {existing && <div className="msg err">This phone number or email is already registered. Use <a href="#" onClick={e => { e.preventDefault(); onMyOrders(); }}>My Orders</a> to log in, use another email, or <a target="_blank" rel="noopener" href={MESSENGER}>message us on Messenger</a>.</div>}
         </form></>}
       </div>}
     </main>);

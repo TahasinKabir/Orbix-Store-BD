@@ -11,6 +11,7 @@
   "license": "UNLICENSED",
   "dependencies": {
     "@simplewebauthn/server": "^14.2.0",
+    "@vercel/functions": "^4.0.8",
     "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "nodemailer": "^10.6.6",
