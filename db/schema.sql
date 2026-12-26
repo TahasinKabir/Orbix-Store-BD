@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS customers (
   co_prices_json text NOT NULL DEFAULT '',
   is_demo text NOT NULL DEFAULT '',
   refer_id text NOT NULL DEFAULT '',
+  job_role text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS cid text NOT NULL DEFAULT '';
@@ -62,6 +63,7 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS co_cost_price text NOT NULL DEFAU
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS co_prices_json text NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS refer_id text NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS job_role text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS invoices (
   invoice_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -252,6 +254,7 @@ CREATE TABLE IF NOT EXISTS requests (
   coupon_id text NOT NULL DEFAULT '',
   ready_email numeric,
   verify_fix numeric,
+  job_role text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS request_id text NOT NULL DEFAULT '';
@@ -295,6 +298,7 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS promo_discount numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS coupon_id text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS ready_email numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS verify_fix numeric;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS job_role text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS expenses (
   expense_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),

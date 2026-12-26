@@ -1524,7 +1524,7 @@
         <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}${c.whatsapp ? (issChatsOf(c.whatsapp).length ? issChatsOf(c.whatsapp) : [null]).map((x, i) => `<button class="btn ghost sm cv-chat" data-cvchat="${x ? esc(x.id) : ''}">${ICON_CHAT}Personal chat${i ? ' ' + (i + 1) : ''}${x && x.unreadN ? `<span class="badge b-Unpaid" title="${x.unreadN} unread">${x.unreadN}</span>` : ''}</button>`).join('') : ''}<button class="btn ghost sm" id="cvEdit">Edit customer</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn sm" id="cvInv">Create invoice</button><button class="btn ghost sm icon-only cv-x" data-close aria-label="Close" data-tip="Close (Esc)">${ICON_XS}</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
-          ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
+          ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) + f('Job role', esc(c.jobRole)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
           ${f('Type', esc(c.type || 'Individual'))}
           ${f('WhatsApp', c.whatsapp ? `<span class="cp">+${esc(String(c.whatsapp).replace(/^\+/, ''))}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>` : '')}
           ${f('Messenger', msgrUrl(c.messenger) ? `<span class="cp"><a href="${esc(msgrUrl(c.messenger))}" target="_blank" rel="noopener">${esc(msgrHandle(c.messenger))}</a>${copyIcon(msgrUrl(c.messenger), 'Messenger link')}</span>` : '')}
@@ -1668,6 +1668,8 @@
             <div class="field"><label>Representative name *</label><input name="repName" value="${esc(c.repName)}" placeholder="Tahasin Kabir"></div>
             <div class="field"><label>Representative WhatsApp <span class="muted">(optional)</span></label><input name="repPhone" value="${esc(isCo ? c.whatsapp : '')}" placeholder="01766968514" inputmode="tel"></div>
           </div>
+          ${radioCards('jobRole', 'Representative job role', JOB_ROLE_OPTIONS, !c.jobRole || JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? c.jobRole : 'Other', 'occ-2')}
+          <div class="field" id="jobOtherWrap"><label for="jobOther">Type the job role</label><input name="jobRoleOther" id="jobOther" maxlength="60" value="${esc(JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? '' : c.jobRole)}" placeholder="e.g. Marketing Manager"></div>
           <div class="row between" style="margin:4px 0 8px"><label style="margin:0">Accounts <span class="muted">· one per email</span></label>
             <span class="muted" style="font-size:12px">Main CID <b class="mono">${esc(mainCid)}</b>${isNew ? ' (assigned on save)' : ''}</span></div>
           <div id="accList"></div>
@@ -1731,6 +1733,8 @@
     $$('#cGender [data-g]', m).forEach(b => b.onclick = () => { gender = b.dataset.g; $$('#cGender [data-g]', m).forEach(x => x.classList.toggle('on', x === b)); drawAv(); });
     drawAv();
     occBind(m);
+    const jobOther = () => $('#jobOtherWrap', m).classList.toggle('hidden', !$('[name=jobRole][value=Other]', m).checked);
+    $$('[name=jobRole]', m).forEach(r => r.onchange = jobOther); jobOther();
     $('#cProd', m).onchange = sync;
     $('#coPlan', m).onchange = () => { readAccounts(); sync(); drawAccounts(); };
     $('#coBillOn', m).onchange = e => { readAccounts(); billingOn = e.target.checked; drawAccounts(); };
@@ -1750,7 +1754,7 @@
         readAccounts();
         const custom = coIsCustom();
         if (!coPlan()) return $('#custMsg', m).innerHTML = '<div class="msg err">Select the plan the company wants.</div>';
-        Object.assign(data, { name: f.coName, repName: f.repName, whatsapp: f.repPhone,
+        Object.assign(data, { name: f.coName, repName: f.repName, whatsapp: f.repPhone, jobRole: f.jobRole === 'Other' ? f.jobRoleOther.trim() || 'Other' : f.jobRole || '',
           product: custom ? 'Custom — ' + String(f.customPlan || '').trim() : coPlan(), custom, billingOn: custom ? billingOn : needAddr(coPlan()),
           customUrl: custom ? f.customUrl : '', customPrice: custom ? f.customPrice : '',
           accounts: accounts.map(a => ({ email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' })),
@@ -3530,7 +3534,7 @@
         <button class="btn ghost sm" data-close>Close</button></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
-          ${isCompanyReq(r) ? row('Company', `<span class="cpv-who">${esc(r.name)} ${copyVal(r.cid, 'CID', 'mono')}</span>`) + phoneRow(row, reqContact(r).whatsapp) + row('Product', svcName(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
+          ${isCompanyReq(r) ? row('Company', `<span class="cpv-who">${esc(r.name)} ${copyVal(r.cid, 'CID', 'mono')}</span>`) + (r.jobRole ? row('Ordered by', `<b>${esc(r.jobRole)}</b> <span class="muted">· job role</span>`) : '') + phoneRow(row, reqContact(r).whatsapp) + row('Product', svcName(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
           ${reqAccts(r).length > 1 || r.accountsJson
             ? `<div class="acc-list"><div class="muted" style="font-size:12px;margin:8px 0 4px">Accounts (${reqAccts(r).length})</div>${reqAccts(r).map((a, i) => {
                 const full = [a.address, a.city, a.postalCode].filter(Boolean).join(', ');

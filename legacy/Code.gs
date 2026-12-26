@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.11';
+const SERVER_VERSION = '4.12';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -188,11 +188,11 @@ const SHEETS = {
     headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
               'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
               'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar',
-              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo', 'Refer ID'],
+              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo', 'Refer ID', 'Job Role'],
     keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
               'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
               'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar',
-              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo', 'referId'],
+              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo', 'referId', 'jobRole'],   // jobRole = the company representative's; each order keeps its own
     textCols: [1, 3, 8],
   },
   BILLS: {
@@ -234,13 +234,13 @@ const SHEETS = {
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
               'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)',
               'Order Source', 'Live Feed Approved', 'Live Published At', 'Demo',
-              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID', 'Ready-made Email', 'Fix Verification'],
+              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID', 'Ready-made Email', 'Fix Verification', 'Job Role'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
               'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson',
               'channel', 'liveFeedApproved', 'livePublishedAt', 'isDemo',
-              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId', 'readyEmail', 'verifyFix'],   // readyEmail, verifyFix = what each extra cost (CONFIG.ADDONS), a part of price. The order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
+              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId', 'readyEmail', 'verifyFix', 'jobRole'],   // readyEmail, verifyFix = what each extra cost (CONFIG.ADDONS), a part of price. The order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -479,6 +479,14 @@ function registerAccount_(form) {
   return res;
 }
 
+/** Job role for a company order or its representative (choices: JOB_ROLE_OPTIONS in Shared.html; "Other" sends the typed role). '' if none. */
+function jobRole_(v) {
+  const s = clean_(v).replace(/\s+/g, ' ');
+  if (!s) return '';
+  if (/^other$/i.test(s)) throw new Error('Type the job role.');
+  if (!/^[A-Za-z\u0980-\u09FF][^<>]{1,59}$/.test(s)) throw new Error('Job role must be 2 to 60 characters and start with a letter.');
+  return s;
+}
 const OCCUPATIONS_ = ['Student', 'Self-Employed', 'Job Holder'];
 /** Avatar ids: rm01–rm24 / rf01–rf24 (real-style pictures in legacy/avatars, served at /assets/avatars/<id>.svg)
  *  and the older drawn ones m1–m8 / f1–f8 (Shared.html custAvatar). The id is what's saved. */
@@ -909,6 +917,7 @@ function adminSaveCustomer(token, form) {
       coSellPrice: co.coSellPrice, coCostPrice: co.coCostPrice, coPricesJson: co.coPricesJson });
   }
   data.product = productName;
+  if (data.type !== 'Company') data.jobRole = ''; else if (form.jobRole !== undefined) data.jobRole = jobRole_(form.jobRole);
   delete data.paymentMethod;                       // payment method is chosen only on the final bill (invoice)
   return withLock_(function () {
     ensureHeaders_(SHEETS.CUSTOMERS);              // adds the new "Facebook / Messenger" column title on older sheets
@@ -2716,9 +2725,9 @@ function vendorEmail_(res, v) {
     if (!to) throw new Error('No admin email is set. Add one in Settings → Contact.');
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Daily email limit reached.');
     MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot', subject: '🏢 Company request ' + res.orderId + ': ' + v.email,
-      htmlBody: wrapEmail_('<h3 style="margin-top:0">New company account request (no invoice)</h3>' + table_([['Order ID', res.orderId], ['Account email', v.email],
+      htmlBody: wrapEmail_('<h3 style="margin-top:0">New company account request (no invoice)</h3>' + table_([['Order ID', res.orderId], ['Account email', v.email]].concat(v.jobRole ? [['Ordered by (job role)', v.jobRole]] : [], [
         ['Address', v.address], ['City', v.city], ['Postal code', v.postalCode], ['Payment method', v.method], ['Payment status', v.paymentStatus],
-        ['Invoice', 'No invoice (vendor / wholesale)']])) });
+        ['Invoice', 'No invoice (vendor / wholesale)']]))) });
   } catch (e) { log_('system', 'EMAIL_FAIL', 'Vendor email for ' + res.requestId + ' not sent: ' + e.message); }
 }
 
@@ -2787,10 +2796,12 @@ function lookupCompany(input) {
   cache.put(k, String(n + 1), 600);
   return companyView_(findCompany_(input));
 }
-/** Public: f = { company (CID or phone), accountEmail, address, city, postalCode, method 'Bank'|'MFS', paymentStatus 'Paid'|'Unpaid' } */
+/** Public: f = { company (CID or phone), jobRole, accountEmail, address, city, postalCode, method 'Bank'|'MFS', paymentStatus 'Paid'|'Unpaid' } */
 function submitCompanyRequest(f) {
   f = f || {};
   const c0 = findCompany_(f.company);
+  // Several people can order for one company, so the role is kept on the order. lookupCompany never sends it back.
+  const role = jobRole_(f.jobRole) || fail_("Choose your job role first. If you don't see that step, reload the page.");
   // One order can carry several account emails; each is one account (or one seat on a per-seat plan).
   const emails = [], addrOf = {};
   const given = Array.isArray(f.accounts) ? f.accounts : (Array.isArray(f.emails) ? f.emails : String(f.emails || f.accountEmail || '').split(/[\s,;]+/))
@@ -2843,7 +2854,7 @@ function submitCompanyRequest(f) {
       productId: prod.productId || '', product: prod.name, plan: planText, months: plan.months || 1, price: q.price, cost: q.cost,
       method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false',
-      accountsJson: needAddr ? JSON.stringify(accts) : '', channel: 'Website' });
+      accountsJson: needAddr ? JSON.stringify(accts) : '', channel: 'Website', jobRole: role });
     // Claude / ChatGPT emails join the company's account cards with the next Sub-CID; every email joins its email list
     const list = String(c.emails || '').split(/[\s,;]+/).filter(String);
     const upd = {};
@@ -2858,8 +2869,8 @@ function submitCompanyRequest(f) {
     return { requestId: id, orderId: orderId, name: c.name, cid: c.cid };
   });
   const label = planText.toLowerCase().indexOf(prod.name.toLowerCase()) === 0 ? planText : prod.name + ' · ' + planText;
-  log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · ' + label + ' · ' + money_(q.total) + ' · ' + res.name + ' (' + res.cid + ') · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice');
-  vendorEmail_(res, { email: label + ' · ' + res.name + ' (' + res.cid + ') · ' + (needAddr ? accts.map(function (a) { return a.email + ' (' + [a.address, a.city, a.postalCode].join(', ') + ')'; }).join('; ') : email),
+  log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · ' + label + ' · ' + money_(q.total) + ' · ' + res.name + ' (' + res.cid + ') · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice · Ordered by ' + role);
+  vendorEmail_(res, { jobRole: role, email: label + ' · ' + res.name + ' (' + res.cid + ') · ' + (needAddr ? accts.map(function (a) { return a.email + ' (' + [a.address, a.city, a.postalCode].join(', ') + ')'; }).join('; ') : email),
     address: address || '-', city: city || '-', postalCode: pc || '-', method: method, paymentStatus: pay });
   const entry = function (e) { return { email: e, product: prod.name, plan: planText, label: label, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId }; };
   return { requestId: res.requestId, orderId: res.orderId, invoiceRequired: false, product: prod.name,

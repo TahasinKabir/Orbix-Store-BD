@@ -455,5 +455,8 @@
   .occ-dot{flex:none;box-sizing:border-box;width:18px;height:18px;border-radius:50%;background:var(--oc-dot);transition:background-color .15s ease,box-shadow .15s ease}
   .occ-card input:checked ~ .occ-dot{background:var(--oc-mark);border:2px solid var(--oc-mark);box-shadow:inset 0 0 0 2.5px var(--oc-on)}
   @media(max-width:560px){.occ{padding:16px}}
+  .occ-2{grid-template-columns:repeat(2,minmax(0,1fr))} .occ-2 .occ-head{grid-column:1/-1}
+  .occ-bare{background:none;border:0;border-radius:0;padding:0}
+  @media(max-width:560px){.occ-2{grid-template-columns:minmax(0,1fr)} .occ-bare{padding:0}}
   @media(prefers-reduced-motion:reduce){.occ .occ-card,.occ-dot{transition:none}}
 </style>

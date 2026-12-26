@@ -6,7 +6,7 @@
  * Rules: solid surfaces, no gradients (except the product card covers), only transform/opacity animate, Glisse used for nav glass, segmented control,
  * search, buttons and modals. Cost and profit never reach this page (the server does not send them).
  */
-/* global OCCUPATION_OPTIONS, CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, brandMark, productLogo, groupProducts, productMatch, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
+/* global OCCUPATION_OPTIONS, JOB_ROLE_OPTIONS, CUST_AV_IDS, CUST_AV_REAL, custAvatar, custAvatarFor, CFG, run, esc, money, waUrl, badge, errMsg, toast, brandMark, productLogo, groupProducts, productMatch, methodOf, methodCharge, chargeText, feeWarning, INV_ICONS, INV_CONTACTS_DEFAULT, WA_SVG, cidVal, normalizePaymentMethod, PM_LOGOS, pmLabel */
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
@@ -1270,19 +1270,20 @@ function ReviewModal({ open, onOpenChange, cid }) {
 }
 
 /* ------------------------------ register ------------------------------ */
-/** Occupation radio cards. Native radios, so the form reads the value by `name` and Tab / arrow keys work.
+/** Radio cards (Occupation, Job role). Native radios, so the form reads the value by `name` and Tab / arrow keys work.
  *  Options come from Shared.html, styles (.occ) from Styles.html; the admin customer form uses the same ones. */
+const RadioCard = ({ name, o, on, onPick, required }) => <label className="occ-card">
+  <input type="radio" className="sr-only" name={name} value={o.value} checked={on} required={required} onChange={() => onPick(o.value)} />
+  <span className="occ-ico"><Ico d={[o.icon]} size={20} /></span>
+  <span className="occ-text"><span className="occ-name">{o.value}</span><span className="occ-sub">{o.sub}</span></span>
+  <span className="occ-dot" aria-hidden="true" /></label>;
 function OccupationCards({ name = 'occupation', value, onChange }) {
   const box = useRef(null);
   const clear = () => { onChange(''); box.current.querySelector('input').focus(); };
   return <div className="occ" role="radiogroup" aria-labelledby={name + '-label'} ref={box}>
     <div className="occ-head"><span className="occ-title" id={name + '-label'}>Occupation</span>
       <button type="button" className="occ-clear" aria-label="Clear occupation" onClick={clear}>Clear</button></div>
-    {OCCUPATION_OPTIONS.map(o => <label key={o.value} className="occ-card">
-      <input type="radio" className="sr-only" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} />
-      <span className="occ-ico"><Ico d={[o.icon]} size={20} /></span>
-      <span className="occ-text"><span className="occ-name">{o.value}</span><span className="occ-sub">{o.sub}</span></span>
-      <span className="occ-dot" aria-hidden="true" /></label>)}
+    {OCCUPATION_OPTIONS.map(o => <RadioCard key={o.value} name={name} o={o} on={value === o.value} onPick={onChange} />)}
   </div>;
 }
 const avatarSrc = c => custAvatar(c && (c.avatar || custAvatarFor(c.gender, c.cid)));
@@ -1399,7 +1400,7 @@ function PrevAccounts({ co }) {
   </aside>);
 }
 /* Company portal: find the company by CID or phone, then order accounts of any product for it (Claude Pro by default).
- * Steps 2 and 3 are not rendered until a company is found. Claude uses the company-only plans; other products their
+ * The job role step shows once a company is found, the order steps once a role is picked. Claude uses the company-only plans; other products their
  * store plans. The server prices the order again on submit. No invoice is made for company orders. */
 const MFS_FEE = 0.0185;
 const round2 = n => Math.round(n * 100) / 100;
@@ -1428,11 +1429,12 @@ function CoDetails({ prod, plan, count, fee, total, cid }) {
   </section>);
 }
 function CompanyForm() {
-  const qRef = useRef(null), findSeq = useRef(0), lastCid = useRef('');
+  const qRef = useRef(null), roleRef = useRef(null), findSeq = useRef(0), lastCid = useRef('');
   const [co, setCo] = useState(null);
   const [findErr, setFindErr] = useState(''); const [finding, setFinding] = useState(false);
   const [method, setMethod] = useState(''); const [pay, setPay] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [sent, setSent] = useState(null);
+  const [role, setRole] = useState(''); const [roleText, setRoleText] = useState('');   // job role of the person ordering; roleText = typed for Other
   const [prodKey, setProdKey] = useState('claude'); const [planKey, setPlanKey] = useState('pro');
   const newRow = () => ({ id: Math.random().toString(36).slice(2), v: '', address: '', city: '', pc: '' });
   const [rows, setRows] = useState(() => [newRow()]);
@@ -1450,8 +1452,8 @@ function CompanyForm() {
   const sub = plan ? plan.price * count : 0;
   const fee = method === 'MFS' ? round2(sub * MFS_FEE) : 0, total = round2(sub + fee);
   const unit = plan && plan.perSeat ? 'seat' : 'account';
-  /* Any edit to the CID / phone drops the found company: steps 2 and 3 and Previous Accounts go back to empty. */
-  const unverify = () => { findSeq.current++; setFinding(false); setFindErr(''); setErr(''); setSent(null); setCo(null); };
+  /* Any edit to the CID / phone drops the found company and the job role: every later step and Previous Accounts go back to empty. */
+  const unverify = () => { findSeq.current++; setRole(''); setRoleText(''); setFinding(false); setFindErr(''); setErr(''); setSent(null); setCo(null); };
   const change = () => { unverify(); qRef.current.value = ''; qRef.current.focus(); };
   const find = async e => {
     e.preventDefault();
@@ -1471,6 +1473,8 @@ function CompanyForm() {
   const submit = async e => {
     e.preventDefault();
     if (!co || busyNow) return;
+    const jobRole = role === 'Other' ? roleText.trim() : role;
+    if (jobRole.length < 2) { setErr('Type your job role in step 2.'); roleRef.current && roleRef.current.focus(); return; }
     if (!plan || plan.ask) { setErr('Choose a plan with a fixed price.'); return; }
     const emails = rows.map(x => x.v.trim().toLowerCase()).filter(Boolean);
     if (emails.length < rows.length) { setErr('Fill in every email, or remove the empty ones.'); return; }
@@ -1487,7 +1491,7 @@ function CompanyForm() {
     setErr(''); setSent(null); setBusy(true);
     try {
       const accounts = rows.map(x => prod.address ? { email: x.v.trim().toLowerCase(), address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() } : { email: x.v.trim().toLowerCase() });
-      const r = await run('submitCompanyRequest', { company: co.cid, product: prod.key, plan: plan.key, accounts, method, paymentStatus: pay });
+      const r = await run('submitCompanyRequest', { company: co.cid, jobRole, product: prod.key, plan: plan.key, accounts, method, paymentStatus: pay });
       setCo(c => c && ({ ...c, history: (r.entries || [r.entry]).map(x => ({ ...x, fresh: true })).concat(c.history) }));
       setSent(r); setMethod(''); setPay(''); setRows([newRow()]); fitRows(plan);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
@@ -1512,9 +1516,18 @@ function CompanyForm() {
               <span className="co-ok"><Ico d={I.check} size={14} sw={2.2} />Verified Company</span></div>}
           </fieldset>
         </form>
-        {!co && <p className="muted small co-hint">Find your company to choose products and payment.</p>}
-        {co && <form className="vform co-reveal" onSubmit={submit}>
-          <fieldset className="fs" disabled={busyNow}><legend><span className="vstep">2</span>New account</legend>
+        {!co && <p className="muted small co-hint">Find your company to start your order.</p>}
+        {co && <form className="vform co-reveal" onSubmit={e => e.preventDefault()}>
+          <fieldset className="fs" disabled={busyNow}><legend id="coRoleL"><span className="vstep">2</span><span>Your job role <span className="req">*</span></span></legend>
+            <div className="occ occ-2 occ-bare" role="radiogroup" aria-labelledby="coRoleL" aria-required="true">
+              {JOB_ROLE_OPTIONS.map(o => <RadioCard key={o.value} name="jobRole" o={o} on={role === o.value} onPick={v => { setRole(v); setErr(''); }} required />)}</div>
+            {role === 'Other' && <div className="field"><label htmlFor="coRole">Type your job role <span className="req">*</span></label>
+              <input id="coRole" ref={roleRef} value={roleText} onChange={e => { setRoleText(e.target.value); setErr(''); }} maxLength={60} autoComplete="organization-title" placeholder="e.g. Marketing Manager" /></div>}
+          </fieldset>
+        </form>}
+        {co && !role && <p className="muted small co-hint">Choose your job role to see products and payment.</p>}
+        {co && role && <form className="vform co-reveal" onSubmit={submit}>
+          <fieldset className="fs" disabled={busyNow}><legend><span className="vstep">3</span>New account</legend>
             <div className="grid g2">
               <div className="field"><label id="coProdL" htmlFor="coProd">Product <span className="req">*</span></label>
                 <ProductPicker id="coProd" labelId="coProdL" items={prods} value={prod.key} onPick={pickProd} /></div>
@@ -1541,7 +1554,7 @@ function CompanyForm() {
               <button type="button" className="co-add" onClick={addRow}><Ico d={I.plus} size={16} sw={2} />Add another email</button>
               <div className="muted small">{(plan && plan.perSeat ? 'One email per seat.' : 'Each email becomes its own account.') + (prod.address ? ' Every email needs its own billing address.' : '')}</div></div>}
           </fieldset>
-          {!plan.ask && <><fieldset className="fs" disabled={busyNow}><legend><span className="vstep">3</span>Payment</legend>
+          {!plan.ask && <><fieldset className="fs" disabled={busyNow}><legend><span className="vstep">4</span>Payment</legend>
             <div className="grid g2">
               <div className="field"><label>Payment method <span className="req">*</span></label>
                 <Pick2 label="Payment method" value={method} onChange={setMethod} options={[['Bank', 'Bank'], ['MFS', 'MFS']]} />
