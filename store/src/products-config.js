@@ -89,12 +89,14 @@ const INCLUDED = 'Included';
 const ADDRESS = name => `Your **billing address** is needed with your first ${name} order.`;
 
 // Claude: the plan lists of claude.com/pricing as the owner sent them (Dec 27 2026; no Enterprise), and Max's 5x from support.claude.com
+const CLAUDE_OFFICIAL = 'We only sell **official Claude accounts**.';   // the owner's words; says nothing about private / shared or being a partner
+const OFFICIAL_ROW = ['limit', 'Account', 'Official Claude account'];
 const CLAUDE_LIMITS = 'Usage limits apply. How fast you reach a limit depends on the model you use, how long your chats are, and how large your files are.';
 const CLAUDE_TERMS = ['Whether you can use Claude Duet depends on the **country your plan is billed in**.', 'Anthropic can change its plans and limits.', ADDRESS('Claude')];
 const CLAUDE_MORE = { title: 'Everything in Pro, plus', items: ['Recommended for Claude Code and long-running tasks', 'Early access to advanced Claude features', 'Priority access at high traffic times'] };
 const TEAM_SIZE = ['seats', 'Team Size', '2 to 150 users'];
-const TEAM_ADMIN = ['limit', 'Admin', 'Central billing and SSO'];
-const TEAM = { quick: ['Claude Code', 'Admin controls'], terms: ['Usage limits apply, and they count for each seat.', ...CLAUDE_TERMS],
+const TEAM_ADMIN = ['tag', 'Admin', 'Central billing and SSO'];
+const TEAM = { quick: ['Claude Code', 'Admin controls'], terms: [CLAUDE_OFFICIAL, 'Usage limits apply, and they count for each seat.', ...CLAUDE_TERMS],
   included: { title: "What's included", items: ['Claude Duet', 'Claude Code', 'Claude Design, Slides, and Docs', 'Claude Data and Motion', 'Claude Science', 'Connect Microsoft 365, @Claude, and more',
     'Enterprise search across your organization', 'Central billing and administration', 'Single sign-on (SSO)', 'Admin controls for remote and local connectors',
     'Enterprise deployment for the Claude desktop app', 'No model training on your content by default', 'Mix and match seat types'] } };
@@ -122,20 +124,20 @@ const ANY = /^all plans$/i;   // stands in while a product has no saved plans
 
 export const productsConfig = {
   claude: { match: /^claude$/i, ...CLAUDE_PAGE, tabs: [{ key: 'individual', label: 'Individual', pill: 'Individual', plans: [
-    facts(/^pro$/i, 'Pro', '{time} · Research, code, and organize', [['chart', 'Usage', 'Higher limits than Free'], ['spark', 'Best For', 'Research, code, and organize']],
-      { named: 'Claude Pro', quick: ['Claude Code', 'More models'], terms: [CLAUDE_LIMITS, ...CLAUDE_TERMS],
+    facts(/^pro$/i, 'Pro', '{time} · Research, code, and organize', [OFFICIAL_ROW, ['chart', 'Usage', 'Higher limits than Free'], ['spark', 'Best For', 'Research, code, and organize']],
+      { named: 'Claude Pro', quick: ['Claude Code', 'More models'], terms: [CLAUDE_OFFICIAL, CLAUDE_LIMITS, ...CLAUDE_TERMS],
         included: { title: 'Everything in Free, and', items: ['Claude Duet, a proactive agent for your best work', 'Claude Code directly in your codebase', 'Claude Data', 'Higher usage limits', 'Access to more Claude models'] } }),
-    facts(/^max( \(?5x\)?)?$/i, 'Max (5x)', '{time} · 5x Pro usage', [['chart', 'Usage', '5x Pro', 'every 5 hours and every week'], ['spark', 'Best For', 'Claude Code and long-running tasks']],
-      { named: 'Claude Max (5x)', quick: ['5x Pro usage', 'Priority access'], terms: [CLAUDE_LIMITS, ...CLAUDE_TERMS], included: CLAUDE_MORE }),
-    facts(/^(ultra|max)( \(?20x\)?)$|^ultra$/i, 'Ultra', '{time} · Up to 10x Pro usage', [['chart', 'Usage', 'Up to 10x Pro', 'every week'], ['time', '5-hour Limit', 'None', 'for verified accounts'], ['spark', 'Best For', 'Claude Code and long-running tasks']],
-      { named: 'Claude Ultra', quick: ['Up to 10x Pro usage', 'Priority access'], terms: [CLAUDE_LIMITS, 'The 5-hour limit is removed only for **verified accounts**.', ...CLAUDE_TERMS],
+    facts(/^max( \(?5x\)?)?$/i, 'Max (5x)', '{time} · 5x Pro usage', [OFFICIAL_ROW, ['chart', 'Usage', '5x Pro', 'every 5 hours and every week'], ['spark', 'Best For', 'Claude Code and long-running tasks']],
+      { named: 'Claude Max (5x)', quick: ['5x Pro usage', 'Priority access'], terms: [CLAUDE_OFFICIAL, CLAUDE_LIMITS, ...CLAUDE_TERMS], included: CLAUDE_MORE }),
+    facts(/^(ultra|max)( \(?20x\)?)$|^ultra$/i, 'Ultra', '{time} · Up to 10x Pro usage', [OFFICIAL_ROW, ['chart', 'Usage', 'Up to 10x Pro', 'every week'], ['time', '5-hour Limit', 'None', 'for verified accounts'], ['spark', 'Best For', 'Claude Code and long-running tasks']],
+      { named: 'Claude Ultra', quick: ['Up to 10x Pro usage', 'Priority access'], terms: [CLAUDE_OFFICIAL, CLAUDE_LIMITS, 'The 5-hour limit is removed only for **verified accounts**.', ...CLAUDE_TERMS],
         included: { ...CLAUDE_MORE, items: ['Up to 10x Pro usage every week', ...CLAUDE_MORE.items] } }),
   ] }] },
   // Team Max and Team Ultra: how they match Anthropic's Standard and Premium seats is the owner's to say, so no usage is written for them
   'claude-team': { match: /^claude team$/i, ...CLAUDE_PAGE, tabs: [{ key: 'team', label: 'Team', pill: 'Team · 2 to 150 users', plans: [
-    facts(/^team( \(per seat\))?$/i, 'Team (per seat)', '{time}', [['chart', 'Usage', 'More than Pro', 'for each seat'], TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team', ...TEAM }),
-    facts(/^team max( \(?5x\)?)?$/i, 'Team Max (5x)', '{time}', [TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team Max (5x)', ...TEAM }),
-    facts(/^team ultra$/i, 'Team Ultra', '{time}', [TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team Ultra', ...TEAM }),
+    facts(/^team( \(per seat\))?$/i, 'Team (per seat)', '{time}', [OFFICIAL_ROW, ['chart', 'Usage', 'More than Pro', 'for each seat'], TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team', ...TEAM }),
+    facts(/^team max( \(?5x\)?)?$/i, 'Team Max (5x)', '{time}', [OFFICIAL_ROW, TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team Max (5x)', ...TEAM }),
+    facts(/^team ultra$/i, 'Team Ultra', '{time}', [OFFICIAL_ROW, TEAM_SIZE, TEAM_ADMIN], { named: 'Claude Team Ultra', ...TEAM }),
   ] }] },
   chatgpt: { match: /^chat\s*gpt$/i, tabs: single('Individual plans', [
     facts(/^(gpt |chatgpt )?go$/i, 'GPT Go', '{time} · More than Free', [['chat', 'Text Chats', 'Unlimited', 'Abuse guardrails apply'], ['image', 'Uploads & Images', 'More than Free'], ['spark', 'Memory', 'Longer than Free'], ['screen', 'Ads', 'May include ads']],
