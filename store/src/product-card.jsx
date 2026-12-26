@@ -4,7 +4,7 @@
 /* global money, brandMark */
 import { memo, useId, useState } from 'react';
 import { productBrand } from './product-brands.js';
-import { productPath } from './products-config.js';
+import { cardRows, productPath } from './products-config.js';
 import { askHref, customPriced, durText, minSeats, planAbout, planType, ProductLogo, WaIcon } from './shared.jsx';
 
 const SHOW_PLANS = 4;    // a product with more plans than this first shows FIRST_PLANS and a "more plans" button, so rows of cards stay even
@@ -24,16 +24,17 @@ const ProductCover = memo(function ProductCover({ p, brand, onDetail }) {
     </div>);
 });
 
-/** One plan (cards and product pages). title, note and badge replace the saved plan's own words.
+/** One plan (cards and product pages). title, note and badge replace the saved plan's own words;
+ *  from = the row stands for several plans and shows the lowest price.
  *  A native radio covers the whole row, so tapping anywhere, arrow keys and screen readers all work the browser's own way. */
-export function ProductPlanRow({ plan, title, note, badge, group, on, onPick }) {
+export function ProductPlanRow({ plan, title, note, badge, from, group, on, onPick }) {
   const seats = minSeats(plan);
   return (
     <label className="pc-plan">
       <input type="radio" name={group} checked={on} onChange={onPick} />
       <span className="pc-plan-l"><b>{title || planType(plan)}{badge && <em className="pdp-badge">{badge}</em>}</b>
         <small>{note || plan.note || durText(plan.months)}{plan.perSeat ? ` · min. ${seats} seat${seats === 1 ? '' : 's'}` : ''}</small></span>
-      <span className="pc-plan-p">{customPriced(plan) ? ON_REQUEST : money(plan.price)}{plan.perSeat && !customPriced(plan) ? <small>/seat</small> : null}</span>
+      <span className="pc-plan-p">{from && !customPriced(plan) ? <small className="pc-from">Starts from </small> : null}{customPriced(plan) ? ON_REQUEST : money(plan.price)}{plan.perSeat && !customPriced(plan) ? <small>/seat</small> : null}</span>
       <svg className="pc-dot" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <circle className="off" cx="8" cy="8" r="7" /><g className="on"><circle cx="8" cy="8" r="6.4" /><path d="m5.3 8.2 1.9 1.8 3.5-3.8" /></g></svg>
     </label>);
@@ -42,27 +43,28 @@ export function ProductPlanRow({ plan, title, note, badge, group, on, onPick }) 
 /** Ctrl / Cmd / Shift click on a link keeps its own meaning (new tab or window) */
 const plainClick = e => !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey);
 /** path = the product's own page, when it has one: Details is then a real link */
-function SubscriptionPlanSelector({ title, path, plans, k, onPick, onDetail }) {
+function SubscriptionPlanSelector({ title, path, plans, rows, k, onPick, onDetail }) {
   const id = useId(), [all, setAll] = useState(false);
-  const long = plans.length > SHOW_PLANS;
-  const shown = i => all || !long || i < FIRST_PLANS || i === k;   // the chosen plan is never hidden
-  const more = plans.filter((x, i) => !shown(i)).length;
+  const long = rows.length > SHOW_PLANS;
+  const shown = (r, n) => all || !long || n < FIRST_PLANS || r.on.includes(k);   // the chosen plan is never hidden
+  const more = rows.filter((r, n) => !shown(r, n)).length;
   return (<>
     <div className="pc-head"><h4 id={id}>Choose your subscription</h4>
       {path ? <a className="pc-details" href={path} onClick={e => { if (plainClick(e)) { e.preventDefault(); onDetail(); } }} aria-label={'Details of ' + title}>Details</a>
         : <button type="button" className="pc-details" onClick={onDetail} aria-label={'Details of ' + title} aria-haspopup="dialog">Details</button>}</div>
     <div className="pc-plans" role="radiogroup" aria-label={'Choose your ' + title + ' subscription'}>
-      {plans.map((x, i) => shown(i) && <ProductPlanRow key={i} plan={x} group={id} on={i === k} onPick={() => onPick(i)} />)}
+      {rows.map((r, n) => shown(r, n) && <ProductPlanRow key={r.on[0]} plan={plans[r.i]} group={id} on={r.on.includes(k)} onPick={() => onPick(r.i)}
+        {...(r.count > 1 ? { title: r.title, from: true, note: `${durText(plans[r.i].months)} · ${r.count} plans` } : {})} />)}
     </div>
     {long && (all || more > 0) && <button type="button" className="pc-more" aria-expanded={all} onClick={() => setAll(!all)}>
       {all ? 'Show fewer plans' : `Show ${more} more plan${more === 1 ? '' : 's'}`}</button>}
   </>);
 }
 
-export const SubscriptionSummary = ({ plan }) => {
+export const SubscriptionSummary = ({ plan, from }) => {
   const seats = minSeats(plan), ask = customPriced(plan);
   return (
-    <div className="pc-sum"><span>Subscription total{seats > 1 && !ask ? <small>{seats} seats</small> : null}</span>
+    <div className="pc-sum"><span>{from && !ask ? 'Starts from' : 'Subscription total'}{seats > 1 && !ask ? <small>{seats} seats</small> : null}</span>
       <b className={ask ? 'pc-req' : ''} aria-live="polite">{ask ? ON_REQUEST : money(plan.price * seats)}</b></div>);
 };
 
@@ -77,16 +79,19 @@ const ProductSupportLink = ({ about, cid }) => <a className="pc-help" target="_b
 
 /** k = index of the chosen plan (kept by the page, so the details window and the card always agree) */
 export const ProductCard = memo(function ProductCard({ p, k, onPick, onOrder, onDetail, cid }) {
-  const brand = productBrand(p.name), plans = p.plans.length ? p.plans : ANY_PLAN, plan = plans[k];
-  const about = planAbout(p, p.plans.length ? plan : null);
+  const brand = productBrand(p.name), plans = p.plans.length ? p.plans : ANY_PLAN, rows = cardRows(p, plans);
+  const row = rows.find(r => r.on.includes(k)) || rows[0], several = row.count > 1, plan = plans[row.i];   // several: the exact plan is picked on the product's page
+  const about = several ? `${brand.title} ${row.title}` : planAbout(p, p.plans.length ? plan : null);
   return (
     <article className="pcard" style={brand.vars} data-reveal="" data-stagger="">
       <ProductCover p={p} brand={brand} onDetail={onDetail} />
       <div className="pc-body">
-        <SubscriptionPlanSelector title={brand.title} path={productPath(p.name)} plans={plans} k={k} onPick={i => onPick(p.productId, i)} onDetail={() => onDetail(p)} />
+        <SubscriptionPlanSelector title={brand.title} path={productPath(p.name)} plans={plans} rows={rows} k={k} onPick={i => onPick(p.productId, i)} onDetail={() => onDetail(p)} />
         <div className="pc-foot">
-          <SubscriptionSummary plan={plan} />
-          <SubscriptionAction plan={plan} about={about} cid={cid} onOrder={() => onOrder(p, plan)} />
+          <SubscriptionSummary plan={plan} from={several} />
+          {several ? <a className="pc-btn" href={productPath(p.name)} onClick={e => { if (plainClick(e)) { e.preventDefault(); onDetail(p); } }}
+            aria-label={`Choose your ${about} plan`}><span>Choose your plan</span><Arrow /></a>
+            : <SubscriptionAction plan={plan} about={about} cid={cid} onOrder={() => onOrder(p, plan)} />}
           <ProductSupportLink about={about} cid={cid} />
         </div>
       </div>

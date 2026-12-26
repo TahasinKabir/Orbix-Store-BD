@@ -12,6 +12,8 @@
  *             strip     header of Plan Details badge  e.g. 'Most Popular'
  *             specs     [label, value, small line under it (optional)]
  *             terms     numbered list; **bold**
+ *     cardRow name of the one row that stands for this tab's plans on the store's product card ("Starts from" the cheapest);
+ *             without it the card lists each plan
  *     partOf  a saved plan that stands for the whole tab: a plan of this tab that isn't saved on its own yet shows "On request"
  *             (without it, or once it is gone, plans that aren't saved are left out) */
 
@@ -66,7 +68,7 @@ export const productsConfig = {
           specs: [...SHARED.specs, ['Supported devices', 'Smart TV, computer, mobile, tablet'], ...SHARED.limits],
           terms: ['Allows ' + ONE_PROFILE, 'At a time, a maximum of **2 devices** can be logged in (includes TV).'] },
       ] },
-      { key: 'personal', label: 'Personal Plan', labelMore: '(Full Account)', pill: 'Personal Full Account', about: 'Personal Full Account', partOf: /^full account$/i, plans: [
+      { key: 'personal', label: 'Personal Plan', labelMore: '(Full Account)', pill: 'Personal Full Account', about: 'Personal Full Account', cardRow: 'Full Account', partOf: /^full account$/i, plans: [
         tier('Mobile', '$2.99', '480p', 'Fair', '480p', 'Mobile phone & tablet', 1, 1),
         tier('Basic', '$3.99', '720p HD', 'Good', '720p (HD)', ALL_SCREENS, 1, 1),
         tier('Standard', '$7.99', '1080p Full HD', 'Great', '1080p (Full HD)', ALL_SCREENS, 2, 2),
@@ -100,6 +102,19 @@ export function storePlans(p) {
   const typed = re => p.plans.some(x => re.test(String(x.type || '').trim()));
   const gone = f[1].tabs.filter(t => t.partOf && t.plans.every(d => typed(d.type))).map(t => t.partOf);
   return gone.length ? { ...p, plans: p.plans.filter(x => !gone.some(re => re.test(String(x.type || '').trim()))) } : p;
+}
+/** The rows of the product's card: [{ i, on: [plan indexes], title, count }]. i = the plan the row picks. A tab with a cardRow becomes
+ *  one row (title, count) on its cheapest plan, and its main button opens the page, where the customer picks the exact plan. */
+export function cardRows(p, plans) {
+  const f = pageOf(p.name), rows = [], groups = new Map();
+  const price = i => plans[i].isCustomPrice || !(Number(plans[i].price) > 0) ? Infinity : Number(plans[i].price);
+  plans.forEach((x, i) => {
+    const tab = f && f[1].tabs.find(t => t.cardRow && t.plans.some(d => d.type.test(String(x.type || '').trim())));
+    const row = tab && groups.get(tab);
+    if (row) { row.on.push(i); row.count++; row.title = tab.cardRow; if (price(i) < price(row.i)) row.i = i; return; }
+    const one = { i, on: [i], count: 1 }; rows.push(one); if (tab) groups.set(tab, one);
+  });
+  return rows;
 }
 /** "Shared Screens · TV Plan" for a saved plan at checkout; '' when the product has no page or the plan isn't on it */
 export function planOnPage(p, saved) {
