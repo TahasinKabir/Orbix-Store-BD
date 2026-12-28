@@ -52,10 +52,13 @@ const SHARED = {   // the same USA Premium account behind both shared plans
   ],
 };
 const ONE_PROFILE = 'streaming on **one assigned profile only**. Using two different profiles or accounts will result in an immediate **admin ban**.';
+/** The last term of every Netflix plan: wording only, no price, total or invoice uses it. */
+const NETFLIX_VAT = '**15% VAT** is added to the price.';
 const PERSONAL_TERMS = [
   'Full private account access with customizable profiles.',
   'Simultaneous streaming and download limits apply according to the selected tier (Mobile / Basic / Standard / Premium).',
   'Only people within your household may use the account per Netflix\'s terms.',
+  NETFLIX_VAT,
 ];
 const devices = n => n + (n === 1 ? ' device' : ' devices');
 const tier = (title, official, short, quality, resolution, supported, streams, downloads, more = {}) => ({
@@ -211,17 +214,17 @@ export const productsConfig = {
           quick: SHARED.quick, sheet: SHARED.sheet('Mobile, tablet, computer/laptop', 'No TV', '1 device per user', '1 shared profile (2 users)'),
           terms: ['This plan provides **1 shared profile used by 2 users**. Switching to or streaming on any other profile will result in an immediate **admin ban**.',
             'Each user can log in on **1 device** at a time. Do not change the profile name, PIN, or account password.',
-            'This plan **does not include TV** support.'] },
+            'This plan **does not include TV** support.', NETFLIX_VAT] },
         { title: 'Single Screen', type: /^single screen$/i, note: '{time} · Private Profile', badge: 'Most Popular', strip: SHARED.strip,
           specs: [...SHARED.specs, ['Supported devices', 'Mobile, tablet, computer/laptop', 'No TV'], ...SHARED.limits()],
           quick: SHARED.quick, sheet: SHARED.sheet('Mobile, tablet, computer/laptop', 'No TV'),
           terms: ['Single Screen allows ' + ONE_PROFILE,
             'At a time, a maximum of **2 devices** can be logged in (e.g., 1 phone and 1 laptop).',
-            'Single Screen **does not include TV** support.'] },
+            'Single Screen **does not include TV** support.', NETFLIX_VAT] },
         { title: 'TV Plan', type: /^tv( plan)?$/i, note: '{time} · Smart TV + Mobile', strip: SHARED.strip,
           specs: [...SHARED.specs, ['Supported devices', 'Smart TV, computer, mobile, tablet'], ...SHARED.limits()],
           quick: SHARED.quick, sheet: SHARED.sheet('Smart TV, computer, mobile, tablet'),
-          terms: ['Allows ' + ONE_PROFILE, 'At a time, a maximum of **2 devices** can be logged in (includes TV).'] },
+          terms: ['Allows ' + ONE_PROFILE, 'At a time, a maximum of **2 devices** can be logged in (includes TV).', NETFLIX_VAT] },
       ] },
       { key: 'personal', label: 'Personal Plan', labelMore: '(Full Account)', pill: 'Personal Full Account', about: 'Personal Full Account', cardRow: 'Full Account', partOf: /^full account$/i, plans: [
         tier('Mobile', '$2.99', '480p', 'Fair', '480p', 'Mobile phone & tablet', 1, 1),
