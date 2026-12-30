@@ -1499,12 +1499,13 @@
     if (cp) out.push(`<button type="button" class="cd-ib cp-i" data-copy="${esc(cp[0])}" data-tip="Copy ${cp[1]}" aria-label="Copy ${cp[1]}">${ICON_COPY_S}</button>`);
     return out.length ? `<div class="cd-ct">${out.join('')}</div>` : '<span class="cd-dash">—</span>';
   }
+  let CUST_NEW = '';   // just added: first in the list (it has no order yet, so it would be last or hidden)
   function custFiltered(){
     const q = ($('#custQ')?.value || '').trim().toLowerCase(), inDates = dateTest(CUST_D);
     return D.customers.filter(c => (CUST_F === 'all' || (CUST_F === 'active' ? isActiveCust(c) : !isActiveCust(c))) &&
-      inDates(c.lastPurchase) &&
+      (c.cid === CUST_NEW || inDates(c.lastPurchase)) &&
       (!q || hay(c, () => [c.cid, c.name, c.repName, c.whatsapp, c.messenger, c.email, c.emails]).includes(q)))
-      .sort((a, b) => lastAct(b).localeCompare(lastAct(a)) || String(b.registeredAt).localeCompare(String(a.registeredAt)));
+      .sort((a, b) => (b.cid === CUST_NEW) - (a.cid === CUST_NEW) || lastAct(b).localeCompare(lastAct(a)) || String(b.registeredAt).localeCompare(String(a.registeredAt)));
   }
   function custRow(c){
     const isCo = c.type === 'Company', em = String(c.email || '');
@@ -1704,6 +1705,32 @@
   };
 
   /** Add / edit customer: Individual (product + one email) or Company (plan category, account cards with Sub-CIDs, bills) */
+  /** Step 2 of Add customer: the account is saved, its numbers are shown, and an order can follow at once. The old content fades out, the card
+      changes while nothing is visible, the new content fades in (160 ms each, opacity and transform only). */
+  function customerSaved(m, r, type, ready){
+    const card = $('.card', m), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, ease = 'cubic-bezier(.16,1,.3,1)';
+    const fill = () => {
+      card.classList.add('cs-card'); m.scrollTop = card.scrollTop = 0;
+      card.innerHTML = `<div class="cs"><div class="cs-ok" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.75 6 6 9-13.5"/></svg></div>
+        <h3 tabindex="-1">${esc(r.name)} is registered</h3>
+        <div class="cs-ids"><div><span>${type === 'Company' ? 'Main CID' : 'CID'}</span>${copyVal(r.cid, 'CID', 'mono')}</div><div><span>Refer ID</span>${copyVal(r.referId, 'Refer ID', 'mono')}</div></div>
+        ${r.accounts.length ? `<div class="cs-subs"><div class="muted">Sub-CIDs</div>${r.accounts.map(a => `<div class="sumrow"><span>${esc(a.email)}</span>${copyVal(a.subCid, 'Sub-CID', 'mono')}</div>`).join('')}</div>` : ''}
+        <div class="cs-acts"><button type="button" class="btn" id="csOrder">Add Product / Create Order →</button><button type="button" class="btn ghost" id="csDone">Done / Browse Customers</button></div>
+        ${type === 'Company' ? '' : '<div class="muted cs-note">An account with no order is deleted automatically 72 hours after it is added.</div>'}</div>`;
+      bindCopy('.modal');
+      $('#csOrder', m).onclick = async e => { e.currentTarget.disabled = true; await ready.catch(() => {}); m.remove(); const it = blankItem(); if (r.accounts.length) { it.emails = r.accounts.map(a => a.email); it.qty = it.emails.length; }
+        renderNewInvoice({ cid: r.cid, items: [it] }); go('newinv'); };
+      $('#csDone', m).onclick = () => { m.remove(); CUST_NEW = r.cid; go('customers'); const q = $('#custQ'), all = $('#custSeg [data-cf="all"]'); if (q && q.value) $('#custClear').click(); if (all && CUST_F !== 'all') all.click(); else if (all) custUpdate(false); };
+      $('h3', card).focus({ preventScroll: true });
+    };
+    if (calm || !card.animate) return fill();
+    card.style.pointerEvents = 'none';
+    card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px) scale(.99)' }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).finished.then(a => {
+      if (!m.isConnected) return;
+      fill(); a.cancel(); card.style.pointerEvents = '';
+      card.animate([{ opacity: 0, transform: 'translateY(8px) scale(.99)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: ease });
+    });
+  }
   function customerModal(c = {}){
     const isNew = !c.cid;
     let type = c.type === 'Company' ? 'Company' : 'Individual', gender = c.gender || '', avatar = c.avatar || '';
@@ -1721,13 +1748,14 @@
     let mode = new Set(accounts.filter(hasAd).map(adKey)).size > 1 ? 'own' : 'same';
     const shared = mode === 'same' ? adOf(accounts.find(hasAd) || {}) : adOf({});
     accounts.forEach(a => { a.own = mode === 'own' && hasAd(a); });
-    const addrFields = (at, a) => `<div class="field"><label>Billing Address *</label><input data-${at}="address" value="${esc(a.address)}" placeholder="House 12, Road 3, Agrabad" aria-label="Billing address"></div>
-        <div class="grid g2"><div class="field"><label>City *</label><input data-${at}="city" value="${esc(a.city)}" placeholder="Chattogram" aria-label="City"></div>
-          <div class="field"><label>Postal Code *</label><input data-${at}="postalCode" value="${esc(a.postalCode)}" placeholder="4100" inputmode="numeric" maxlength="4" aria-label="Postal code"></div></div>`;
+    const addrOpt = isNew || !prodStr, star = addrOpt ? '' : ' *';   // no product yet: a billing address is welcome, not required
+    const addrFields = (at, a) => `<div class="field"><label>Billing Address${star || ' <span class="muted">(optional)</span>'}</label><input data-${at}="address" value="${esc(a.address)}" placeholder="House 12, Road 3, Agrabad" aria-label="Billing address"></div>
+        <div class="grid g2"><div class="field"><label>City${star}</label><input data-${at}="city" value="${esc(a.city)}" placeholder="Chattogram" aria-label="City"></div>
+          <div class="field"><label>Postal Code${star}</label><input data-${at}="postalCode" value="${esc(a.postalCode)}" placeholder="4100" inputmode="numeric" maxlength="4" aria-label="Postal code"></div></div>`;
     const m = modal(`<h3>${isNew ? 'Add customer' : 'Edit ' + esc(c.cid)}</h3>
       <form id="custForm" novalidate>
         <div class="seg seg-2" id="cType" style="margin-bottom:12px"><button type="button" data-t="Individual">Individual</button><button type="button" data-t="Company">Company</button></div>
-        <div class="field" id="indPlan"><label>Plan the customer wants ${isNew ? '*' : ''}</label>
+        <div class="field" id="indPlan"><label>Plan the customer wants <span class="muted">(optional)</span></label>
           <select name="product" id="cProd"><option value="">— Select plan —</option>${prodNames.map(n => `<option ${!isCo && prodStr.startsWith(n) ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="Others">Others</option></select></div>
         <div id="indWrap">
           <div class="field"><label>Full name *</label><input name="name" value="${esc(isCo ? '' : c.name)}" placeholder="Tahasin Kabir"></div>
@@ -1739,16 +1767,16 @@
             <div class="field"><label>Email *</label><input name="email" type="email" value="${esc(isCo ? '' : c.email)}" placeholder="tahasinkabir@gmail.com"></div>
           </div>
           <div id="addrWrap" class="hidden item">
-            <div class="muted" style="font-size:12px;margin-bottom:8px">Billing address is needed for ChatGPT / Claude only.</div>
-            <div class="field"><label>Address *</label><input name="address" value="${esc(isCo ? '' : noNeed(c.address))}" placeholder="House 12, Road 3, Agrabad"></div>
+            <div class="muted" style="font-size:12px;margin-bottom:8px">${isNew ? 'Optional now. ' : ''}Billing address is needed for ChatGPT / Claude only.</div>
+            <div class="field"><label>Billing address</label><input name="address" value="${esc(isCo ? '' : noNeed(c.address))}" placeholder="House 12, Road 3, Agrabad"></div>
             <div class="grid g2">
-              <div class="field"><label>City *</label><input name="city" value="${esc(isCo ? '' : noNeed(c.city))}" placeholder="Chattogram"></div>
-              <div class="field"><label>Postal code *</label><input name="postalCode" value="${esc(isCo ? '' : noNeed(c.postalCode))}" placeholder="4100" inputmode="numeric" maxlength="4"></div>
+              <div class="field"><label>City</label><input name="city" value="${esc(isCo ? '' : noNeed(c.city))}" placeholder="Chattogram"></div>
+              <div class="field"><label>Postal code</label><input name="postalCode" value="${esc(isCo ? '' : noNeed(c.postalCode))}" placeholder="4100" inputmode="numeric" maxlength="4"></div>
             </div>
           </div>
         </div>
         <div id="coWrap" class="hidden">
-          <div class="field"><label>Plan the customer wants ${isNew ? '*' : ''}</label>
+          <div class="field${isNew ? ' hidden' : ''}"><label>Plan the customer wants <span class="muted">(optional)</span></label>
             <select id="coPlan"><option value="">— Select plan —</option>
               ${CO_PLANS.map(([cat, plans]) => `<optgroup label="${cat}">${plans.map(pl => { const v = cat + ' — ' + pl; return `<option value="${esc(v)}" ${isCo && prodStr === v ? 'selected' : ''}>${esc(cat + ' ' + pl)}</option>`; }).join('')}</optgroup>`).join('')}
               ${isCo && prodStr && !coCustom && !CO_PLANS.some(([cat, pls]) => pls.some(pl => prodStr === cat + ' — ' + pl)) ? `<optgroup label="Saved now"><option value="${esc(prodStr)}" selected>${esc(prodStr)}</option></optgroup>` : ''}
@@ -1776,11 +1804,11 @@
           </div>
           <div id="accList"></div>
           <button type="button" class="btn ghost sm" id="addAcc" style="margin-bottom:12px">+ Add Account</button>
-          <div class="item"><b>Products &amp; Pricing</b>
+          <div class="item${isNew ? ' hidden' : ''}"><b>Products &amp; Pricing</b>
             <div class="muted co-note">The company sees and pays these selling prices on the website's Company tab. Products you don't add stay available there at the normal price.</div>
             <div id="cpxList"></div>
             <button type="button" class="btn ghost sm" id="cpxAdd">+ Add Product</button></div>
-          <div class="item"><b>Bill</b>
+          <div class="item${isNew ? ' hidden' : ''}"><b>Bill</b>
             <div class="grid g3" style="margin-top:8px">
               ${[['cost', 'Costing Bill', 'costBill', 'coCost'], ['sell', 'Selling Bill', 'sellBill', 'coSell']].map(([k, l, n, id]) => `<div class="field"><label for="${id}">${l} (${esc(CFG.currency)})</label>
                 <input name="${n}" id="${id}" type="number" min="0" step="0.01" placeholder="0" aria-describedby="${id}H"><div class="co-hint" id="${id}H" data-bh="${k}"></div></div>`).join('')}
@@ -1794,7 +1822,7 @@
         ${isNew ? '' : `<div class="grid g2">
           <div class="field"><label>Status</label><select name="status">${['Active','Inactive','Blocked'].map(s => `<option ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
           <div class="field"><label>Notes</label><input name="notes" value="${esc(c.notes)}"></div></div>`}
-        <div class="muted" style="font-size:12px;margin-bottom:10px">Payment method is chosen on the final bill (invoice).</div>
+        <div class="muted" style="font-size:12px;margin-bottom:10px">${isNew ? 'Products, prices and payment come after the customer is saved.' : 'Payment method is chosen on the final bill (invoice).'}</div>
         <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Save</button></div>
         <div id="custMsg"></div>
       </form>`);
@@ -1891,9 +1919,9 @@
     const sync = () => {
       $$('#cType [data-t]', m).forEach(b => b.classList.toggle('on', b.dataset.t === type));
       $('#indWrap', m).classList.toggle('hidden', type !== 'Individual');
-      $('#indPlan', m).classList.toggle('hidden', type !== 'Individual');
+      $('#indPlan', m).classList.toggle('hidden', isNew || type !== 'Individual');
       $('#coWrap', m).classList.toggle('hidden', type !== 'Company');
-      $('#addrWrap', m).classList.toggle('hidden', !needAddr($('#cProd', m).value));
+      $('#addrWrap', m).classList.toggle('hidden', !!$('#cProd', m).value && !needAddr($('#cProd', m).value));
       $('#coCustom', m).classList.toggle('hidden', !coIsCustom());
       $('#indMs', m).classList.toggle('hidden', type !== 'Individual');
       $('#contactNote', m).textContent = type === 'Company' ? 'WhatsApp button appears only if a WhatsApp contact is saved here.' : 'WhatsApp and Messenger buttons appear only for the contacts you save here.';
@@ -1921,7 +1949,6 @@
       if (type === 'Company') {
         readAccounts();
         const custom = coIsCustom();
-        if (!coPlan()) return $('#custMsg', m).innerHTML = '<div class="msg err">Select the plan the company wants.</div>';
         Object.assign(data, { name: f.coName, repName: f.repName, whatsapp: f.repPhone, jobRole: f.jobRole === 'Other' ? f.jobRoleOther.trim() || 'Other' : f.jobRole || '',
           product: custom ? 'Custom — ' + String(f.customPlan || '').trim() : coPlan(), custom, billingOn: custom ? billingOn : needAddr(coPlan()),
           customUrl: custom ? f.customUrl : '', customPrice: custom ? f.customPrice : '',
@@ -1930,7 +1957,7 @@
           coProducts: rows.map(r => ({ id: r.id, sell: r.sell, cost: r.cost, seats: r.gone ? r.seats : (r.pl && r.pl.perSeat) || rSeats(r) > 1 ? rSeats(r) : '' })) });
       } else Object.assign(data, { messenger: f.messenger, product: f.product, name: f.name, whatsapp: f.whatsapp, email: f.email, address: f.address, city: f.city, postalCode: f.postalCode });
       if (!isNew) data.cid = c.cid;
-      try { const r = await busy(e.submitter, () => api('adminSaveCustomer', data)); m.remove(); toast('Saved ' + r.cid); await load(); }
+      try { const r = await busy(e.submitter, () => api('adminSaveCustomer', data)); if (isNew) { const ready = load(); customerSaved(m, r, type, ready); await ready; } else { m.remove(); toast('Saved ' + r.cid); await load(); } }
       catch (err) { $('#custMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
     };
   }

@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.21';
+const SERVER_VERSION = '4.22';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -432,7 +432,7 @@ function ensureSheet_(ss, def) {
 /** New customer registration (with the product they want) → returns new CID */
 function registerCustomer(form) {
   form = form || {};
-  if (!form.productId) return registerAccount_(form);   // store sign-up: account + CID only, ordering is separate
+  if (!form.productId) return form.type === 'Company' ? registerCompany_(form) : registerAccount_(form);   // store sign-up: account + CID only, ordering is separate
   const prod = form.productId ? findBy_(SHEETS.PRODUCTS, 'productId', String(form.productId)) : null;
   const p = prod ? productView_(prod) : null;
   if (!p) throw new Error('Select an available product.');
@@ -467,18 +467,53 @@ function registerCustomer(form) {
 function registered_(rows, data) {
   return rows.some(function (r) { return normalizePhone_(r.whatsapp) === data.whatsapp || String(r.email || '').trim().toLowerCase() === data.email; });
 }
+/** Billing address at sign-up is optional (Claude and ChatGPT ask for it at checkout if it is missing), but never half filled. */
+function optAddress_(f, at) {
+  const a = clean_(f && f.address), city = clean_(f && f.city), pc = clean_(f && f.postalCode), none = cfg_().ADDRESS_NOT_NEEDED;
+  if (!(a && a !== none) && !(city && city !== none) && !(pc && pc !== none)) return null;
+  if (a.length < 5) throw new Error((at || '') + 'enter the full billing address, or leave the address, city and postal code empty.');
+  if (city.length < 2) throw new Error((at || '') + 'enter the city of the billing address.');
+  if (!/^\d{4}$/.test(pc)) throw new Error((at || '') + 'postal code must be 4 digits (e.g. 4100).');
+  return { address: a, city: city, postalCode: pc };
+}
+/** Store sign-up of a company: account only, products come after. form = { name, repName, whatsapp, jobRole, billingMode, billing, accounts: [{ email, address… }] }.
+ *  A phone or email already in use gets the same short answer as a personal sign-up and nothing else, so it says nothing about a saved company. */
+function registerCompany_(form) {
+  const role = jobRole_(form.jobRole) || fail_('Choose your job role.');
+  const list = Array.from(form.accounts || []).map(function (a) { return a || {}; });
+  if (list.length > 50) throw new Error('Up to 50 accounts at sign-up. Add the rest with your orders.');
+  const co = companyOrder_({ type: 'Company', accounts: list, billingMode: form.billingMode, billing: form.billing }, '', null);
+  const data = validateCustomer_({ type: 'Company', name: form.name, repName: form.repName, whatsapp: form.whatsapp, emails: co.accounts.map(function (a) { return a.email; }).join(', ') }, {});
+  const at = co.accounts.filter(function (a) { return a.address; })[0] || {}, none = cfg_().ADDRESS_NOT_NEEDED;
+  data.address = at.address || none; data.city = at.city || none; data.postalCode = at.postalCode || none;
+  const res = withLock_(function () {
+    ensureHeaders_(SHEETS.CUSTOMERS);
+    const rows = readRows_(SHEETS.CUSTOMERS);
+    if (registered_(rows, data)) return { existing: true };
+    const cid = nextCid_(rows), referId = newReferId_(data, rows), accounts = withSubCids_(co.accounts, cid, data.name);
+    data.avatar = avatarFor_('', cid);
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, referId: referId, product: '', registeredAt: new Date(), status: 'Active', notes: 'Registered on the website', jobRole: role,
+      accountsJson: JSON.stringify(accounts) }, data));
+    log_('customer', 'REGISTER', cid + ' ' + data.name + ' (company)');
+    return { existing: false, company: true, cid: cid, referId: referId, name: data.name, avatar: data.avatar, gender: '', accounts: accounts.map(function (a) { return { email: a.email, subCid: a.subCid }; }) };
+  });
+  if (!res.existing) { try { sendWelcome_(res.cid, data); } catch (e) {} }
+  return res;
+}
 function registerAccount_(form) {
   if (form.gender !== 'Male' && form.gender !== 'Female') throw new Error('Select your gender.');
-  const data = validateCustomer_(form, {});
+  const data = validateCustomer_(form, {}), at = optAddress_(form, 'Billing address: '), none = cfg_().ADDRESS_NOT_NEEDED;
+  Object.assign(data, at || { address: none, city: none, postalCode: none });
   const res = withLock_(function () {
     const rows = readRows_(SHEETS.CUSTOMERS);
     if (registered_(rows, data)) return { existing: true };
     const cid = nextCid_(rows);
     if (!data.avatar) data.avatar = avatarFor_(data.gender, cid);
-    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, referId: newReferId_(data, rows), product: '', registeredAt: new Date(),
+    const referId = newReferId_(data, rows);
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: cid, referId: referId, product: '', registeredAt: new Date(),
       status: 'Active', notes: '' }, data));
     log_('customer', 'REGISTER', cid + ' ' + data.name);
-    return { existing: false, cid: cid, name: data.name, avatar: data.avatar, gender: data.gender };
+    return { existing: false, cid: cid, referId: referId, name: data.name, avatar: data.avatar, gender: data.gender };
   });
   if (!res.existing) { try { sendWelcome_(res.cid, data); } catch (e) {} }
   return res;
@@ -913,7 +948,7 @@ function companyOrder_(form, productName, existing) {
   if (custom && clean_(String(productName).replace(/^Custom\s*—\s*/, '')).length < 2) throw new Error('Write the custom plan name.');
   const url = String(form.customUrl || '').trim();
   if (custom && url && !/^https?:\/\//i.test(url)) throw new Error('Custom plan URL must start with http:// or https://');
-  const withAddress = custom ? !!form.billingOn : needsAddress_(productName);
+  const withAddress = custom ? !!form.billingOn : needsAddress_(productName), optional = !custom && !productName;   // no product picked yet: an address may be given, but isn't asked for
   // 'same' = one address for every account; otherwise each account carries its own
   const same = form.billingMode === 'same', shared = form.billing || {};
   const seen = {};
@@ -925,6 +960,7 @@ function companyOrder_(form, productName, existing) {
     if (seen[email]) throw new Error(n + email + ' is listed twice.');
     seen[email] = 1;
     const out = { email: email, address: '', city: '', postalCode: '' };
+    if (optional) Object.assign(out, optAddress_(same ? shared : a, same ? 'Shared billing address: ' : n) || {});
     if (withAddress) {
       const b = same ? shared : a, at = same ? 'Shared billing address: ' : n;
       out.address = clean_(b.address); out.city = clean_(b.city); out.postalCode = clean_(b.postalCode);
@@ -942,7 +978,7 @@ function companyOrder_(form, productName, existing) {
   const cost = money(form.costBill, 'Costing bill'), sell = money(form.sellBill, 'Selling bill');
   const coPrices = companyPrices_(form, companyOwn_(existing), money);
   return { coPricesJson: JSON.stringify(coPrices), coSellPrice: coPrices.pro ? coPrices.pro.sell : '', coCostPrice: coPrices.pro ? coPrices.pro.cost : '',
-           accounts: accounts, withAddress: withAddress, customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
+           accounts: accounts, withAddress: withAddress || accounts.some(function (a) { return a.address; }), customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
            costBill: cost, sellBill: sell, billProfit: cost === '' && sell === '' ? '' : round2_(num_(sell) - num_(cost)) };
 }
 
@@ -990,12 +1026,13 @@ function adminSaveCustomer(token, form) {
   const productName = clean_(form.product) || (existing ? existing.product : '');
   const co = companyOrder_(form, productName, existing);         // Company: account cards, Sub-CIDs, bills
   if (co) form.emails = co.accounts.map(function (a) { return a.email; }).join(', ');
-  const needAddr = co ? false : needsAddress_(productName);
+  const needAddr = co ? false : needsAddress_(productName), given = !co && !productName ? optAddress_(form, 'Billing address: ') : null;
   const data = validateCustomer_(form, { requireAddress: needAddr, optionalPhone: true });
   if (form.messenger === undefined && existing) data.messenger = existing.messenger || '';   // the company form has no Messenger field
   if (!needAddr) { data.address = data.city = data.postalCode = cfg_().ADDRESS_NOT_NEEDED; }
+  if (given) Object.assign(data, given);
   if (co) {
-    const first = co.accounts[0];
+    const first = co.accounts.filter(function (a) { return a.address; })[0] || co.accounts[0];
     if (co.withAddress) { data.address = first.address; data.city = first.city; data.postalCode = first.postalCode; }
     Object.assign(data, { customUrl: co.customUrl, customPrice: co.customPrice, costBill: co.costBill, sellBill: co.sellBill, billProfit: co.billProfit,
       coSellPrice: co.coSellPrice, coCostPrice: co.coCostPrice, coPricesJson: co.coPricesJson });
@@ -1019,10 +1056,11 @@ function adminSaveCustomer(token, form) {
       return { cid: cid };
     }
     const newCid = nextCid_(rows);
-    if (co) extra.accountsJson = JSON.stringify(withSubCids_(co.accounts, newCid, data.name));
-    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: newCid, referId: newReferId_(data, rows), registeredAt: new Date() }, data, extra));
+    const accounts = co ? withSubCids_(co.accounts, newCid, data.name) : [], referId = newReferId_(data, rows);
+    if (co) extra.accountsJson = JSON.stringify(accounts);
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: newCid, referId: referId, registeredAt: new Date() }, data, extra));
     log_(admin, 'ADD_CUSTOMER', newCid);
-    return { cid: newCid };
+    return { cid: newCid, referId: referId, name: data.name, accounts: accounts.map(function (a) { return { email: a.email, subCid: a.subCid }; }) };
   });
 }
 

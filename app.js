@@ -217,6 +217,7 @@ app.post(['/api', '/exec'], async (req, res) => {
     await ensureSchema();
     if (LIMITED.has(fn)) await limitVisitor(req, 'RVL_');
     if (triesCode(fn, body.args)) await limitVisitor(req, 'RFL_');
+    if (fn === 'registerCustomer' && body.args && body.args[0] && body.args[0].type === 'Company') await limitVisitor(req, 'RCO_', 20);   // sign-up says if a phone or email is in use, so no long guessing
     if (fn === 'adminLogout') {   // ends the session directly: no waiting for the lock and no loading of the data
       await getPool().query('DELETE FROM app_cache WHERE key = $1', ['S_' + String(body.args && body.args[0] || '').slice(0, 200)]);
       out = { ok: true, result: true };

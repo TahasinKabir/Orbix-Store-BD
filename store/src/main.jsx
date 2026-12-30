@@ -341,7 +341,7 @@ function App() {
     const want = view === 'product' ? '/products/' + slug : view === 'issues' ? '/issues' + (issue ? '/' + issue : '') : VIEW_PATH[view] || '/';
     if (location.pathname !== want) {
       const first = firstNav.current && (/^\/login\/?$/i.test(location.pathname) || ORDERS_PATH.test(location.pathname));
-      if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + (view === 'new' ? location.search : location.search.replace(/([?&])type=company(&|$)/, (m, a, b) => b ? a : '')));   // ?type=company belongs to /signup only
+      if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + (view === 'new' ? location.search : location.search.replace(/([?&])type=(?:new-)?company(&|$)/, (m, a, b) => b ? a : '')));   // ?type=company belongs to /signup only
     }
     firstNav.current = false;
   }, [view, slug, issue]);
@@ -1505,10 +1505,14 @@ function AvatarGrid({ gender, value, onPick }) {
 }
 
 const ACCOUNT_TYPES = [{ value: 'user', label: 'New User' }, { value: 'company', label: 'Company' }];
-const startType = () => { try { return /^(vendor|company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'company' : 'user'; } catch (e) { return 'user'; } };
+/** Company tab: register a new company, or order for one that already has a CID. /signup?type=company = order (links shared before 4.22), ?type=new-company = register. */
+const CO_MODES = [{ value: 'new', label: 'New company' }, { value: 'order', label: 'Registered company' }];
+const startMode = () => { try { return /^(vendor|company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'order' : 'new'; } catch (e) { return 'new'; } };
+const startType = () => { try { return /^(vendor|(new-)?company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'company' : 'user'; } catch (e) { return 'user'; } };
 function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onDone, onBrowse, onContinue }) {
   const [type, setTypeRaw] = useState(startType);
-  const setType = t => { setTypeRaw(t); try { const u = new URL(location.href); if (t === 'company') u.searchParams.set('type', 'company'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
+  const [mode, setModeRaw] = useState(startMode);
+  const setType = (t, md = mode) => { setTypeRaw(t); setModeRaw(md); try { const u = new URL(location.href); if (t === 'company') u.searchParams.set('type', md === 'new' ? 'new-company' : 'company'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
   const [gender, setGender] = useState('');
   const [occupation, setOccupation] = useState('');
   const [avatar, setAvatar] = useState('');
@@ -1518,41 +1522,51 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
   const [busyNow, setBusy] = useState(false); const [done, setDone] = useState(null); const [pass, setPass] = useState('');
   const pp = preset && catalog.find(x => x.productId === preset.productId);
 
+  const [leaving, setLeaving] = useState(false); const [coStart, setCoStart] = useState(null);
+  /** Step 1 fades out, then step 2 fades in: 160 ms each, opacity and transform only. The page changes while nothing is visible. */
+  const finish = (r, role) => { setLeaving(true); setTimeout(() => { window.scrollTo(0, 0); setDone(r); setLeaving(false); onDone(r); if (r.company) setCoStart({ cid: r.cid, role }); }, reducedMotion() ? 0 : 160); };
+  const purchase = () => { if (done.company) { setType('company', 'order'); setDone(null); window.scrollTo(0, 0); } else if (pp) onContinue(preset); else onBrowse({ preventDefault() {} }); };
+
   const submit = async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
     if (!gender) { setErr('Select your gender.'); return; }
     if (pass.length < 8) { setErr('Choose a password with at least 8 characters.'); document.getElementById('regPw').focus(); return; }
+    const badAt = addrProblem(data.address, data.city, data.postalCode); if (badAt) { setErr(badAt); return; }
     data.gender = gender; data.avatar = avatar;
     setErr(''); setExisting(false); setBusy(true);
     try {
       const r = await run('registerCustomer', data);
       if (r.existing) { setExisting(true); return; }
-      setDone(r); onDone(r); window.scrollTo(0, 0);
+      finish(r);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
-  const copy = () => { navigator.clipboard && navigator.clipboard.writeText(done.cid).then(() => toast('CID copied'), () => {}); };
+  const copy = (text, what) => { navigator.clipboard && navigator.clipboard.writeText(text).then(() => toast(what + ' copied'), () => {}); };
 
   return (
-    <main className={'shell page viewfade ' + (type === 'company' && !done ? 'copage' : 'narrowpage')}>
+    <main className={'shell page viewfade ' + (type === 'company' && mode === 'order' && !done ? 'copage' : 'narrowpage')}>
       <button className="back" type="button" onClick={onBack}><Ico d={I.back} size={16} sw={2} />Back to store</button>
-      {done ? <div className="card center regdone">
+      {done ? <div className="card center regdone reg-in" role="status">
         <img className="done-av" src={custAvatar(done.avatar)} alt="" />
         <h2>Welcome, {done.name}!</h2>
-        <div className="muted">Your Customer ID</div>
+        <div className="muted">{done.company ? 'Your Main CID' : 'Your Customer ID'}</div>
         <div className="cidrow"><span className="cid-big">{done.cid}</span>
-          <Button size="md" className="cidcopy" onClick={copy} aria-label="Copy CID"><Ico d={I.copy} size={16} />Copy</Button></div>
-        <p className="muted">Save it. You log in with this CID (or your phone number) and your password. We've also emailed it to you.</p>
-        <div className="mrow center">
-          {pp ? <Button variant="filled" size="lg" onClick={() => onContinue(preset)}>Continue to order {pp.name}</Button>
-            : <Button variant="filled" size="lg" onClick={onBrowse}>Browse &amp; Order Products</Button>}
-          {pp && <Button size="lg" onClick={onBrowse}>Browse all products</Button>}
-          <Button size="lg" onClick={onProfile}>View Profile</Button>
+          <Button size="md" className="cidcopy" onClick={() => copy(done.cid, 'CID')} aria-label="Copy CID"><Ico d={I.copy} size={16} />Copy</Button></div>
+        {done.referId && <div className="reg-ref"><span className="muted">Refer ID</span><b className="mono">{done.referId}</b>
+          <button type="button" onClick={() => copy(done.referId, 'Refer ID')} aria-label="Copy Refer ID"><Ico d={I.copy} size={15} /></button></div>}
+        {done.accounts && done.accounts.length > 0 && <ul className="reg-subs" aria-label="Sub-CIDs">{done.accounts.map(a => <li key={a.subCid}><span>{a.email}</span><b className="mono">{a.subCid}</b></li>)}</ul>}
+        <p className="muted">Save your CID. You log in with it (or your phone number) and your password.</p>
+        <div className="mrow center reg-next">
+          <Button variant="filled" size="lg" onClick={purchase}>Purchase a Product →</Button>
+          <Button size="lg" onClick={onBack}>Browse Store</Button>
         </div>
+        <p className="muted small"><a href="/my-orders" onClick={e => { e.preventDefault(); onProfile(); }}>View my profile</a></p>
       </div>
-      : <div className="card">
-        <SegmentedControl className="acct-type" aria-label="Account type" value={type} onValueChange={setType} size="md" items={ACCOUNT_TYPES} />
-        {type === 'company' ? <CompanyForm onIssue={onIssue} /> : <>
+      : <div className={'card' + (leaving ? ' reg-out' : '')}>
+        <SegmentedControl className="acct-type" aria-label="Account type" value={type} onValueChange={t => setType(t)} size="md" items={ACCOUNT_TYPES} />
+        {type === 'company' ? <>
+          <SegmentedControl className="acct-type co-modes" aria-label="Company" value={mode} onValueChange={v => setType('company', v)} size="md" items={CO_MODES} />
+          {mode === 'new' ? <CompanyRegister onSaved={finish} onLogin={onMyOrders} /> : <CompanyForm key={coStart ? coStart.cid : 'co'} start={coStart} onIssue={onIssue} />}</> : <>
         <div className="form-head"><h2>Create your account</h2>
           <p>Fill in the fields marked <span className="req">*</span>. You get your Customer ID (CID) right after you submit. You choose products after that.</p></div>
         <form onSubmit={submit} autoComplete="on">
@@ -1574,8 +1588,12 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
               {pickAv && <AvatarGrid gender={gender} value={avatar} onPick={setAvatar} />}</div>}
             <div className="field"><label>Messenger <span className="muted">(optional)</span></label><input name="messenger" autoComplete="off" placeholder="Facebook profile link or username" /></div>
           </fieldset>
+          <fieldset className="fs"><legend>Billing address <span className="muted">(optional)</span></legend>
+            <AddressFields auto name={k => ({ name: k })} />
+            <div className="muted small">Only ChatGPT and Claude need it. You can also add it when you order.</div>
+          </fieldset>
           <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
-          <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit &amp; get my CID</Button>
+          <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Complete Registration</Button>
           <Msg err={err} />
           {existing && <div className="msg err">This phone number or email is already registered. Use <a href="#" onClick={e => { e.preventDefault(); onMyOrders(); }}>My Orders</a> to log in, use another email, or <a target="_blank" rel="noopener" href={MESSENGER}>message us on Messenger</a>.</div>}
         </form></>}
@@ -1583,6 +1601,81 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
     </main>);
 }
 
+/** A billing address may be left out, but not half filled (same rule as optAddress_ in Code.gs). '' = fine */
+const addrProblem = (a, c, z, at = '') => { [a, c, z] = [a, c, z].map(x => String(x || '').trim()); if (!a && !c && !z) return '';
+  return a.length < 5 ? at + 'Enter the full billing address, or leave all three address boxes empty.' : c.length < 2 ? at + 'Enter the city of the billing address.' : /^\d{4}$/.test(z) ? '' : at + 'Postal code must be 4 digits (e.g. 4100).'; };
+/** Street, city, postal code. name(key) gives each input its name or its value and onChange. */
+const AddressFields = ({ id = 'ad', name, auto }) => <>
+  <div className="field"><label htmlFor={id + 'A'}>Address</label><input id={id + 'A'} {...name('address')} autoComplete={auto ? 'street-address' : 'off'} placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+  <div className="grid g2">
+    <div className="field"><label htmlFor={id + 'C'}>City</label><input id={id + 'C'} {...name('city')} autoComplete={auto ? 'address-level2' : 'off'} placeholder="e.g. Chattogram" /></div>
+    <div className="field"><label htmlFor={id + 'P'}>Postal code</label><input id={id + 'P'} {...name('postalCode')} inputMode="numeric" maxLength={4} autoComplete={auto ? 'postal-code' : 'off'} placeholder="e.g. 4100" /></div>
+  </div></>;
+/** Register a company: details only. Products come after, on the screen that shows its CID. */
+function CompanyRegister({ onSaved, onLogin }) {
+  const blank = () => ({ id: Math.random().toString(36).slice(2), email: '', address: '', city: '', postalCode: '' });
+  const [f, setF] = useState({ name: '', repName: '', whatsapp: '' }), [pass, setPass] = useState('');
+  const [role, setRole] = useState(''), [roleText, setRoleText] = useState('');
+  const [bill, setBill] = useState('same'), [shared, setShared] = useState(blank), [accs, setAccs] = useState(() => [blank()]);
+  const [err, setErr] = useState(''), [existing, setExisting] = useState(false), [busyNow, setBusy] = useState(false);
+  const on = k => ({ value: f[k], onChange: e => { setF(s => ({ ...s, [k]: e.target.value })); setErr(''); } });
+  const setAcc = (id, k, v) => { setAccs(s => s.map(a => a.id === id ? { ...a, [k]: v } : a)); setErr(''); };
+  const digits = (k, v) => k === 'postalCode' ? v.replace(/\D/g, '').slice(0, 4) : v;
+  const add = () => { const a = blank(); setAccs(s => s.concat(a)); setTimeout(() => { const x = document.getElementById('crE' + a.id); if (x) x.focus(); }, 30); };
+  const pickBill = v => { setBill(v); if (v === 'own') setAccs(s => s.map(a => a.address || a.city || a.postalCode ? a : { ...a, address: shared.address, city: shared.city, postalCode: shared.postalCode })); };
+  const submit = async e => {
+    e.preventDefault(); if (busyNow) return;
+    const jobRole = role === 'Other' ? roleText.trim() : role, mails = accs.map(a => a.email.trim().toLowerCase());
+    const bad = jobRole.length < 2 ? (role === 'Other' ? 'Type your job role.' : 'Choose your job role.')
+      : pass.length < 8 ? 'Choose a password with at least 8 characters.'
+      : mails.some((x, i) => mails.indexOf(x) < i) ? 'The same email is entered twice.'
+      : bill === 'same' ? addrProblem(shared.address, shared.city, shared.postalCode) : accs.map((a, i) => addrProblem(a.address, a.city, a.postalCode, `Account ${i + 1}: `)).find(Boolean) || '';
+    if (bad) { setErr(bad); return; }
+    setErr(''); setExisting(false); setBusy(true);
+    try {
+      const ad = a => ({ address: a.address, city: a.city, postalCode: a.postalCode });
+      const r = await run('registerCustomer', { type: 'Company', name: f.name, repName: f.repName, whatsapp: f.whatsapp, email: mails[0], password: pass, jobRole, billingMode: bill, billing: ad(shared),
+        accounts: accs.map((a, i) => ({ email: mails[i], ...(bill === 'own' ? ad(a) : {}) })) });
+      if (r.existing) { setExisting(true); return; }
+      onSaved(r, { role, roleText });
+    } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+  };
+  return (<>
+    <div className="form-head co-head"><div className="co-title"><span className="co-badge"><Ico d={BUILDING} size={20} sw={1.75} /></span><h2>Register your company</h2></div>
+      <p>Fill in the fields marked <span className="req">*</span>. You get your Main CID and Sub-CIDs right after. You choose products after that.</p></div>
+    <form className="vform" onSubmit={submit}>
+      <fieldset className="fs" disabled={busyNow}><legend>Company</legend>
+        <div className="field"><label htmlFor="crN">Company name <span className="req">*</span></label><input id="crN" required minLength={2} autoComplete="organization" placeholder="e.g. Padma Soft Solutions" {...on('name')} /></div>
+        <div className="grid g2">
+          <div className="field"><label htmlFor="crR">Representative name <span className="req">*</span></label><input id="crR" required autoComplete="name" placeholder="e.g. Tahasin Kabir" {...on('repName')} /></div>
+          <div className="field"><label htmlFor="crW">Representative WhatsApp <span className="req">*</span></label><input id="crW" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" {...on('whatsapp')} /></div>
+        </div>
+        <PwField id="crPw" name="password" label="Password" req value={pass} onChange={v => { setPass(v); setErr(''); }} auto="new-password" hint={PW_RULE + ' You log in with it and your phone number or CID.'} />
+      </fieldset>
+      <fieldset className="fs" disabled={busyNow}><legend id="crRoleL"><span>Your job role <span className="req">*</span></span></legend>
+        <div className="occ occ-2 occ-bare" role="radiogroup" aria-labelledby="crRoleL" aria-required="true">
+          {JOB_ROLE_OPTIONS.map(o => <RadioCard key={o.value} name="crRole" o={o} on={role === o.value} onPick={v => { setRole(v); setErr(''); }} required />)}</div>
+        {role === 'Other' && <div className="field"><label htmlFor="crRT">Type your job role <span className="req">*</span></label>
+          <input id="crRT" value={roleText} onChange={e => { setRoleText(e.target.value); setErr(''); }} maxLength={60} autoComplete="organization-title" placeholder="e.g. Marketing Manager" /></div>}
+      </fieldset>
+      <fieldset className="fs" disabled={busyNow}><legend>Accounts</legend>
+        <div className="muted small">One email per account. Each one gets its own Sub-CID.</div>
+        <div className="field"><label>Billing address <span className="muted">(optional, only ChatGPT and Claude need it)</span></label>
+          <Pick2 label="Billing address" value={bill} onChange={pickBill} options={[['same', 'Same Billing Address'], ['own', 'Individual Billing Address']]} /></div>
+        {bill === 'same' && <div className="co-acct cr-acct"><AddressFields id="crS" name={k => ({ value: shared[k], onChange: e => { const v = digits(k, e.target.value); setShared(s => ({ ...s, [k]: v })); setErr(''); } })} /></div>}
+        {accs.map((a, i) => <div className="co-acct cr-acct" key={a.id}>
+          <div className="field"><label htmlFor={'crE' + a.id}>Account {i + 1} email <span className="req">*</span></label>
+            <div className="co-em"><input id={'crE' + a.id} type="email" required autoComplete="off" value={a.email} onChange={e => setAcc(a.id, 'email', e.target.value)} placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} />
+              {accs.length > 1 && <button type="button" className="co-em-x" onClick={() => setAccs(s => s.filter(x => x.id !== a.id))} aria-label={'Remove account ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>}</div></div>
+          {bill === 'own' && <AddressFields id={'crA' + a.id} name={k => ({ value: a[k], onChange: e => setAcc(a.id, k, digits(k, e.target.value)) })} />}</div>)}
+        {accs.length < 50 && <button type="button" className="co-add" onClick={add}><Ico d={I.plus} size={16} sw={2} />Add account</button>}
+      </fieldset>
+      <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
+      <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Complete Registration</Button>
+      <Msg err={err} />
+      {existing && <div className="msg err">This phone number or email is already registered. <a href="#" onClick={e => { e.preventDefault(); onLogin(); }}>Log in</a>, use another email, or <a target="_blank" rel="noopener" href={wa('Hi, I want to register my company on Orbix.')}>ask us on WhatsApp</a>.</div>}
+    </form></>);
+}
 /* Company / Vendor (wholesale) request: account email, billing address, payment method and status.
  * The server files it under Order Updates as Vendor / Wholesale and never makes an invoice for it. */
 function Pick2({ label, value, onChange, options }) {
@@ -1648,13 +1741,14 @@ function CoDetails({ prod, plan, count, fee, total, cid }) {
         <span className="cd-sum"><span className="muted small">Total</span><b>{money(total)}</b></span></div>}
   </section>);
 }
-function CompanyForm({ onIssue }) {
+/** start = { cid, role } right after registering: the company is looked up by itself and the job role is filled in */
+function CompanyForm({ onIssue, start }) {
   const qRef = useRef(null), roleRef = useRef(null), findSeq = useRef(0), lastCid = useRef('');
   const [co, setCo] = useState(null);
   const [findErr, setFindErr] = useState(''); const [finding, setFinding] = useState(false);
   const [method, setMethod] = useState(''); const [pay, setPay] = useState('');
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [sent, setSent] = useState(null);
-  const [role, setRole] = useState(''); const [roleText, setRoleText] = useState('');   // job role of the person ordering; roleText = typed for Other
+  const [role, setRole] = useState(start ? start.role.role : ''); const [roleText, setRoleText] = useState(start ? start.role.roleText : '');   // job role of the person ordering; roleText = typed for Other
   const [prodKey, setProdKey] = useState('claude'); const [planKey, setPlanKey] = useState('pro');
   const newRow = () => ({ id: Math.random().toString(36).slice(2), v: '', address: '', city: '', pc: '' });
   const [rows, setRows] = useState(() => [newRow()]);   // email boxes; only the first `qty` are shown and sent, the rest come back when the quantity goes up again
@@ -1677,6 +1771,7 @@ function CompanyForm({ onIssue }) {
   /* Any edit to the CID / phone drops the found company and the job role: every later step and Previous Accounts go back to empty. */
   const unverify = () => { findSeq.current++; setRole(''); setRoleText(''); setFinding(false); setFindErr(''); setErr(''); setSent(null); setCo(null); };
   const change = () => { unverify(); qRef.current.value = ''; qRef.current.focus(); };
+  useEffect(() => { if (start) find({ preventDefault() {} }); }, []);
   const find = async e => {
     e.preventDefault();
     if (co) return;
@@ -1727,7 +1822,7 @@ function CompanyForm({ onIssue }) {
         <form className="vform" onSubmit={find}>
           <fieldset className="fs"><legend><span className="vstep">1</span>Company lookup</legend>
             <div className="field"><label htmlFor="coQ">Company CID or Phone Number <span className="req">*</span></label>
-              <div className="co-find"><input id="coQ" ref={qRef} autoComplete="off" placeholder="e.g. CID-2603D or 017XXXXXXXX" disabled={busyNow}
+              <div className="co-find"><input id="coQ" ref={qRef} defaultValue={start ? start.cid : ''} autoComplete="off" placeholder="e.g. CID-2603D or 017XXXXXXXX" disabled={busyNow}
                   aria-invalid={!!findErr} aria-describedby={findErr ? 'coErr' : undefined} onChange={() => { if (co || findErr || finding) unverify(); }} />
                 {co ? <Button key="change" type="button" size="lg" disabled={busyNow} onClick={change}>Change</Button>
                   : <Button key="find" type="submit" size="lg" loading={finding}>Find</Button>}</div>
