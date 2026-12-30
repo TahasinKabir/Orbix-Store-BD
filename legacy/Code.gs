@@ -22,12 +22,12 @@ const CONFIG = {
   TAGLINE: 'Premium AI & OTT Subscriptions',
   SHEET_ID: '',                         // blank = the sheet this script is attached to
   OWNER_NAME: 'Tahasin Kabir',
-  // Invoice header contact icons (WhatsApp uses WHATSAPP above). Put your email in `email` (e.g. 'you@gmail.com').
+  // Contact links. The invoice header shows WhatsApp (WHATSAPP above), Facebook and Email; the store footer also shows Messenger and LinkedIn.
   CONTACT_LINKS: {
     linkedin: 'https://www.linkedin.com/in/tahasin-kabir/',
     facebook: 'https://www.facebook.com/tahasinkabir86',
     messenger: 'https://m.me/tahasinkabir86',
-    email: '',
+    email: 'orbixstorebd@gmail.com',
   },
   // Store homepage "About me" card. photo = https:// image URL of your photo ('' shows your initials).
   FOUNDER: {
@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.18';
+const SERVER_VERSION = '4.19';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -391,7 +391,7 @@ function publicConfig_() {
     showAmounts: CONFIG.SHOW_AMOUNTS_TO_CUSTOMER, addressProducts: CONFIG.ADDRESS_PRODUCTS,
     addressWarning: CONFIG.ADDRESS_WARNING, policy: getPolicy_(), ownerFacebook: cfg_().OWNER_FACEBOOK, contacts: CONFIG.CONTACT_LINKS,
     expenseCategories: CONFIG.EXPENSE_CATEGORIES, remindDays: CONFIG.REMIND_DAYS_BEFORE, dailyHour: CONFIG.DAILY_HOUR,
-    expiredDays: CONFIG.EXPIRED_WATCH_DAYS, url: url, serverVersion: SERVER_VERSION, referralPct: CONFIG.REFERRAL_PCT, addons: CONFIG.ADDONS,
+    expiredDays: CONFIG.EXPIRED_WATCH_DAYS, url: url, siteUrl: CONFIG.SITE_URL, serverVersion: SERVER_VERSION, referralPct: CONFIG.REFERRAL_PCT, addons: CONFIG.ADDONS,
   };
 }
 

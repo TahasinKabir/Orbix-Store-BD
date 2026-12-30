@@ -7,6 +7,7 @@ const path = require('path');
 const { call, ALLOWED, file, CONFIG } = require('./lib/runtime');
 const { ensureSchema, withStore, readStore, getPool } = require('./lib/db');
 const { invoicePage, missingPage } = require('./lib/invoice-page');
+const verify = require('./lib/verify-page');
 
 const app = express();
 app.disable('x-powered-by');
@@ -158,6 +159,20 @@ app.get('/invoice/:id', async (req, res) => {
     const inv = hit ? (await withStore(s => call(s, 'renewalInvoicePage_', [id]), baseUrl(req))).result : null;
     res.status(inv ? 200 : 404).type('html').send(inv ? invoicePage(inv) : missingPage(CONFIG));
   } catch (e) { console.error('[invoice] ' + e.message); res.status(500).type('text').send('This invoice could not be opened. Please try again in a minute.'); }
+});
+/* Public check of a purchase: the QR code on every invoice opens /verify/<invoice number> (an order ID works too). Read-only, no login.
+   Numbers run in order and can be guessed, so each visitor gets a limited number of checks, and lib/verify-page.js reads only
+   what the page shows: never a full name, CID, phone, email, address, transaction ID, cost or profit. */
+app.get(['/verify', '/verify/:id'], async (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' }).type('html');
+  const id = String(req.params.id || req.query.id || '').trim().toUpperCase().slice(0, 60);
+  try {
+    if (!id) return res.send(verify.askPage(CONFIG));
+    await ensureSchema();
+    try { await limitVisitor(req, 'VFY_', 40); } catch (e) { if (!/^Too many/.test(e.message)) throw e; return res.status(429).send(verify.busyPage(CONFIG)); }
+    const inv = await verify.find(getPool(), id, publicName);
+    res.status(inv ? 200 : 404).send(inv ? verify.verifyPage(inv, CONFIG) : verify.notFoundPage(id, CONFIG));
+  } catch (e) { console.error('[verify] ' + e.message); res.status(500).type('text').send('This invoice could not be checked. Please try again in a minute.'); }
 });
 app.get(['/signup', '/new-user', '/register', '/login', '/my-orders', '/issues', '/issues/:id', '/products', '/products/:slug', '/set-password'], storePage);
 

@@ -377,12 +377,25 @@
   .invoice .inv-claude a{color:#c2410c;font-weight:700;text-decoration:underline}
   @media(max-width:600px){ .invoice .inv-cols{grid-template-columns:1fr;gap:14px} .invoice .inv-pay-body{flex-direction:column;align-items:stretch} .invoice .inv-qr{width:180px;margin:auto} }
   @media print{ .invoice .inv-pay,.invoice .inv-claude,.invoice .inv-proof{-webkit-print-color-adjust:exact;print-color-adjust:exact} }
-  .invoice .inv-contacts{display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap}
-  .invoice .inv-icons{display:inline-flex;align-items:center;gap:6px}
+  /* Bottom of the invoice: verify QR and PAID stamp on the left, totals on the right, notice underneath */
+  .invoice .inv-foot{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-top:14px;break-inside:avoid}
+  .invoice .inv-totals{flex:0 1 320px;min-width:0}
+  .invoice .inv-proofs{display:flex;align-items:center;gap:16px;flex:none}
+  .invoice .inv-verify{width:132px}
+  .invoice .inv-vqr{display:block;width:124px;height:124px;margin:0 0 6px -8px}
+  .invoice .inv-vt{font-size:13px;font-weight:700} .invoice .inv-vs{font-size:11px;line-height:1.4;color:#6b7280} .invoice .inv-vs span{white-space:nowrap}
+  .invoice .inv-seal{flex:none;pointer-events:none;user-select:none;opacity:.8;transform:rotate(-12deg);padding:3px;border:2.5px solid rgba(5,150,105,.75);border-radius:10px;color:#059669;text-align:center}
+  .invoice .inv-seal>div{border:1px solid rgba(5,150,105,.75);border-radius:6px;padding:6px 10px 5px;display:grid;gap:2px}
+  .invoice .inv-seal span{font-size:9px;font-weight:700;letter-spacing:.09em;line-height:1.3;text-transform:uppercase;white-space:nowrap}
+  .invoice .inv-seal b{font-size:26px;font-weight:800;letter-spacing:.14em;margin-right:-.14em;line-height:1.05}
+  .invoice .inv-sys{margin-top:18px;padding-top:12px;border-top:1px solid #e5e7eb;text-align:center;font-size:11px;line-height:1.5;color:#6b7280;text-wrap:balance}
+  @media(max-width:640px){ .invoice .inv-foot{flex-direction:column-reverse;align-items:stretch} .invoice .inv-totals{flex:none} }
+  @media print{ .invoice .inv-foot{flex-direction:row;align-items:flex-end} .invoice .inv-totals{flex:0 1 320px} .invoice .inv-vqr,.invoice .inv-seal{-webkit-print-color-adjust:exact;print-color-adjust:exact} }
+  .invoice .inv-contacts{display:flex;align-items:center;gap:8px;margin-top:6px}
   .invoice .inv-icons .ic{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;text-decoration:none}
   .invoice .inv-icons .ic svg{width:14px;height:14px;fill:#fff}
-  .invoice .inv-icons .wa{background:#25d366} .invoice .inv-icons .in{background:#0a66c2} .invoice .inv-icons .fb{background:#1877f2}
-  .invoice .inv-icons .ms{background:linear-gradient(135deg,#0084ff,#a334fa)} .invoice .inv-icons .em{background:#475569}
+  .invoice .inv-icons .wa{background:#25d366} .invoice .inv-icons .fb{background:#1877f2}
+  .invoice .inv-icons .em{background:#475569}
   @media print{
     @page{size:A4;margin:10mm}
     body:has(.modal .invoice)>*:not(.modal){display:none!important}

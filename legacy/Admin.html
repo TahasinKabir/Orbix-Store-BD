@@ -121,6 +121,7 @@
     if (mq && mq.addEventListener) mq.addEventListener('change', function(e){ if (!saved()) root.setAttribute('data-theme', e.matches ? 'dark' : 'light'); });
   })();
 </script>
+<?!= include('QrMaker') ?>
 <?!= include('Shared') ?>
 <script>
   /* ---------------- motion (transform / opacity only; timings in AdminTheme.html: --t-hover, --t-pop) ----------------
