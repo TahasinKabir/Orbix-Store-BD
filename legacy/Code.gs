@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.24';
+const SERVER_VERSION = '4.25';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -841,7 +841,9 @@ function adminDashboard(token) {
   const pendingDelete = unconvertedCustomers_(customers);
   // Newest first by date (then id), so real orders never sit under demo rows (INV-DEMO-… sorts above INV-0… as text)
   const newest = function (k) { return function (a, b) { return String(b.date).localeCompare(String(a.date)) || String(b[k]).localeCompare(String(a[k])); }; };
-  const invoices = readRows_(SHEETS.BILLS).map(adminInvoice_).sort(newest('invoiceId'));
+  const invoices = readRows_(SHEETS.BILLS).map(adminInvoice_).sort(newest('invoiceId')), companyCid = {};
+  readRows_(SHEETS.CUSTOMERS).forEach(function (c) { if (String(c.type) === 'Company') companyCid[c.cid] = 1; });
+  invoices.forEach(function (b) { if (companyCid[b.cid]) b.verifyCode = verifyCode_(b); });
   const billIdx = {}; invoices.forEach(function (b) { billIdx[b.invoiceId] = b; });
   const payments = readRows_(SHEETS.PAYMENTS).map(function (p) { p.amount = num_(p.amount); return p; });
   const custBy = {}, cats = productCats_();
@@ -3959,6 +3961,14 @@ function adminInvoice_(r) {
   try { o.items = JSON.parse(r.itemsJson || '[]'); } catch (e) { o.items = []; }
   delete o.itemsJson;
   return o;
+}
+/** Secret part of a company invoice's QR link. Invoice numbers can be guessed, so the full details (name, designation, emails) open only
+ *  with this code (lib/verify-page.js, codeOk). The key must never change: printed QR codes depend on it. */
+function verifyCode_(b) {
+  let k = getProp_('VERIFY_LINK_KEY');
+  if (!k) { k = Utilities.getUuid() + Utilities.getUuid(); PropertiesService.getScriptProperties().setProperty('VERIFY_LINK_KEY', k); }
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, k + '|' + b.invoiceId + '|' + b.cid)
+    .map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join('').slice(0, 24);
 }
 function publicInvoice_(r) {
   const o = adminInvoice_(r);

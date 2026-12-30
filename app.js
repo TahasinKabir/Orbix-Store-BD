@@ -162,15 +162,16 @@ app.get('/invoice/:id', async (req, res) => {
 });
 /* Public check of a purchase: the QR code on every invoice opens /verify/<invoice number> (an order ID works too). Read-only, no login.
    Numbers run in order and can be guessed, so each visitor gets a limited number of checks, and lib/verify-page.js reads only
-   what the page shows: never a full name, CID, phone, email, address, transaction ID, cost or profit. */
-app.get(['/verify', '/verify/:id'], async (req, res) => {
+   what the page shows: never a full CID, phone, address, transaction ID, cost or profit. A company invoice's QR also has a secret code
+   (/verify/<invoice>/<code>); only that link shows the representative's name, designation and the account emails. */
+app.get(['/verify', '/verify/:id', '/verify/:id/:code'], async (req, res) => {
   res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' }).type('html');
   const id = String(req.params.id || req.query.id || '').trim().toUpperCase().slice(0, 60);
   try {
     if (!id) return res.send(verify.askPage(CONFIG));
     await ensureSchema();
     try { await limitVisitor(req, 'VFY_', 40); } catch (e) { if (!/^Too many/.test(e.message)) throw e; return res.status(429).send(verify.busyPage(CONFIG)); }
-    const inv = await verify.find(getPool(), id, publicName);
+    const inv = await verify.find(getPool(), id, publicName, String(req.params.code || '').toLowerCase());
     res.status(inv ? 200 : 404).send(inv ? verify.verifyPage(inv, CONFIG) : verify.notFoundPage(id, CONFIG));
   } catch (e) { console.error('[verify] ' + e.message); res.status(500).type('text').send('This invoice could not be checked. Please try again in a minute.'); }
 });

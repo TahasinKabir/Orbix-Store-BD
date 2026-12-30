@@ -345,7 +345,7 @@
   /** "Scan to verify" on an invoice: a QR code (SVG, sharp in print) of the public page /verify/<invoice number> (lib/verify-page.js).
       Always the main address, whichever Orbix address the admin is opened on, because printed codes stay around for years. */
   function verifyHTML(inv){
-    const site = String(CFG.siteUrl || location.origin).replace(/\/+$/, ''), url = site + '/verify/' + encodeURIComponent(inv.invoiceId);
+    const site = String(CFG.siteUrl || location.origin).replace(/\/+$/, ''), url = site + '/verify/' + encodeURIComponent(inv.invoiceId) + (inv.verifyCode ? '/' + inv.verifyCode : '');   // code = company invoices only, opens the full details
     const rows = qrMatrix(url), n = rows.length + 8;   // 4 empty modules on each side, as the QR standard asks
     const d = rows.map((r, y) => r.map((on, x) => on ? `M${x + 4} ${y + 4}h1v1h-1z` : '').join('')).join('');
     return `<div class="inv-verify"><svg class="inv-vqr" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="QR code to verify invoice ${esc(inv.invoiceId)}"><path fill="#fff" d="M0 0h${n}v${n}H0z"/><path fill="#0b1530" d="${d}"/></svg>
@@ -375,7 +375,7 @@
     el.style.cssText = css; el.style.setProperty('--pz', z.toFixed(2));
   });
   /** Bill to names. A company's invoice shows Company, then its representative's Name, Designation (" · " starts a new line) and Phone. Same rule as invWho_ in Code.gs.
-      Printed invoice and invoice email only, never the public /verify or /invoice pages. */
+      The phone is for the printed invoice and invoice email only; /verify shows the rest only to someone with the code in the QR. */
   function invWho(cust){
     if (cust.type !== 'Company' || !cust.repName) return [['Name', cust.name]];
     const d = String(cust.whatsapp || '').replace(/\D/g, ''), m = d.match(/^(?:00)?(?:880|0)?(1[3-9]\d{2})(\d{6})$/);
