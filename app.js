@@ -69,6 +69,11 @@ app.get('/assets/brands/:file', (req, res) => {
   if (!/^[a-z0-9-]+\.svg$/.test(req.params.file)) return res.status(404).end();
   res.set('Cache-Control', 'public, max-age=86400, s-maxage=31536000').sendFile(path.join(__dirname, 'legacy', 'store', 'brands', req.params.file), e => { if (e && !res.headersSent) res.status(404).end(); });
 });
+// PDF viewer of the invoice (pdf.js 6.5.438, Apache-2.0, unchanged files from pdfjs-dist/legacy/build). The version is in the address, so it is kept for good.
+app.get('/assets/pdfjs-6.5.438/:file', (req, res) => {
+  if (!/^pdf(\.worker)?\.min\.mjs$/.test(req.params.file)) return res.status(404).end();
+  res.set('Cache-Control', FOREVER).type('text/javascript').sendFile(path.join(__dirname, 'legacy', 'store', 'pdfjs', req.params.file), e => { if (e && !res.headersSent) res.status(404).end(); });
+});
 app.get('/assets/founder.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, 'legacy', 'store', 'founder.jpg')));
 
 /* The big <style> and <script> blocks of the pages are sent as files of their own (/assets/p/<name>.<hash>.css|js), so a browser
@@ -160,7 +165,14 @@ app.get('/invoice/:id', async (req, res) => {
     res.status(inv ? 200 : 404).type('html').send(inv ? invoicePage(inv) : missingPage(CONFIG));
   } catch (e) { console.error('[invoice] ' + e.message); res.status(500).type('text').send('This invoice could not be opened. Please try again in a minute.'); }
 });
-/* Download PDF on a company invoice's QR page: the invoice itself. Needs the same secret code as the full details. */
+/* Open PDF on a company invoice's QR page: shows the bill on screen, then asks whether to download it. The page itself holds no data: it loads /pdf below. */
+app.get('/verify/:id/:code/view', (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' }).type('html');
+  const id = String(req.params.id).trim().toUpperCase(), code = String(req.params.code).toLowerCase();
+  if (!/^[A-Z0-9][A-Z0-9-]{2,39}$/.test(id) || !/^[a-f0-9]{24}$/.test(code)) return res.status(404).send(verify.notFoundPage(id.slice(0, 60), CONFIG));
+  res.send(verify.viewPage(id, code));
+});
+/* The invoice as a PDF: shown in the browser, or saved as a file with ?download=1. Needs the same secret code as the full details. */
 app.get('/verify/:id/:code/pdf', async (req, res) => {
   res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
   const id = String(req.params.id).trim().toUpperCase().slice(0, 60), code = String(req.params.code).toLowerCase();
@@ -171,7 +183,7 @@ app.get('/verify/:id/:code/pdf', async (req, res) => {
     if (!v || !v.full) return res.status(404).type('html').send(verify.notFoundPage(id, CONFIG));
     const pdf = require('./lib/invoice-pdf'), inv = await pdf.load(getPool(), v.invoiceId);
     const out = await pdf.draw(inv, CONFIG.SITE_URL.replace(/\/+$/, '') + '/verify/' + encodeURIComponent(v.invoiceId) + '/' + code, CONFIG);
-    res.set('Content-Disposition', `attachment; filename="Orbix-${v.invoiceId.replace(/[^\w-]/g, '')}.pdf"`).type('application/pdf').send(out);
+    res.set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="Orbix-${v.invoiceId.replace(/[^\w-]/g, '')}.pdf"`).type('application/pdf').send(out);
   } catch (e) { console.error('[verify pdf] ' + e.message); res.status(500).type('text').send('The PDF could not be made. Please try again in a minute.'); }
 });
 /* Public check of a purchase: the QR code on every invoice opens /verify/<invoice number> (an order ID works too). Read-only, no login.
