@@ -1588,8 +1588,8 @@
           ${f('Password', '<span id="cvPw">…</span>')}
           ${c.notes ? f('Notes', esc(c.notes)) : ''}
           ${isCo && c.customUrl ? f('Custom plan URL', `<a href="${esc(c.customUrl)}" target="_blank" rel="noopener">${esc(c.customUrl)}</a>`) : ''}
-          ${isCo ? f('Claude prices', coPlanSummary(c)) : ''}
-          ${isCo && (Number(c.sellBill) || Number(c.costBill)) ? f('Selling bill', money(c.sellBill)) + f('Costing bill', money(c.costBill)) + f('Bill profit', `<b style="color:var(--pos)">${money((Number(c.sellBill) || 0) - (Number(c.costBill) || 0))}</b>`) : ''}
+          ${isCo ? f('Products and prices', coPlanSummary(c)) : ''}
+          ${isCo && (Number(c.sellBill) || Number(c.costBill)) ? f('Selling bill', money(c.sellBill)) + f('Costing bill', money(c.costBill)) + f('Bill profit', `<b style="color:${(Number(c.sellBill) || 0) >= (Number(c.costBill) || 0) ? 'var(--pos)' : 'var(--neg)'}">${money((Number(c.sellBill) || 0) - (Number(c.costBill) || 0))}</b>`) : ''}
         </div>
         ${isCo ? `<label style="margin-top:6px">Accounts (${accountsOf(c).length})</label>
           <div class="scroll"><table class="tbl"><thead><tr><th>Sub-CID</th><th>Email</th><th>Billing address</th></tr></thead><tbody>
@@ -1683,6 +1683,15 @@
     let accounts = isCo ? accountsOf(c) : [{ email: '', address: '', city: '', postalCode: '' }];
     let billingOn = coCustom && accounts.some(a => a.address);
     const mainCid = c.cid || nextCidPreview();
+    /* Billing: Same = `shared` for every account, Individual = each account's own fields. Both keep what was typed when you switch. */
+    const adKey = a => [a.address, a.city, a.postalCode].map(x => String(x || '').trim()).join('|'), hasAd = a => adKey(a) !== '||';
+    const adOf = a => ({ address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' });
+    let mode = new Set(accounts.filter(hasAd).map(adKey)).size > 1 ? 'own' : 'same';
+    const shared = mode === 'same' ? adOf(accounts.find(hasAd) || {}) : adOf({});
+    accounts.forEach(a => { a.own = mode === 'own' && hasAd(a); });
+    const addrFields = (at, a) => `<div class="field"><label>Billing Address *</label><input data-${at}="address" value="${esc(a.address)}" placeholder="House 12, Road 3, Agrabad" aria-label="Billing address"></div>
+        <div class="grid g2"><div class="field"><label>City *</label><input data-${at}="city" value="${esc(a.city)}" placeholder="Chattogram" aria-label="City"></div>
+          <div class="field"><label>Postal Code *</label><input data-${at}="postalCode" value="${esc(a.postalCode)}" placeholder="4100" inputmode="numeric" maxlength="4" aria-label="Postal code"></div></div>`;
     const m = modal(`<h3>${isNew ? 'Add customer' : 'Edit ' + esc(c.cid)}</h3>
       <form id="custForm" novalidate>
         <div class="seg seg-2" id="cType" style="margin-bottom:12px"><button type="button" data-t="Individual">Individual</button><button type="button" data-t="Company">Company</button></div>
@@ -1710,6 +1719,7 @@
           <div class="field"><label>Plan the customer wants ${isNew ? '*' : ''}</label>
             <select id="coPlan"><option value="">— Select plan —</option>
               ${CO_PLANS.map(([cat, plans]) => `<optgroup label="${cat}">${plans.map(pl => { const v = cat + ' — ' + pl; return `<option value="${esc(v)}" ${isCo && prodStr === v ? 'selected' : ''}>${esc(cat + ' ' + pl)}</option>`; }).join('')}</optgroup>`).join('')}
+              ${isCo && prodStr && !coCustom && !CO_PLANS.some(([cat, pls]) => pls.some(pl => prodStr === cat + ' — ' + pl)) ? `<optgroup label="Saved now"><option value="${esc(prodStr)}" selected>${esc(prodStr)}</option></optgroup>` : ''}
               <optgroup label="Custom"><option value="__custom" ${coCustom ? 'selected' : ''}>Custom plan…</option></optgroup></select></div>
           <div class="item hidden" id="coCustom">
             <div class="grid g3">
@@ -1726,25 +1736,29 @@
           </div>
           ${radioCards('jobRole', 'Representative job role', JOB_ROLE_OPTIONS, !c.jobRole || JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? c.jobRole : 'Other', 'occ-2')}
           <div class="field" id="jobOtherWrap"><label for="jobOther">Type the job role</label><input name="jobRoleOther" id="jobOther" maxlength="60" value="${esc(JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? '' : c.jobRole)}" placeholder="e.g. Marketing Manager"></div>
-          <div class="row between" style="margin:4px 0 8px"><label style="margin:0">Accounts <span class="muted">· one per email</span></label>
+          <div class="row between" style="margin:4px 0 8px"><label style="margin:0" id="accL">Accounts <span class="muted">· one per email</span></label>
             <span class="muted" style="font-size:12px">Main CID <b class="mono">${esc(mainCid)}</b>${isNew ? ' (assigned on save)' : ''}</span></div>
+          <div id="coBilling">
+            <div class="seg seg-2 co-mode" id="coMode" role="group" aria-label="Billing address"><button type="button" data-bm="same">Same Billing Address</button><button type="button" data-bm="own">Individual Billing Address</button></div>
+            <div class="acc-card" id="coShared"><div class="muted co-note">Used for every account below.</div>${addrFields('sh', shared)}</div>
+          </div>
           <div id="accList"></div>
           <button type="button" class="btn ghost sm" id="addAcc" style="margin-bottom:12px">+ Add Account</button>
-          <div class="item"><b>Company Claude pricing</b> <span class="muted" style="font-size:12px">· plans this company sees on the website's Company tab. Leave a selling price blank to use the default.</span>
-            <div class="copl">
-              <div class="copl-h"><span>Plan</span><span>Selling price (${esc(CFG.currency)})</span><span>Costing price (${esc(CFG.currency)}) <em class="muted">admin only</em></span><span>Profit</span></div>
-              ${coPlanRows(c)}
-            </div></div>
+          <div class="item"><b>Products &amp; Pricing</b>
+            <div class="muted co-note">The company sees and pays these selling prices on the website's Company tab. Products you don't add stay available there at the normal price.</div>
+            <div id="cpxList"></div>
+            <button type="button" class="btn ghost sm" id="cpxAdd">+ Add Product</button></div>
           <div class="item"><b>Bill</b>
             <div class="grid g3" style="margin-top:8px">
-              <div class="field"><label>Costing Bill (${esc(CFG.currency)})</label><input name="costBill" id="coCost" type="number" min="0" step="0.01" value="${esc(c.costBill || '')}" placeholder="0"></div>
-              <div class="field"><label>Selling Bill (${esc(CFG.currency)})</label><input name="sellBill" id="coSell" type="number" min="0" step="0.01" value="${esc(c.sellBill || '')}" placeholder="0"></div>
-              <div class="field"><label>Profit</label><div class="profit-box" id="coProfit"></div></div>
-            </div></div>
+              ${[['cost', 'Costing Bill', 'costBill', 'coCost'], ['sell', 'Selling Bill', 'sellBill', 'coSell']].map(([k, l, n, id]) => `<div class="field"><label for="${id}">${l} (${esc(CFG.currency)})</label>
+                <input name="${n}" id="${id}" type="number" min="0" step="0.01" placeholder="0" aria-describedby="${id}H"><div class="co-hint" id="${id}H" data-bh="${k}"></div></div>`).join('')}
+              <div class="field"><label>Total Profit (${esc(CFG.currency)})</label><div class="profit-box" id="coProfit" aria-live="polite"></div></div>
+            </div>
+            <div class="muted co-note" id="coBillNote"></div></div>
         </div>
-        <div class="field"><label>Messenger <span class="muted">(optional · m.me/ link, Facebook link or handle)</span></label>
-          <input name="messenger" value="${esc(c.messenger)}" placeholder="m.me/username or username"></div>
-        <div class="muted" style="font-size:12px;margin:-6px 0 12px">WhatsApp and Messenger buttons appear only for the contacts you save here.</div>
+        <div id="indMs"><div class="field"><label>Messenger <span class="muted">(optional · m.me/ link, Facebook link or handle)</span></label>
+          <input name="messenger" value="${esc(c.messenger)}" placeholder="m.me/username or username"></div></div>
+        <div class="muted" id="contactNote" style="font-size:12px;margin:-6px 0 12px"></div>
         ${isNew ? '' : `<div class="grid g2">
           <div class="field"><label>Status</label><select name="status">${['Active','Inactive','Blocked'].map(s => `<option ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
           <div class="field"><label>Notes</label><input name="notes" value="${esc(c.notes)}"></div></div>`}
@@ -1753,27 +1767,95 @@
         <div id="custMsg"></div>
       </form>`);
     const coPlan = () => $('#coPlan', m).value, coIsCustom = () => coPlan() === '__custom';
-    const coShowAddr = () => coIsCustom() ? billingOn : needAddr(coPlan());
-    const readAccounts = () => $$('#accList [data-ai]', m).forEach(card => {
-      const a = accounts[+card.dataset.ai]; $$('[data-ak]', card).forEach(i => { a[i.dataset.ak] = i.value; });
-    });
+    const coShowAddr = () => coIsCustom() ? billingOn : !coPlan() || needAddr(coPlan());
+    const readAccounts = () => {
+      $$('#accList [data-ai]', m).forEach(card => { const a = accounts[+card.dataset.ai];
+        $$('[data-ak]', card).forEach(i => { if (i.dataset.ak !== 'email' && a[i.dataset.ak] !== i.value) a.own = true; a[i.dataset.ak] = i.value; }); });
+      $$('#coShared [data-sh]', m).forEach(i => { shared[i.dataset.sh] = i.value; });
+    };
     const drawAccounts = () => {
       const showAddr = coShowAddr(), co = $('#coName', m).value;
+      $('#coBilling', m).classList.toggle('hidden', !showAddr);
+      $('#coShared', m).classList.toggle('hidden', mode !== 'same');
+      $$('#coMode [data-bm]', m).forEach(b => { const on = b.dataset.bm === mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
       $('#accList', m).innerHTML = accounts.map((a, i) => `<div class="acc-card" data-ai="${i}">
-        <div class="row between"><b>Account ${i + 1}</b>${accounts.length > 1 ? `<button type="button" class="btn ghost sm" data-arm="${i}" title="Remove account">✕</button>` : ''}</div>
-        <div class="field"><label>Email Address *</label><input data-ak="email" type="email" value="${esc(a.email)}" placeholder="staff${i + 1}@company.com"></div>
-        ${showAddr ? `<div class="field"><label>Billing Address *</label><input data-ak="address" value="${esc(a.address)}" placeholder="House 12, Road 3, Agrabad"></div>
-        <div class="grid g2"><div class="field"><label>City *</label><input data-ak="city" value="${esc(a.city)}" placeholder="Chattogram"></div>
-          <div class="field"><label>Postal Code *</label><input data-ak="postalCode" value="${esc(a.postalCode)}" placeholder="4100" inputmode="numeric" maxlength="4"></div></div>` : ''}
-        <div class="sub-cid">Sub-CID <span class="mono" data-sub>${esc(subCidOf(mainCid, co, i))}</span></div>
+        <div class="row between acc-top"><div class="row acc-id"><b>Account ${i + 1}</b><span class="sub-cid"><span class="mono" data-sub title="Sub-CID">${esc(subCidOf(mainCid, co, i))}</span></span></div>
+          ${accounts.length > 1 ? `<button type="button" class="btn ghost sm" data-arm="${i}" title="Remove account" aria-label="Remove account ${i + 1}">✕</button>` : ''}</div>
+        <div class="field"><label>Email Address *</label><input data-ak="email" type="email" value="${esc(a.email)}" placeholder="staff${i + 1}@company.com" aria-label="Email address of account ${i + 1}"></div>
+        ${showAddr && mode === 'own' ? addrFields('ak', a) : ''}
       </div>`).join('');
       $$('[data-arm]', m).forEach(b => b.onclick = () => { readAccounts(); accounts.splice(+b.dataset.arm, 1); drawAccounts(); });
     };
+    $$('#coMode [data-bm]', m).forEach(b => b.onclick = () => {
+      if (b.dataset.bm === mode) return;
+      readAccounts(); mode = b.dataset.bm;
+      if (mode === 'own') accounts.forEach(a => { if (!a.own) Object.assign(a, adOf(shared)); });      // start from the shared address
+      else if (!hasAd(shared)) { Object.assign(shared, adOf(accounts.find(hasAd) || {})); $$('#coShared [data-sh]', m).forEach(i => { i.value = shared[i.dataset.sh]; }); }
+      drawAccounts();
+    });
     const refreshSubs = () => { const co = $('#coName', m).value; $$('#accList [data-sub]', m).forEach((el, i) => el.textContent = subCidOf(mainCid, co, i)); };
+    /* Products & Pricing: one row per product + plan. sell / cost stay '' while they follow the default price. */
+    const cat = D.companyCatalog || [], r2 = n => Math.round(n * 100) / 100;
+    const rows = Object.entries(coOwnPrices(c)).map(([id, o]) => ({ ...coFind(id), id, sell: o.sell || '', cost: o.cost || '', seats: o.seats || '', gone: !coFind(id), oldP: o.product, oldPl: o.plan }));
+    const rSell = r => Number(r.sell) || (r.pl && r.pl.price) || 0, rCost = r => Number(r.cost) || (r.pl && Number(r.pl.cost)) || 0;
+    const rSeats = r => r.pl && r.pl.perSeat ? Math.max(r.pl.minSeats || 1, Math.round(Number(r.seats)) || 0) : Math.max(1, Math.round(Number(r.seats)) || 1);
+    const live = () => rows.filter(r => r.id), autoOf = k => r2(live().reduce((t, r) => t + (k === 'cost' ? rCost(r) : rSell(r)) * rSeats(r), 0));
+    const BILL = { cost: $('#coCost', m), sell: $('#coSell', m) }, manual = { cost: false, sell: false };
+    const signed = v => `<b style="color:${v >= 0 ? 'var(--pos)' : 'var(--neg)'}">${v < 0 ? '−' : ''}${money(Math.abs(v))}</b>`;
     const profit = () => {
-      const p = Math.round(((Number($('#coSell', m).value) || 0) - (Number($('#coCost', m).value) || 0)) * 100) / 100;
-      $('#coProfit', m).innerHTML = `<b style="color:${p >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(p)}</b>`;
+      ['cost', 'sell'].forEach(k => {
+        const inp = BILL[k], sum = autoOf(k), any = live().length > 0;
+        if (!manual[k]) inp.value = any && sum ? sum : '';
+        const h = $(`[data-bh="${k}"]`, m);
+        h.innerHTML = !any ? '' : manual[k] ? `Your own total. <button type="button" class="co-link" data-auto="${k}">Use ${money(sum)}</button>` : 'Added up from the products';
+        const b = $('[data-auto]', h); if (b) b.onclick = () => { manual[k] = false; profit(); inp.focus(); };
+      });
+      $('#coProfit', m).innerHTML = signed(r2((Number(BILL.sell.value) || 0) - (Number(BILL.cost.value) || 0)));
+      const seats = live().filter(r => r.pl && r.pl.perSeat), noCost = live().filter(r => !rCost(r)).length, noSell = live().filter(r => !rSell(r)).length;
+      $('#coBillNote', m).textContent = [live().length ? 'Each product counts once' + (seats.length ? `, ${seats.map(r => `${r.p.name} × ${rSeats(r)} seats`).join(', ')}.` : '.') : '',
+        noSell ? `${noSell} without a selling price.` : '', noCost ? `${noCost} without a cost price, so the profit looks higher than it is.` : ''].filter(Boolean).join(' ');
     };
+    const rowCalc = (el, r) => {
+      const sell = rSell(r), cost = rCost(r), n = rSeats(r), per = r.pl && r.pl.perSeat, def = r.pl ? r.pl.price : 0;
+      $('.cpx-p', el).innerHTML = !r.id ? '<span class="muted">—</span>' : !sell ? '<span class="muted">Add a price</span>' : !cost ? '<span class="muted">Add the cost</span>' : signed(r2(sell - cost)) + (per ? '<span class="muted">&nbsp;/ seat</span>' : '');
+      $('.cpx-sh', el).innerHTML = !r.id ? '' : r.gone ? 'No longer in Products' : !def ? (sell ? 'Company price' : 'No fixed price: type one, or the company asks for a quote')
+        : Number(r.sell) && Number(r.sell) !== def ? `Company price. <button type="button" class="co-link" data-rs>Use ${money(def)}</button>` : (r.pl.companyPrice ? 'Default company price' : 'Store price') + (per ? ' per seat' : '');
+      const b = $('[data-rs]', el); if (b) b.onclick = () => { r.sell = ''; $('[data-cs]', el).value = def; rowCalc(el, r); profit(); };
+      $('.cpx-ph', el).textContent = per && sell && cost ? `${money(r2((sell - cost) * n))} for ${n} seats` : '';
+    };
+    const drawRows = focus => {
+      const used = new Set(live().map(r => r.id));
+      $('#cpxList', m).innerHTML = rows.map((r, i) => `<div class="acc-card cpx" data-ri="${i}">
+        <div class="cpx-top"><div class="field"><label>Product *</label>${r.gone ? `<div class="profit-box cpx-gone">${esc(r.oldP || 'Removed product')}</div>` : '<div data-pp></div>'}</div>
+          <div class="field"><label>Plan *</label>${r.gone ? `<div class="profit-box cpx-gone">${esc(r.oldPl || r.id)}</div>` : `<select data-rp aria-label="Plan" ${r.p ? '' : 'disabled'}>${r.p ? r.p.plans.map(pl => `<option value="${esc(pl.id)}" ${pl.id === r.id ? 'selected' : ''} ${pl.id !== r.id && used.has(pl.id) ? 'disabled' : ''}>${esc(pl.name)}</option>`).join('') : '<option value="">Choose a product first</option>'}</select>`}</div>
+          <button type="button" class="btn ghost sm cpx-x" data-rx title="Remove product" aria-label="Remove product ${i + 1}">✕</button></div>
+        <div class="cpx-nums${r.pl && r.pl.perSeat ? ' has-seats' : ''}">
+          ${r.pl && r.pl.perSeat ? `<div class="field"><label>Seats</label><input data-cq type="number" min="${r.pl.minSeats}" step="1" value="${rSeats(r)}" aria-label="Seats"><div class="co-hint">Min ${r.pl.minSeats}</div></div>` : ''}
+          <div class="field"><label>Selling Price (${esc(CFG.currency)})</label><input data-cs type="number" min="0" step="0.01" value="${esc(rSell(r) || '')}" placeholder="0" aria-label="Selling price"><div class="co-hint cpx-sh"></div></div>
+          <div class="field"><label>Cost Price (${esc(CFG.currency)})</label><input data-cc type="number" min="0" step="0.01" value="${esc(rCost(r) || '')}" placeholder="Your cost" aria-label="Cost price, admin only"><div class="co-hint"><span class="co-lock">${CO_LOCK}Admin Only</span></div></div>
+          <div class="field"><label>Profit (${esc(CFG.currency)})</label><div class="profit-box cpx-p" aria-live="polite"></div><div class="co-hint"><span class="co-lock">${CO_LOCK}Private / Admin Only</span> <span class="cpx-ph"></span></div></div>
+        </div></div>`).join('') || '<div class="muted cpx-none">No products yet. Add the ones this company gets.</div>';
+      $$('#cpxList [data-ri]', m).forEach(el => {
+        const r = rows[+el.dataset.ri], setPlan = pl => { r.pl = pl; r.id = pl ? pl.id : ''; r.sell = r.cost = r.seats = ''; };
+        const w = $('[data-pp]', el);
+        if (w) prodPicker(w, { products: cat, noOther: true, value: () => r.p ? r.p.name : '', other: () => false, onPick: v => {
+          const p = cat.find(x => x.name === v), free = p.plans.filter(pl => !rows.some(x => x !== r && x.id === pl.id));
+          if (!free.length) return toast(`Every ${p.name} plan is already added.`);
+          r.p = p; setPlan(free[0]); drawRows(r); } });
+        const sel = $('[data-rp]', el); if (sel) sel.onchange = () => { setPlan(r.p.plans.find(pl => pl.id === sel.value)); drawRows(r); };
+        $('[data-rx]', el).onclick = () => { rows.splice(rows.indexOf(r), 1); drawRows(); $('#cpxAdd', m).focus({ preventScroll: true }); };
+        [['[data-cs]', 'sell', rSell], ['[data-cc]', 'cost', rCost]].forEach(([q, k, val]) => { const inp = $(q, el);
+          inp.oninput = () => { r[k] = Number(inp.value) ? inp.value : ''; rowCalc(el, r); profit(); };
+          inp.onblur = () => { if (!Number(inp.value)) inp.value = val(r) || ''; }; });          // left blank = back to the default
+        const q = $('[data-cq]', el); if (q) { q.oninput = () => { r.seats = q.value; rowCalc(el, r); profit(); }; q.onblur = () => { q.value = rSeats(r); }; }
+        rowCalc(el, r);
+        if (focus === r) setTimeout(() => { const b = $('.fd-btn', el) || sel; if (b) b.focus({ preventScroll: true }); }, 30);
+      });
+      profit();
+    };
+    $('#cpxAdd', m).onclick = () => { rows.push({ id: '', sell: '', cost: '', seats: '' }); drawRows(); const el = $$('#cpxList [data-ri]', m).pop(); el.scrollIntoView({ block: 'nearest' }); $('.pp-btn', el).focus({ preventScroll: true }); };
+    /* A saved bill that isn't the sum of the products was typed by hand: keep it. */
+    ['cost', 'sell'].forEach(k => { const v = c[k + 'Bill'], saved = isCo && v !== '' && v !== null && v !== undefined; if (saved && r2(Number(v)) !== autoOf(k)) { manual[k] = true; BILL[k].value = v; } });
     const sync = () => {
       $$('#cType [data-t]', m).forEach(b => b.classList.toggle('on', b.dataset.t === type));
       $('#indWrap', m).classList.toggle('hidden', type !== 'Individual');
@@ -1781,6 +1863,8 @@
       $('#coWrap', m).classList.toggle('hidden', type !== 'Company');
       $('#addrWrap', m).classList.toggle('hidden', !needAddr($('#cProd', m).value));
       $('#coCustom', m).classList.toggle('hidden', !coIsCustom());
+      $('#indMs', m).classList.toggle('hidden', type !== 'Individual');
+      $('#contactNote', m).textContent = type === 'Company' ? 'WhatsApp button appears only if a WhatsApp contact is saved here.' : 'WhatsApp and Messenger buttons appear only for the contacts you save here.';
     };
     $$('#cType [data-t]', m).forEach(b => b.onclick = () => { type = b.dataset.t; sync(); });
     const drawAv = () => { const ids = CUST_AV_IDS[gender] || CUST_AV_IDS.Any; if (avatar && !ids.includes(avatar)) avatar = '';
@@ -1795,17 +1879,13 @@
     $('#coPlan', m).onchange = () => { readAccounts(); sync(); drawAccounts(); };
     $('#coBillOn', m).onchange = e => { readAccounts(); billingOn = e.target.checked; drawAccounts(); };
     $('#coName', m).oninput = refreshSubs;
-    $('#addAcc', m).onclick = () => { readAccounts(); accounts.push({ email: '', address: '', city: '', postalCode: '' }); drawAccounts(); $$('#accList [data-ak="email"]', m).pop()?.focus(); };
-    $('#coSell', m).oninput = profit; $('#coCost', m).oninput = profit;
-    const coPP = () => $$('[data-copl]', m).forEach(r => { const pl = (D.companyPlans || []).find(x => x.key === r.dataset.copl) || {};
-      const sell = Number($('[data-cs]', r).value) || pl.price || 0, cost = Number($('[data-cc]', r).value) || Number(pl.cost) || 0, v = sell - cost;
-      $('.copl-p', r).innerHTML = cost ? `<b style="color:${v >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(v)}</b>${pl.perSeat ? '<span class="muted"> /seat</span>' : ''}` : '<span class="muted">add cost</span>'; });
-    $$('[data-copl] input', m).forEach(i => i.oninput = coPP); coPP();
-    sync(); drawAccounts(); profit();
+    $('#addAcc', m).onclick = () => { readAccounts(); accounts.push({ email: '', address: '', city: '', postalCode: '', own: false }); drawAccounts(); $$('#accList [data-ak="email"]', m).pop()?.focus(); };
+    ['cost', 'sell'].forEach(k => { BILL[k].oninput = () => { manual[k] = true; profit(); }; BILL[k].onblur = () => { if (BILL[k].value === '' && live().length) { manual[k] = false; profit(); } }; });
+    sync(); drawAccounts(); drawRows();
     $('#custForm', m).onsubmit = async e => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
-      const data = { type, gender, avatar, occupation: f.occupation || '', status: f.status, notes: f.notes, messenger: f.messenger };
+      const data = { type, gender, avatar, occupation: f.occupation || '', status: f.status, notes: f.notes };
       if (type === 'Company') {
         readAccounts();
         const custom = coIsCustom();
@@ -1813,10 +1893,10 @@
         Object.assign(data, { name: f.coName, repName: f.repName, whatsapp: f.repPhone, jobRole: f.jobRole === 'Other' ? f.jobRoleOther.trim() || 'Other' : f.jobRole || '',
           product: custom ? 'Custom — ' + String(f.customPlan || '').trim() : coPlan(), custom, billingOn: custom ? billingOn : needAddr(coPlan()),
           customUrl: custom ? f.customUrl : '', customPrice: custom ? f.customPrice : '',
-          accounts: accounts.map(a => ({ email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' })),
+          billingMode: mode, billing: adOf(shared), accounts: accounts.map(a => ({ email: a.email, ...(mode === 'same' ? {} : adOf(a)) })),
           costBill: f.costBill, sellBill: f.sellBill,
-          coPrices: Object.fromEntries($$('[data-copl]', m).map(r => [r.dataset.copl, { sell: $('[data-cs]', r).value, cost: $('[data-cc]', r).value }])) });
-      } else Object.assign(data, { product: f.product, name: f.name, whatsapp: f.whatsapp, email: f.email, address: f.address, city: f.city, postalCode: f.postalCode });
+          coProducts: rows.map(r => ({ id: r.id, sell: r.sell, cost: r.cost, seats: r.pl && r.pl.perSeat ? rSeats(r) : r.gone ? r.seats : '' })) });
+      } else Object.assign(data, { messenger: f.messenger, product: f.product, name: f.name, whatsapp: f.whatsapp, email: f.email, address: f.address, city: f.city, postalCode: f.postalCode });
       if (!isNew) data.cid = c.cid;
       try { const r = await busy(e.submitter, () => api('adminSaveCustomer', data)); m.remove(); toast('Saved ' + r.cid); await load(); }
       catch (err) { $('#custMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
@@ -2305,8 +2385,9 @@
   /* ---------- Product picker (New Order): searchable, grouped, brand icons, spatial open/close ----------
      Groups and search come from Shared.html (groupProducts, productMatch), the same as the store's picker.
      opts.products limits the list (default: all products). */
-  function productGroups(list){
-    const out = groupProducts(list || D.products), last = out[out.length - 1], other = { name: 'Others…', other: true };
+  function productGroups(list, noOther){
+    const out = groupProducts(list || D.products); if (noOther) return out;
+    const last = out[out.length - 1], other = { name: 'Others…', other: true };
     if (last && last.label === OTHER_GROUP) last.items.push(other); else out.push({ label: OTHER_GROUP, items: [other] });
     return out;
   }
@@ -2329,7 +2410,7 @@
     const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
     let panel = null, q = '', act = 0, flat = [];
     function render(){
-      const s = q.trim().toLowerCase(), groups = productGroups(opts.products), total = groups.reduce((n, g) => n + g.items.filter(p => !p.other).length, 0);
+      const s = q.trim().toLowerCase(), groups = productGroups(opts.products, opts.noOther), total = groups.reduce((n, g) => n + g.items.filter(p => !p.other).length, 0);
       const shown = groups.map(g => ({ label: g.label, items: !s ? g.items : g.items.filter(p => productMatch(p, g.label, s)) })).filter(g => g.items.length);
       flat = shown.flatMap(g => g.items); act = Math.max(0, Math.min(act, flat.length - 1));
       const v = value(); let k = 0;
@@ -3446,15 +3527,12 @@
       : showOff ? `<span class="icon-chat ms off" aria-disabled="true" title="No Messenger saved for this customer" aria-label="No Messenger saved">${ICON_MS}</span>` : '';
     return wa + ms;
   };
-  /* Company Claude plans: defaults from the server (D.companyPlans), the company's own price per plan in coPricesJson */
+  /* Company prices: products, plans and default prices from the server (D.companyCatalog), the company's own per plan id in coPricesJson */
+  const CO_LOCK = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
   const coOwnPrices = c => { let o = {}; try { o = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {} return o; };
-  const coPlanRows = c => { const own = coOwnPrices(c || {}); return (D.companyPlans || []).map(pl => { const o = own[pl.key] || {};
-    return `<div class="copl-r" data-copl="${esc(pl.key)}"><span><b>${esc(pl.name)}</b>${pl.perSeat ? `<div class="muted" style="font-size:12px">per seat · min ${pl.minSeats} seats</div>` : ''}</span>
-      <input data-cs type="number" min="0" step="0.01" value="${esc(o.sell || '')}" placeholder="${esc(pl.price)} (default)" aria-label="${esc(pl.name)} selling price">
-      <input data-cc type="number" min="0" step="0.01" value="${esc(o.cost || '')}" placeholder="${Number(pl.cost) ? esc(pl.cost) + ' (default)' : '0'}" aria-label="${esc(pl.name)} costing price">
-      <span class="copl-p"></span></div>`; }).join(''); };
-  const coPlanSummary = c => { const own = coOwnPrices(c); return (D.companyPlans || []).map(pl => { const o = own[pl.key] || {}, sell = Number(o.sell) || pl.price;
-    return `${esc(pl.name.replace('Claude ', ''))} ${money(sell)}${pl.perSeat ? '/seat' : ''}${Number(o.sell) ? '' : ' <span class="muted">(default)</span>'}`; }).join(' · '); };
+  const coFind = id => { for (const p of D.companyCatalog || []) { const pl = p.plans.find(x => x.id === id); if (pl) return { p, pl }; } return null; };
+  const coPlanSummary = c => Object.entries(coOwnPrices(c)).map(([id, o]) => { const x = coFind(id), sell = Number(o.sell) || (x ? x.pl.price : 0);
+    return `${esc(x ? x.p.name + ' · ' + x.pl.name : [o.product, o.plan].filter(Boolean).join(' · ') || id)}: ${sell ? money(sell) : 'on request'}${x && x.pl.perSeat ? ' / seat' : ''}`; }).join('<br>');
   const reqContact = r => { const c = custOf(r.cid); return { name: c.name === '?' ? r.name : c.name, whatsapp: c.name === '?' ? r.whatsapp : c.whatsapp, messenger: c.messenger }; };
   /* Company / Vendor (wholesale) requests from the store sign-up page: tagged, never invoiced */
   const isVendor = r => r && (r.accountType === 'Vendor' || r.accountType === 'Company');   // never invoiced

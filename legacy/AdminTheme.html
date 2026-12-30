@@ -1004,12 +1004,17 @@
   .tag-noinv{margin-top:4px} .tag-mfs{margin:0}
   .inv-badge{all:unset;cursor:pointer;display:inline-flex;align-items:center;margin-top:4px;padding:2px 9px;border-radius:980px;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--pos,#1a7f37);border:1px solid currentColor}
   .inv-badge:hover{opacity:.8} .inv-badge:focus-visible{outline:2px solid var(--accent,#0071e3);outline-offset:2px}
-  /* Company Claude pricing table (customer modal) */
-  .copl{margin-top:8px;display:grid;gap:6px}
-  .copl-h,.copl-r{display:grid;grid-template-columns:1.2fr 1fr 1fr .8fr;gap:8px;align-items:center}
-  .copl-h{font-size:12px;color:var(--muted,#86868b)} .copl-h em{font-style:normal}
-  .copl-r input{width:100%;box-sizing:border-box;margin:0}
-  @media(max-width:640px){.copl-h{display:none}.copl-r{grid-template-columns:1fr 1fr}.copl-r>span:first-child{grid-column:1/-1}}
+  /* Company window: billing mode, Products & Pricing rows, bill */
+  .co-mode{margin-bottom:10px} .co-note{font-size:12px;line-height:1.45;margin:2px 0 10px} #coBillNote{margin:0} #coBillNote:empty{display:none}
+  .co-hint{font-size:11.5px;line-height:1.4;color:var(--muted);margin-top:4px;min-height:16px}
+  .co-link{border:0;background:none;padding:0;color:var(--accent);font:inherit;font-weight:600;cursor:pointer} .co-link:hover{text-decoration:underline}
+  .co-lock{display:inline-flex;align-items:center;gap:4px;white-space:nowrap} .co-lock svg{flex:none}
+  .acc-top{margin-bottom:8px} .acc-id{gap:10px;flex-wrap:wrap}
+  .cpx .field{margin:0;min-width:0} .cpx-top{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-bottom:10px} .cpx-x{height:44px}
+  .cpx-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px} .cpx-nums.has-seats{grid-template-columns:76px repeat(3,minmax(0,1fr))}
+  .cpx-nums label{white-space:nowrap} .cpx .fd-btn{min-height:44px} .cpx-gone{font-size:14px;color:var(--muted)} .cpx-none{font-size:13px;margin-bottom:10px}
+  .cpx-p{font-variant-numeric:tabular-nums} .cpx-p .muted{font-size:13px} .cpx-ph{display:block} .cpx-ph:empty{display:none}
+  @media(max-width:640px){.cpx-top{grid-template-columns:1fr auto}.cpx-top .field:nth-child(2){grid-column:1/-1;grid-row:2}.cpx-nums,.cpx-nums.has-seats{grid-template-columns:1fr 1fr}.cpx-nums:not(.has-seats) .field:last-child{grid-column:1/-1}}
 .em-more{display:inline-block;font-size:11px;padding:0 6px;border:1px solid var(--line,#e4e4e7);border-radius:999px;color:var(--muted,#71717a);margin-left:4px}
 .acc-list .acc-li{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e4e4e7);font-size:13px}.acc-list .acc-li:first-of-type{border-top:0}.acc-list .acc-n{flex:none;width:20px;height:20px;border-radius:999px;border:1px solid var(--line,#e4e4e7);display:grid;place-items:center;font-size:11px;color:var(--muted,#71717a)}
 .req-who{gap:8px;flex-wrap:nowrap;align-items:center}

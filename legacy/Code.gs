@@ -121,7 +121,7 @@ const CONFIG = {
      Plan: [type, months, price ৳, flags]. flags: isCustomPrice (no fixed price: "Ask on WhatsApp" on the store,
      price typed by hand in New Order), perSeat + minQuantity (price is per seat), badge ('Popular'), features (list). */
   /* Claude plans for registered companies only (Company tab on /signup, never on the public store).
-     Default wholesale prices in ৳; a company's own price for a plan (Customers → Edit → Company Claude pricing) overrides it. */
+     Default wholesale prices in ৳; a company's own price for a plan (Customers → Edit → Products & Pricing) overrides it. */
   COMPANY_PLANS: [
     { key: 'pro',  name: 'Claude Pro',  price: 2710, cost: 2500 },   // cost = admin-only default costing price
     { key: 'max',  name: 'Claude Max',  price: 14350 },
@@ -872,7 +872,7 @@ function adminDashboard(token) {
     expenses: expenses.sort(byDesc_('date')),
     readyMails: readyMailsView_(today),
     coupons: couponsView_(),
-    companyPlans: CONFIG.COMPANY_PLANS,   // default company Claude prices (admin only; never on the public store)
+    companyCatalog: companyCatalog_(),   // every product and plan a company can get, with default prices and costs (admin only)
     reviews: reviewRows_().map(function (r) { r.rating = num_(r.rating); r.date = String(r.date).slice(0, 10); r.status = reviewStatus_(r.status); return r; })
       .sort(byDesc_('reviewId')),
     trend: buildTrend_(invoices, today, 12),
@@ -907,13 +907,15 @@ function adminDashboard(token) {
  * Company order from the Add / Edit customer form: one card per account (email + billing address),
  * a Sub-CID per account, and the costing / selling bill. Returns null for individuals.
  */
-function companyOrder_(form, productName) {
+function companyOrder_(form, productName, existing) {
   if (form.type !== 'Company' || !Array.isArray(form.accounts)) return null;
   const custom = !!form.custom;
   if (custom && clean_(String(productName).replace(/^Custom\s*—\s*/, '')).length < 2) throw new Error('Write the custom plan name.');
   const url = String(form.customUrl || '').trim();
   if (custom && url && !/^https?:\/\//i.test(url)) throw new Error('Custom plan URL must start with http:// or https://');
   const withAddress = custom ? !!form.billingOn : needsAddress_(productName);
+  // 'same' = one address for every account; otherwise each account carries its own
+  const same = form.billingMode === 'same', shared = form.billing || {};
   const seen = {};
   const accounts = form.accounts.map(function (a, i) {
     a = a || {};
@@ -924,10 +926,11 @@ function companyOrder_(form, productName) {
     seen[email] = 1;
     const out = { email: email, address: '', city: '', postalCode: '' };
     if (withAddress) {
-      out.address = clean_(a.address); out.city = clean_(a.city); out.postalCode = clean_(a.postalCode);
-      if (out.address.length < 5) throw new Error(n + 'billing address is required.');
-      if (!out.city) throw new Error(n + 'city is required.');
-      if (!/^\d{4}$/.test(out.postalCode)) throw new Error(n + 'postal code must be 4 digits (e.g. 4100).');
+      const b = same ? shared : a, at = same ? 'Shared billing address: ' : n;
+      out.address = clean_(b.address); out.city = clean_(b.city); out.postalCode = clean_(b.postalCode);
+      if (out.address.length < 5) throw new Error(at + (same ? 'enter the full address.' : 'billing address is required.'));
+      if (!out.city) throw new Error(at + 'city is required.');
+      if (!/^\d{4}$/.test(out.postalCode)) throw new Error(at + 'postal code must be 4 digits (e.g. 4100).');
     }
     return out;
   });
@@ -937,15 +940,40 @@ function companyOrder_(form, productName) {
     const x = num_(v); if (x < 0) throw new Error(label + ' cannot be negative.'); return round2_(x);
   };
   const cost = money(form.costBill, 'Costing bill'), sell = money(form.sellBill, 'Selling bill');
-  const coPrices = {};
-  CONFIG.COMPANY_PLANS.forEach(function (pl) {
-    const x = (form.coPrices || {})[pl.key] || {};
-    const sell = money(x.sell, pl.name + ' selling price'), cost = money(x.cost, pl.name + ' costing price');
-    if (sell !== '' || cost !== '') coPrices[pl.key] = { sell: sell, cost: cost };
-  });
+  const coPrices = companyPrices_(form, companyOwn_(existing), money);
   return { coPricesJson: JSON.stringify(coPrices), coSellPrice: coPrices.pro ? coPrices.pro.sell : '', coCostPrice: coPrices.pro ? coPrices.pro.cost : '',
            accounts: accounts, withAddress: withAddress, customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
            costBill: cost, sellBill: sell, billProfit: cost === '' && sell === '' ? '' : round2_(num_(sell) - num_(cost)) };
+}
+
+/** The company's own prices as saved: { id: { sell, cost, seats, product, plan } }, id = 'pro' | 'max' | 'team' | '<productId>|<plan name>'.
+ *  Blank sell / cost = the default price. product and plan are the names at saving time, for plans removed from the catalog later. */
+function companyOwn_(c) {
+  try { const o = JSON.parse((c && c.coPricesJson) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+}
+/** The new saved prices from the form's product rows (coProducts). Forms without rows leave the saved ones as they are. */
+function companyPrices_(form, saved, money) {
+  if (!Array.isArray(form.coProducts)) {
+    const keep = Object.assign({}, saved);
+    CONFIG.COMPANY_PLANS.forEach(function (pl) {      // admin page opened before 4.19: Claude prices only
+      const x = (form.coPrices || {})[pl.key]; if (!x) return;
+      const sell = money(x.sell, pl.name + ' selling price'), cost = money(x.cost, pl.name + ' cost price');
+      if (sell === '' && cost === '') delete keep[pl.key]; else keep[pl.key] = Object.assign({}, keep[pl.key], { sell: sell, cost: cost });
+    });
+    return keep;
+  }
+  const known = {}, out = {};
+  companyCatalog_().forEach(function (p) { p.plans.forEach(function (pl) { known[pl.id] = { product: p.name, plan: pl.name, perSeat: pl.perSeat, minSeats: pl.minSeats }; }); });
+  form.coProducts.forEach(function (x, i) {
+    x = x || {};
+    const id = String(x.id || ''), has = function (o) { return Object.prototype.hasOwnProperty.call(o, id); };
+    if (!id || !(has(known) || has(saved))) throw new Error('Product ' + (i + 1) + ': choose a product and a plan, or remove the row.');
+    const k = has(known) ? known[id] : { product: saved[id].product || '', plan: saved[id].plan || '' }, label = k.product + ' · ' + k.plan;
+    if (has(out)) throw new Error(label + ' is added twice.');
+    out[id] = { sell: money(x.sell, label + ' selling price'), cost: money(x.cost, label + ' cost price'), product: k.product, plan: k.plan };
+    if (k.perSeat || num_(x.seats) > 0) out[id].seats = Math.max(k.minSeats || 1, Math.round(num_(x.seats)));
+  });
+  return out;
 }
 
 /** Sub-CID per account: <Main CID>-<first 3 letters of company name>-<NN>, e.g. CID-2605D-ORB-01 */
@@ -960,10 +988,11 @@ function adminSaveCustomer(token, form) {
   form = form || {};
   const existing = form.cid ? findBy_(SHEETS.CUSTOMERS, 'cid', normCid_(form.cid)) : null;
   const productName = clean_(form.product) || (existing ? existing.product : '');
-  const co = companyOrder_(form, productName);                   // Company: account cards, Sub-CIDs, bills
+  const co = companyOrder_(form, productName, existing);         // Company: account cards, Sub-CIDs, bills
   if (co) form.emails = co.accounts.map(function (a) { return a.email; }).join(', ');
   const needAddr = co ? false : needsAddress_(productName);
   const data = validateCustomer_(form, { requireAddress: needAddr, optionalPhone: true });
+  if (form.messenger === undefined && existing) data.messenger = existing.messenger || '';   // the company form has no Messenger field
   if (!needAddr) { data.address = data.city = data.postalCode = cfg_().ADDRESS_NOT_NEEDED; }
   if (co) {
     const first = co.accounts[0];
@@ -2820,24 +2849,15 @@ function companyHistory_(c) {
   });
   return reqs;
 }
-/** The company's Claude plans: default prices, with the company's own price per plan where set. cost stays server-side. */
-function companyPlans_(c) {
-  let own = {}; try { own = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {}
-  return CONFIG.COMPANY_PLANS.map(function (pl) {
-    const o = own[pl.key] || {};
-    return { key: pl.key, name: pl.name, price: num_(o.sell) > 0 ? round2_(num_(o.sell)) : pl.price, cost: num_(o.cost) > 0 ? round2_(num_(o.cost)) : num_(pl.cost),
-      perSeat: !!pl.perSeat, minSeats: pl.minSeats || 1, custom: num_(o.sell) > 0 };
-  });
-}
 function companyView_(c) {
   const d = normalizePhone_(c.whatsapp);
   return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', history: companyHistory_(c),
-    plans: companyPlans_(c).map(function (pl) { return { key: pl.key, name: pl.name, price: pl.price, perSeat: pl.perSeat, minSeats: pl.minSeats }; }),
     products: companyProducts_(c).map(function (p) {   // costs stay server-side
-      return { key: p.key, name: p.name, category: p.category || '', image: p.image || '', address: p.address, companyPrices: !!p.companyPrices,
+      return { key: p.key, name: p.name, category: p.category || '', image: p.image || '', address: p.address,
         plans: p.plans.map(function (pl) {
           const o = { key: pl.key, name: pl.name, type: pl.type || '', months: pl.months || 1, price: pl.ask ? 0 : pl.price, perSeat: pl.perSeat, minSeats: pl.minSeats };
           if (pl.ask) o.ask = true;
+          if (pl.companyPrice) o.companyPrice = true;
           if (pl.features && pl.features.length) o.features = Array.from(pl.features).map(String);
           return o;
         }) };
@@ -2933,23 +2953,61 @@ function submitCompanyRequest(f) {
 }
 
 /**
- * Products a company can order: Claude with the company plans first (companyPrices), then every other store product at its
- * store price. A plan with no fixed price is listed with ask: true; it is quoted on WhatsApp and can't be submitted.
+ * Every product with every plan a company can get, at the default prices, WITH COSTS: admin only (adminDashboard) or server-side.
+ * id = the key of the plan in a company's saved prices. Claude Pro / Max and the Claude Team seat use the company plans in CONFIG.
+ * unpriced = no price yet and not "ask for price"; extra = a store-only Claude plan. A company sees these two only once they are added to it.
+ */
+function companyCatalog_() {
+  const co = {}; CONFIG.COMPANY_PLANS.forEach(function (pl) { co[pl.key] = pl; });
+  const plan = function (key, name) { const pl = co[key];
+    return { id: key, key: key, name: name || pl.name.replace(/^Claude /, ''), label: pl.name, type: '', price: pl.price, cost: num_(pl.cost), perSeat: !!pl.perSeat, minSeats: pl.minSeats || 1, months: 1, companyPrice: true }; };
+  const rows = readRows_(SHEETS.PRODUCTS).map(productView_).sort(function (a, b) { return (num_(a.sort) - num_(b.sort)) || String(a.name).localeCompare(String(b.name)); });
+  const isTeam = function (p) { return /claude/i.test(p.name) && /team/i.test(p.name); }, isClaude = function (p) { return /claude/i.test(p.name) && !isTeam(p); };
+  const first = function (f) { return rows.filter(f)[0]; }, claude = first(isClaude), team = first(isTeam);
+  const out = rows.map(function (p) {
+    const plans = (p.plans || []).map(function (pl) {
+      const o = { id: p.productId + '|' + pl.name, key: pl.name, name: pl.name, label: pl.name, type: pl.type || '', price: round2_(num_(pl.price)), cost: round2_(num_(pl.cost)),
+        perSeat: planPerSeat_(pl), minSeats: planMinQty_(pl), months: planMonths_(pl), features: pl.features, ask: planIsCustom_(pl) };
+      if (!o.ask && !(o.price > 0)) o.unpriced = true;
+      if (/claude/i.test(p.name)) { o.extra = true; o.key = o.id; o.label = p.name + ' · ' + pl.name; }
+      return o;
+    });
+    // the store's own Claude Pro / Max / Team seat rows give way to the company plans
+    const own = p === claude ? [['pro', /^pro\b/i], ['max', /^max\b/i]].concat(team ? [] : [['team', /^team \(per seat\)/i]]) : p === team ? [['team', /per seat/i]] : [];
+    const list = own.map(function (x) { return plan(x[0], p === team ? 'Team (per seat)' : ''); })
+      .concat(plans.filter(function (pl) { return !own.some(function (x) { return x[1].test(pl.type || pl.name); }); }));
+    if (!list.length) list.push({ id: p.productId + '|ask', key: 'ask', name: 'Company plan', label: p.name, type: '', price: 0, cost: 0, perSeat: false, minSeats: 1, months: 1, unpriced: true });
+    return { productId: p.productId, name: p.name, category: p.category, image: p.image, plans: list };
+  });
+  if (!claude) out.unshift({ productId: '', name: 'Claude', category: 'AI', image: '', plans: ['pro', 'max'].concat(team ? [] : ['team']).map(function (k) { return plan(k); }) });
+  return out;
+}
+/**
+ * Products a company can order: Claude first (company plans, plus any other Claude plan added to this company), then every other
+ * product. The company's own price replaces the default. A plan with no price is listed with ask: true; it is quoted on WhatsApp
+ * and can't be submitted.
  */
 function companyProducts_(c) {
-  const rows = readRows_(SHEETS.PRODUCTS).map(productView_);
-  const claude = rows.filter(function (p) { return /claude/i.test(p.name) && !/team/i.test(p.name); })[0];
-  const out = [{ key: 'claude', productId: claude ? claude.productId : '', name: 'Claude', category: claude ? claude.category : 'AI', image: claude ? claude.image : '', address: true, companyPrices: true,
-    plans: companyPlans_(c).map(function (pl) { return { key: pl.key, name: pl.name.replace(/^Claude /, ''), label: pl.name, price: pl.price, cost: pl.cost, perSeat: pl.perSeat, minSeats: pl.minSeats, months: 1 }; }) }];
-  rows.filter(function (p) { return !/claude/i.test(p.name); }).sort(function (a, b) { return (num_(a.sort) - num_(b.sort)) || String(a.name).localeCompare(String(b.name)); })
-    .forEach(function (p) {
-      const plans = p.plans.filter(function (pl) { return num_(pl.price) > 0 || planIsCustom_(pl); }).map(function (pl) {
-        return { key: pl.name, name: pl.name, label: pl.name, type: pl.type || '', price: round2_(num_(pl.price)), cost: round2_(num_(pl.cost)), perSeat: planPerSeat_(pl),
-          minSeats: planMinQty_(pl), months: planMonths_(pl), features: pl.features, ask: planIsCustom_(pl) };
-      });
-      if (!plans.length) plans.push({ key: 'ask', name: 'Price on request', label: 'Price on request', price: 0, cost: 0, minSeats: 1, months: 0, ask: true });
-      out.push({ key: p.productId, productId: p.productId, name: p.name, category: p.category, image: p.image, address: needsAddress_(p.name), plans: plans });
-    });
+  const own = companyOwn_(c), cat = companyCatalog_(), out = [], cl = [];
+  const priced = function (pl) {
+    const o = own[pl.id] || {}, sell = round2_(num_(o.sell)), cost = round2_(num_(o.cost));
+    return Object.assign({}, pl, sell > 0 ? { price: sell, companyPrice: true, ask: false, unpriced: false } : { ask: !!(pl.ask || pl.unpriced) }, cost > 0 ? { cost: cost } : {});
+  };
+  let claude = null;
+  cat.forEach(function (p) {
+    if (/claude/i.test(p.name)) {
+      if (!claude || !/team/i.test(p.name)) claude = p;
+      p.plans.forEach(function (pl) { if (!pl.extra || own[pl.id]) cl.push(priced(pl)); });
+      return;
+    }
+    const plans = p.plans.filter(function (pl) { return !pl.unpriced || own[pl.id]; }).map(priced);
+    if (!plans.length) plans.push({ key: 'ask', name: 'Price on request', label: 'Price on request', price: 0, cost: 0, minSeats: 1, months: 0, ask: true });
+    out.push({ key: p.productId, productId: p.productId, name: p.name, category: p.category, image: p.image, address: needsAddress_(p.name), plans: plans });
+  });
+  const rank = function (pl) { const i = CONFIG.COMPANY_PLANS.map(function (x) { return x.key; }).indexOf(pl.key); return i < 0 ? 9 : i; };
+  cl.forEach(function (pl) { if (pl.key === 'team') pl.name = 'Team'; });
+  cl.sort(function (a, b) { return rank(a) - rank(b); });
+  out.unshift({ key: 'claude', productId: claude.productId, name: 'Claude', category: claude.category, image: claude.image, address: true, plans: cl });
   return out;
 }
 

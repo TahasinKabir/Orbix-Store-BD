@@ -1618,7 +1618,7 @@ function PrevAccounts({ co, onIssue }) {
 }
 /* Company portal: find the company by CID or phone, then order accounts of any product for it (Claude Pro by default).
  * The job role step shows once a company is found, the order steps once a role is picked. Claude uses the company-only plans; other products their
- * store plans. The server prices the order again on submit. No invoice is made for company orders. */
+ * store plans, or the company's own price where the admin saved one. The server prices the order again on submit. No invoice is made for company orders. */
 const MFS_FEE = 0.0185;
 const round2 = n => Math.round(n * 100) / 100;
 /** What the buyer gets: seats, the kind of account named by the plan ("Full Account", "Family"), else one account per email */
@@ -1631,9 +1631,9 @@ function CoDetails({ prod, plan, count, fee, total, cid }) {
   return (<section className="co-det" aria-label="Product details">
     <div className="cd-top"><ProductLogo name={prod.name} image={prod.image} />
       <div className="cd-name"><span className="muted small">Product Details</span><b>{prod.name}</b></div>
-      {prod.companyPrices && <span className="cd-tag">Company price</span>}</div>
+      {plan.companyPrice && <span className="cd-tag">Company price</span>}</div>
     <dl className="cd-rows">
-      {plan.key !== 'ask' && <><div><dt>Plan</dt><dd>{name}</dd></div>
+      {!(plan.ask && plan.key === 'ask') && <><div><dt>Plan</dt><dd>{name}</dd></div>
       <div><dt>Duration</dt><dd>{durText(plan.months)}</dd></div>
       <div><dt>Account type</dt><dd>{coAccountType(plan)}</dd></div></>}
       <div><dt>{plan.ask ? 'Price' : `Price per ${unit}`}</dt><dd>{plan.ask ? 'On request' : money(plan.price)}</dd></div>
@@ -1751,7 +1751,7 @@ function CompanyForm({ onIssue }) {
               <div className="field"><label id="coPlanL" htmlFor="coPlan">Plan <span className="req">*</span></label>
                 <PlanPicker id="coPlan" labelId="coPlanL" plans={prod.plans} value={plan ? plan.key : ''} onPick={pickPlan} /></div>
             </div>
-            <div className="muted small co-sub">{prod.name} plans at {prod.companyPrices ? 'company-only' : 'our store'} prices.</div>
+            <div className="muted small co-sub">{plan.companyPrice ? (prod.plans.every(p => p.companyPrice || p.ask) ? `${prod.name} plans at company-only prices.` : 'This plan is at your company price.') : `${prod.name} ${prod.plans.some(p => p.companyPrice) ? 'plan at our store price.' : 'plans at our store prices.'}`}</div>
             <CoDetails prod={prod} plan={plan} count={count} fee={fee} total={total} cid={co.cid} />
             {!plan.ask && <div className="field"><label htmlFor={'cEm' + rows[0].id}>{plan && plan.perSeat ? 'Seat emails' : 'Account emails'} <span className="req">*</span></label>
               <div className={'co-ems' + (prod.address ? ' with-addr' : '')}>{rows.map((x, i) => <div className="co-acct" key={x.id}>
