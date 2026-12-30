@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.23';
+const SERVER_VERSION = '4.24';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -2285,11 +2285,16 @@ function invPayMethod_(inv) {
   return ms.filter(function (x) { return mobile ? x.type === 'Mobile' : x.type === 'Bank'; })[0] || {};
 }
 
-/** Bill to emails: the account emails on the invoice (with the Sub-CID of a company's account), else the customer's own. Same rule as invEmails in Shared.html. */
+/** Bill to emails: the account emails on the invoice, else the customer's own. Same rule as invEmails in Shared.html. */
 function invEmails_(inv, c) {
-  const sub = {}; if (String(c.type) === 'Company') companyAccounts_(c).forEach(function (a) { sub[String(a.email).toLowerCase()] = a.subCid || ''; });
   const list = itemEmails_(inv.items);
-  return (list.length ? list : c.email ? [c.email] : []).map(function (e) { return { email: e, subCid: sub[String(e).toLowerCase()] || '' }; });
+  return list.length ? list : c.email ? [c.email] : [];
+}
+/** Bill to names; a company's invoice also names its representative. Same rule as invWho in Shared.html. */
+function invWho_(c) {
+  if (String(c.type) !== 'Company' || !c.repName) return [['Name', c.name]];
+  const d = String(c.whatsapp || '').replace(/\D/g, ''), m = d.match(/^(?:00)?(?:880|0)?(1[3-9]\d{2})(\d{6})$/);
+  return [['Company', c.name], ['Name', c.repName], ['Designation', c.jobRole], ['Phone', m ? '+880 ' + m[1] + '-' + m[2] : d && '+' + d]].filter(function (x) { return x[1]; });
 }
 function emailInvoice_(invoiceId) {
   const inv = adminInvoice_(findBy_(SHEETS.BILLS, 'invoiceId', invoiceId) || fail_('Invoice not found.'));
@@ -2310,11 +2315,11 @@ function emailInvoice_(invoiceId) {
   if (inv.fee) totals.push(['Charge (' + chargeText_(inv.feePct, inv.feeFlat) + ')', money_(inv.fee)]);
   totals.push(['Total', money_(inv.total)], ['Paid', money_(inv.paid)], ['Due', money_(inv.due)]);
   const addr = [c.address, c.city, c.postalCode].filter(String).join(', ');
-  const billTo = [['CID', c.cid], ['Name', c.name]];
+  const billTo = [['CID', c.cid]].concat(invWho_(c));
   if (inv.orderId) billTo.unshift(['Order ID', inv.orderId]);
   const mails = invEmails_(inv, c);
-  if (mails.length > 1) billTo.push(['Emails', { html: mails.map(function (x) { return esc_(x.email) + (x.subCid ? ' <span style="color:#6b7280">' + esc_(x.subCid) + '</span>' : ''); }).join('<br>') }]);
-  else if (mails.length) billTo.push(['Email', mails[0].email]);
+  if (mails.length > 1) billTo.push(['Emails', { html: mails.map(esc_).join('<br>') }]);
+  else if (mails.length) billTo.push(['Email', mails[0]]);
   const lineAddr = (inv.items.filter(function (it) { return it.billingAddress; })[0] || {}).billingAddress;
   if (lineAddr) billTo.push(['Billing address', lineAddr]);
   else if (addr && invItemsMatch_(inv, /claude|chat\s*gpt|\bgpt\b/i)) billTo.push(['Billing address', addr]);
