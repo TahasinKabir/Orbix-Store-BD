@@ -160,6 +160,20 @@ app.get('/invoice/:id', async (req, res) => {
     res.status(inv ? 200 : 404).type('html').send(inv ? invoicePage(inv) : missingPage(CONFIG));
   } catch (e) { console.error('[invoice] ' + e.message); res.status(500).type('text').send('This invoice could not be opened. Please try again in a minute.'); }
 });
+/* Download PDF on a company invoice's QR page: the invoice itself. Needs the same secret code as the full details. */
+app.get('/verify/:id/:code/pdf', async (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
+  const id = String(req.params.id).trim().toUpperCase().slice(0, 60), code = String(req.params.code).toLowerCase();
+  try {
+    await ensureSchema();
+    try { await limitVisitor(req, 'VFY_', 40); } catch (e) { if (!/^Too many/.test(e.message)) throw e; return res.status(429).type('html').send(verify.busyPage(CONFIG)); }
+    const v = await verify.find(getPool(), id, publicName, code);
+    if (!v || !v.full) return res.status(404).type('html').send(verify.notFoundPage(id, CONFIG));
+    const pdf = require('./lib/invoice-pdf'), inv = await pdf.load(getPool(), v.invoiceId);
+    const out = await pdf.draw(inv, CONFIG.SITE_URL.replace(/\/+$/, '') + '/verify/' + encodeURIComponent(v.invoiceId) + '/' + code, CONFIG);
+    res.set('Content-Disposition', `attachment; filename="Orbix-${v.invoiceId.replace(/[^\w-]/g, '')}.pdf"`).type('application/pdf').send(out);
+  } catch (e) { console.error('[verify pdf] ' + e.message); res.status(500).type('text').send('The PDF could not be made. Please try again in a minute.'); }
+});
 /* Public check of a purchase: the QR code on every invoice opens /verify/<invoice number> (an order ID works too). Read-only, no login.
    Numbers run in order and can be guessed, so each visitor gets a limited number of checks, and lib/verify-page.js reads only
    what the page shows: never a full CID, phone, address, transaction ID, cost or profit. A company invoice's QR also has a secret code
