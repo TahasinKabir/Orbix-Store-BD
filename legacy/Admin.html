@@ -1715,8 +1715,7 @@
         <h3 tabindex="-1">${esc(r.name)} is registered</h3>
         <div class="cs-ids"><div><span>${type === 'Company' ? 'Main CID' : 'CID'}</span>${copyVal(r.cid, 'CID', 'mono')}</div><div><span>Refer ID</span>${copyVal(r.referId, 'Refer ID', 'mono')}</div></div>
         ${r.accounts.length ? `<div class="cs-subs"><div class="muted">Sub-CIDs</div>${r.accounts.map(a => `<div class="sumrow"><span>${esc(a.email)}</span>${copyVal(a.subCid, 'Sub-CID', 'mono')}</div>`).join('')}</div>` : ''}
-        <div class="cs-acts"><button type="button" class="btn" id="csOrder">Add Product / Create Order →</button><button type="button" class="btn ghost" id="csDone">Done / Browse Customers</button></div>
-        ${type === 'Company' ? '' : '<div class="muted cs-note">An account with no order is deleted automatically 72 hours after it is added.</div>'}</div>`;
+        <div class="cs-acts"><button type="button" class="btn" id="csOrder">Add Product / Create Order →</button><button type="button" class="btn ghost" id="csDone">Done / Browse Customers</button></div></div>`;
       bindCopy('.modal');
       $('#csOrder', m).onclick = async e => { e.currentTarget.disabled = true; await ready.catch(() => {}); m.remove(); const it = blankItem(); if (r.accounts.length) { it.emails = r.accounts.map(a => a.email); it.qty = it.emails.length; }
         renderNewInvoice({ cid: r.cid, items: [it] }); go('newinv'); };

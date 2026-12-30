@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.22';
+const SERVER_VERSION = '4.23';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -188,11 +188,11 @@ const SHEETS = {
     headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
               'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
               'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar',
-              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo', 'Refer ID', 'Job Role'],
+              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo', 'Refer ID', 'Job Role', 'Added By'],
     keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
               'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
               'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar',
-              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo', 'referId', 'jobRole'],   // jobRole = the company representative's; each order keeps its own
+              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo', 'referId', 'jobRole', 'addedBy'],   // jobRole = the company representative's; each order keeps its own. addedBy = 'admin': typed in on the admin panel, never auto-deleted
     textCols: [1, 3, 8],
   },
   BILLS: {
@@ -1058,7 +1058,7 @@ function adminSaveCustomer(token, form) {
     const newCid = nextCid_(rows);
     const accounts = co ? withSubCids_(co.accounts, newCid, data.name) : [], referId = newReferId_(data, rows);
     if (co) extra.accountsJson = JSON.stringify(accounts);
-    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: newCid, referId: referId, registeredAt: new Date() }, data, extra));
+    appendRow_(SHEETS.CUSTOMERS, Object.assign({ cid: newCid, referId: referId, addedBy: 'admin', registeredAt: new Date() }, data, extra));
     log_(admin, 'ADD_CUSTOMER', newCid);
     return { cid: newCid, referId: referId, name: data.name, accounts: accounts.map(function (a) { return { email: a.email, subCid: a.subCid }; }) };
   });
@@ -1598,7 +1598,7 @@ function customerActivityKeys_() {
 }
 function hasActivity_(c, keys) {
   const k = cidKey_(c.cid);
-  if (!k || keys[k]) return true;
+  if (!k || keys[k] || c.addedBy) return true;      // the user keeps every customer they add themselves
   // records made for a company's Sub-CIDs (CID-2605D-ORB-01) also count
   for (const x in keys) if (x.indexOf(k) === 0) return true;
   // company accounts or bills typed in by an admin count as business too
