@@ -333,10 +333,12 @@
     .plan .pp.ask-p{font-weight:600;font-size:13px;color:var(--muted)}
     .seatrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;margin-top:4px}
     .seatrow .flabel{margin:0}
-    .stepper{display:flex;align-items:center;gap:6px}
-    .stepper button{width:36px;height:36px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--text);font-size:18px;line-height:1;cursor:pointer}
+    .stepper{display:flex;align-items:center;gap:6px;flex:none}
+    .aem{border:0;padding:0;margin:0;min-width:0;display:grid;gap:8px} .aem legend{padding:0;margin-bottom:6px} .aem .co-add{margin:0;justify-self:start}
+    .aem-r{display:grid;gap:4px} .aem-r label{font-size:13px;color:var(--muted)} .aem-r .tin{margin:0}
+    .stepper button{width:40px;height:40px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--text);font-size:18px;line-height:1;cursor:pointer}
     .stepper button:disabled{opacity:.35;cursor:not-allowed}
-    .stepper input.tin{width:56px;text-align:center;height:36px;padding:0;margin:0}
+    .stepper input.tin{width:56px;text-align:center;height:40px;padding:0;margin:0}
     .pbadge{display:inline-block;margin-left:8px;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--text);color:var(--text);background:var(--surface, transparent);vertical-align:1px}
     .pfeats{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:7px;font-size:13.5px;color:var(--muted)}
     .pfeats li{display:flex;align-items:flex-start;gap:8px;line-height:1.35}
@@ -740,6 +742,7 @@
     .co-plan .cp-name{font-weight:600}
     .co-plan .cp-price{font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}
     .co-plan .cp-price small{font-weight:500;font-size:12px;color:var(--muted)}
+    .co-qty{margin:0 0 14px}
     .co-ems{display:flex;flex-direction:column;gap:8px}
     .co-em{display:flex;align-items:center;gap:8px}
     .co-em input{flex:1;min-width:0}

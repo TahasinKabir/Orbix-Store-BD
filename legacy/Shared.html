@@ -357,9 +357,28 @@
     const day = (inv.payments || []).map(p => String(p.date).slice(0, 10)).sort().pop() || String(inv.date).slice(0, 10);
     return `<div class="inv-seal" role="img" aria-label="Paid on ${esc(day)}"><div><span>${esc(storeTitle())}</span><b>PAID</b><span>${esc(day)}</span></div></div>`;
   }
+  /* Quantity and account emails of an order or invoice line (same rules as Code.gs planBase_, lineQty_, invEmails_). price and cost are for the whole line. */
+  const QTY_RX = / · (\d+) seats?$| × (\d+)$/;
+  const planBase = plan => String(plan || '').replace(QTY_RX, '');
+  const lineQty = o => { const n = Math.round(Number(o.qty)) || 0, m = String(o.plan || '').match(QTY_RX); return n > 1 ? n : m ? Number(m[1] || m[2]) : 1; };
+  const lineEmails = it => (Array.isArray(it.emails) ? it.emails : [it.accountEmail]).filter(Boolean);
+  /** [{ email, subCid }] for Bill to: the account emails on the invoice, else the customer's own */
+  function invEmails(inv, cust){
+    const sub = {}; try { if (cust.type === 'Company') JSON.parse(cust.accountsJson || '[]').forEach(a => { sub[String(a.email).toLowerCase()] = a.subCid || ''; }); } catch (e) {}
+    const list = [...new Set((inv.items || []).flatMap(lineEmails))];
+    return (list.length ? list : cust.email ? [cust.email] : []).map(e => ({ email: e, subCid: sub[String(e).toLowerCase()] || '' }));
+  }
+  /** One printed page: many emails or items print a little smaller instead of spilling over (down to 55%, then a second page is fine) */
+  addEventListener('beforeprint', () => {
+    const el = document.querySelector('.modal .invoice'); if (!el) return;
+    const css = el.style.cssText; el.style.padding = '0'; el.style.maxWidth = 'none'; el.style.boxSizing = 'border-box';
+    let z = .8; for (; z > .55; z -= .03) { el.style.width = 718 / z + 'px'; if (el.offsetHeight * z <= 1040) break; }   // A4 inside 10 mm margins = 718 × 1047 px
+    el.style.cssText = css; el.style.setProperty('--pz', z.toFixed(2));
+  });
   function invoiceHTML(inv, cust){
-    const items = (inv.items || []).map(it => `<tr><td>${productCell(it.service, it.plan)}</td>
-      <td class="pb-cell">${it.addon ? 'One time' : periodBar(it.startDate, it.expiryDate)}</td><td class="right">${money(it.price)}</td></tr>`).join('');
+    const items = (inv.items || []).map(it => { const q = lineQty(it); return `<tr><td>${productCell(it.service, planBase(it.plan))}</td>
+      <td class="pb-cell">${it.addon ? 'One time' : periodBar(it.startDate, it.expiryDate)}</td><td class="inv-q">${q}${q > 1 ? `<span> × ${money(Math.round(it.price / q * 100) / 100)}</span>` : ''}</td><td class="right">${money(it.price)}</td></tr>`; }).join('');
+    const mails = invEmails(inv, cust);
     const pays = (inv.payments || []).map(p => `<div class="sumrow muted"><span>${esc(String(p.date).slice(0,10))} · ${esc(pmLabel(p.method))}${p.trxId ? ' · ' + esc(p.trxId) : ''}</span><span>${money(p.amount)}</span></div>`).join('');
     const lineAddr = ((inv.items || []).find(it => it.billingAddress) || {}).billingAddress;
     const addr = lineAddr || [cust.address, cust.city, cust.postalCode].filter(Boolean).join(', ');
@@ -372,11 +391,11 @@
           <div class="mono">${esc(inv.invoiceId)}</div>${inv.orderId ? `<div class="mono muted">${esc(inv.orderId)}</div>` : ''}<div class="muted">${esc(String(inv.date).slice(0,10))}</div>
           <div style="margin-top:4px">${badge(inv.status)}</div></div>
       </div>
-      <div class="inv-cols">
+      <div class="inv-cols${mails.length > 1 ? ' wide' : ''}">
         <div><div class="inv-h">Bill to</div>
           <div class="inv-kv tight"><div><span>CID</span><b class="mono">${esc(cust.cid)}</b></div>
           <div><span>Name</span><b>${esc(cust.name)}</b></div>
-          ${cust.email ? `<div><span>Email</span><b>${esc(cust.email)}</b></div>` : ''}
+          ${mails.length ? `<div><span>${mails.length > 1 ? 'Emails' : 'Email'}</span><div class="inv-ems${mails.length > 8 ? ' many' : ''}">${mails.map(x => `<div><b>${esc(x.email).replace('@', '<wbr>@')}</b>${x.subCid ? `<i title="${esc(x.subCid)}">${esc(x.subCid.split('-').slice(-2).join('-'))}</i>` : ''}</div>`).join('')}</div></div>` : ''}
           ${addr && (lineAddr || hasAiPlan(inv)) ? `<div><span>Billing address</span><b class="cp" title="Click to copy">${esc(addr)}<span class="copy-src" hidden data-copy-text="${esc(addr)}" data-copy-label="billing address"></span></b></div>` : ''}</div></div>
         <div><div class="inv-h">Invoice details</div>
           <div class="inv-kv tight"><div><span>Invoice number</span><b class="mono">${esc(inv.invoiceId)}</b></div>
@@ -384,7 +403,7 @@
           <div><span>Date of issue</span><b>${esc(String(inv.date).slice(0,10))}</b></div>
           <div><span>Payment method</span><b>${PaymentMethodBadge(pm.type === 'Mobile' ? 'bKash' : 'Bank', { plain: true })}</b></div></div></div>
       </div>
-      <table class="tbl"><thead><tr><th>Item</th><th>Period</th><th class="right">Price</th></tr></thead><tbody>${items}</tbody></table>
+      <table class="tbl inv-tbl"><thead><tr><th>Item</th><th>Period</th><th class="inv-q">Qty</th><th class="right">Price</th></tr></thead><tbody>${items}</tbody></table>
       <div class="inv-foot"><div class="inv-proofs">${verifyHTML(inv)}${paidSealHTML(inv)}</div>
       <div class="inv-totals">
         <div class="sumrow"><span>Subtotal</span><span>${money(inv.subtotal)}</span></div>

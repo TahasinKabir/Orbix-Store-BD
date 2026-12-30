@@ -10,7 +10,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
-import { orderSum, PlanOptions, priceOf } from './plan-options.jsx';
+import { AccountEmails, emailsOf, MAX_SEATS, orderSum, PlanOptions, priceOf, QtyStepper, SLOTS } from './plan-options.jsx';
 import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
@@ -1283,7 +1283,7 @@ function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister
   const [useReward, setUseReward] = useState(!!(refInfo && refInfo.rewards > 0));
   const [code, setCode] = useState(''); const [promo, setPromo] = useState(null); const [codeErr, setCodeErr] = useState(''); const [codeBusy, setCodeBusy] = useState(false);
   const [switched, setSwitched] = useState('');   // says which discount was swapped out
-  const low = !!promo && total < promo.minOrder;  // fewer seats can bring the order under a coupon's minimum
+  const low = !!promo && total < promo.minOrder;  // a lower quantity can bring the order under a coupon's minimum
   const active = useReward ? { type: 'reward', pct: REF_PCT } : promo && !low ? promo : null;
   const cut = active ? promoCutOf(active, total) : 0, net = round2(total - cut + priceOf(addons));
   const mm = methodOf(method), fee = methodCharge(mm, net);
@@ -1296,7 +1296,7 @@ function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister
     if (!(w.cid || w.phone)) { setCodeErr(who.empty); return; }
     dropCode(); setCodeBusy(true);
     try {
-      const r = await run('checkPromoCode', { ...w, code: c, productId: p.productId, plan: plan.name, months: plan.months, qty: plan.perSeat ? seats : undefined });
+      const r = await run('checkPromoCode', { ...w, code: c, productId: p.productId, plan: plan.name, months: plan.months, qty: seats });
       setCode(r.code); setPromo(r);
       if (useReward) { setUseReward(false); setSwitched(`Your ${REF_PCT}% referral reward is kept for another order.`); }
     } catch (x) { setCodeErr(errMsg(x)); } finally { setCodeBusy(false); }
@@ -1311,11 +1311,13 @@ function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister
     const c = me ? me.cid : by === 'cid' ? cidVal(ref.current) : String(ref.current && ref.current.value || '').trim();
     if (!c) { setErr(who.empty); return; }
     if (useReward && code.trim()) { setCodeErr(`Tap Apply to use ${code.trim()} instead of your reward, or clear this box.`); return; }
-    if (low) { setErr(`${promo.code} needs an order of at least ${money(promo.minOrder)}. Add seats or clear the code.`); return; }
+    if (low) { setErr(`${promo.code} needs an order of at least ${money(promo.minOrder)}. Raise the quantity or clear the code.`); return; }
+    const emails = emailsOf(o && o.emails, seats), twice = emails.find((x, i) => emails.indexOf(x) < i);
+    if (twice) { setErr(`${twice} is entered twice.`); return; }
     const f = Object.fromEntries(new FormData(e.target));
     setErr(''); setBusy(true);
     try {
-      const r = await run('requestProduct', { [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, qty: plan.perSeat ? seats : undefined, addons: addons.map(x => x.key), method, note,
+      const r = await run('requestProduct', { emails, [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, qty: seats, addons: addons.map(x => x.key), method, note,
         promoCode: useReward ? '' : code.trim(), useReward,
         address: f.address || '', city: f.city || '', postalCode: f.postalCode || '' });
       setDone({ ...r, cid: r.cid || c }); onOpts(p.productId, null);
@@ -1336,6 +1338,7 @@ function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister
           <div className="muted"><span className={'ptype ' + planType(plan)}>{planOnPage(p, plan) || planType(plan)}</span> {durText(plan.months)}</div></div>
           <div className="oprice">{money(sum)}</div></div>
         <PlanOptions p={p} plan={plan} o={o} onChange={x => onOpts(p.productId, x)} />
+        <AccountEmails qty={seats} seat={plan.perSeat} value={o && o.emails} onChange={emails => onOpts(p.productId, { emails })} />
         {me ? <div className="whobox">
           <div className="whobox-h"><span className="flabel">Ordering as</span>
             <a href="#" className="small" onClick={e => { e.preventDefault(); onLogout(); }}>Not you? Log out</a></div>
@@ -1364,7 +1367,7 @@ function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister
         <PaymentMethodPicker value={method} onChange={setMethod} />
         <Html as="div" html={feeWarning(method)} />
         <label className="flabel" htmlFor="ordNote">Note (optional)</label>
-        <Input id="ordNote" value={note} onValueChange={setNote} placeholder="e.g. email for the account, preferred start date" />
+        <Input id="ordNote" value={note} onValueChange={setNote} placeholder="e.g. preferred start date" />
         {refInfo && refInfo.rewards > 0 && <button type="button" role="switch" aria-checked={useReward} className={'refswitch' + (useReward ? ' on' : '')}
           onClick={toggleReward}>
           <Ico d={REF_I.gift} size={20} /><span><b>Apply {REF_PCT}% Referral Reward</b><small>{refInfo.rewards} available · one discount per order</small></span><i aria-hidden="true" /></button>}
@@ -1654,18 +1657,20 @@ function CompanyForm({ onIssue }) {
   const [role, setRole] = useState(''); const [roleText, setRoleText] = useState('');   // job role of the person ordering; roleText = typed for Other
   const [prodKey, setProdKey] = useState('claude'); const [planKey, setPlanKey] = useState('pro');
   const newRow = () => ({ id: Math.random().toString(36).slice(2), v: '', address: '', city: '', pc: '' });
-  const [rows, setRows] = useState(() => [newRow()]);
+  const [rows, setRows] = useState(() => [newRow()]);   // email boxes; only the first `qty` are shown and sent, the rest come back when the quantity goes up again
+  const [want, setWant] = useState(1);
   const prods = co ? co.products : [];
   const prod = prods.find(p => p.key === prodKey) || prods[0];
   const plan = prod && (prod.plans.find(p => p.key === planKey) || prod.plans[0]);
   const minN = plan && plan.perSeat ? plan.minSeats || 2 : 1;
-  const fitRows = p => { const need = p && p.perSeat ? p.minSeats || 2 : 1; setRows(r => r.length >= need ? r : r.concat(Array.from({ length: need - r.length }, newRow))); };
+  const count = Math.max(want, minN), shown = rows.slice(0, count);
+  const setQty = n => { setWant(n); setErr(''); setRows(r => { const need = Math.min(n, SLOTS); return r.length >= need ? r : r.concat(Array.from({ length: need - r.length }, newRow)); }); };
+  const fitRows = p => { const need = p && p.perSeat ? p.minSeats || 2 : 1; if (want < need) setQty(need); };
   const pickProd = k => { const p = prods.find(x => x.key === k) || prods[0]; setProdKey(p.key); const pl = p.plans.find(x => !x.ask) || p.plans[0]; setErr(''); setSent(null); setPlanKey(pl ? pl.key : ''); fitRows(pl); };
   const pickPlan = k => { setPlanKey(k); fitRows(prod.plans.find(x => x.key === k)); };
   const setRow = (id, v, k = 'v') => setRows(r => r.map(x => x.id === id ? { ...x, [k]: v } : x));
-  const addRow = () => { setRows(r => r.concat(newRow())); setTimeout(() => { const l = document.querySelectorAll('.co-em input'); l.length && l[l.length - 1].focus(); }, 30); };
-  const delRow = id => setRows(r => r.length > minN ? r.filter(x => x.id !== id) : r);
-  const count = rows.length;
+  const addRow = () => { if (shown.length >= MAX_SEATS) return; if (shown.length >= count) setWant(count + 1); setRows(r => r.slice(0, count).concat(newRow())); setTimeout(() => { const l = document.querySelectorAll('.co-em input'); l.length && l[l.length - 1].focus(); }, 30); };
+  const delRow = id => setRows(r => r.length > 1 ? r.filter(x => x.id !== id) : [newRow()]);
   const sub = plan ? plan.price * count : 0;
   const fee = method === 'MFS' ? round2(sub * MFS_FEE) : 0, total = round2(sub + fee);
   const unit = plan && plan.perSeat ? 'seat' : 'account';
@@ -1682,7 +1687,7 @@ function CompanyForm({ onIssue }) {
     try {
       const c = await run('lookupCompany', v);
       if (n !== findSeq.current) return;   // the number was edited while we were looking
-      if (c.cid !== lastCid.current) { setRows([newRow()]); setMethod(''); setPay(''); setProdKey('claude'); setPlanKey('pro'); }   // another company: start clean on Claude · Pro
+      if (c.cid !== lastCid.current) { setRows([newRow()]); setWant(1); setMethod(''); setPay(''); setProdKey('claude'); setPlanKey('pro'); }   // another company: start clean on Claude · Pro
       lastCid.current = c.cid; setCo(c);
     } catch (x) { if (n === findSeq.current) { setFindErr(errMsg(x)); qRef.current.focus(); } }
     finally { if (n === findSeq.current) setFinding(false); }
@@ -1693,11 +1698,11 @@ function CompanyForm({ onIssue }) {
     const jobRole = role === 'Other' ? roleText.trim() : role;
     if (jobRole.length < 2) { setErr('Type your job role in step 2.'); roleRef.current && roleRef.current.focus(); return; }
     if (!plan || plan.ask) { setErr('Choose a plan with a fixed price.'); return; }
-    const emails = rows.map(x => x.v.trim().toLowerCase()).filter(Boolean);
-    if (emails.length < rows.length) { setErr('Fill in every email, or remove the empty ones.'); return; }
+    const filled = shown.filter(x => x.v.trim()), emails = filled.map(x => x.v.trim().toLowerCase());   // empty boxes = emails to come
+    if (shown.some(x => !x.v.trim() && (x.address.trim() || x.city.trim() || x.pc.trim()))) { setErr('An address is filled in without its email. Add the email, or clear the address to send both later.'); return; }
+    const wrong = emails.find(x => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)); if (wrong) { setErr(`${wrong} is not a valid email.`); return; }
     if (new Set(emails).size < emails.length) { setErr('The same email is entered twice.'); return; }
-    if (emails.length < minN) { setErr(`${plan.name} needs at least ${minN} seats. Add one email per seat.`); return; }
-    if (prod.address) for (const x of rows) {
+    if (prod.address) for (const x of filled) {
       const em = x.v.trim();
       if (x.address.trim().length < 5) { setErr(`Enter the billing address for ${em}.`); return; }
       if (x.city.trim().length < 2) { setErr(`Enter the city for ${em}.`); return; }
@@ -1707,10 +1712,10 @@ function CompanyForm({ onIssue }) {
     if (!pay) { setErr('Choose the payment status: Paid or Unpaid.'); return; }
     setErr(''); setSent(null); setBusy(true);
     try {
-      const accounts = rows.map(x => prod.address ? { email: x.v.trim().toLowerCase(), address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() } : { email: x.v.trim().toLowerCase() });
-      const r = await run('submitCompanyRequest', { company: co.cid, jobRole, product: prod.key, plan: plan.key, accounts, method, paymentStatus: pay });
-      setCo(c => c && ({ ...c, history: (r.entries || [r.entry]).map(x => ({ ...x, fresh: true })).concat(c.history) }));
-      setSent(r); setMethod(''); setPay(''); setRows([newRow()]); fitRows(plan);
+      const accounts = filled.map(x => prod.address ? { email: x.v.trim().toLowerCase(), address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() } : { email: x.v.trim().toLowerCase() });
+      const r = await run('submitCompanyRequest', { company: co.cid, jobRole, product: prod.key, plan: plan.key, qty: count, accounts, method, paymentStatus: pay });
+      setCo(c => c && ({ ...c, history: (r.entries || []).map(x => ({ ...x, fresh: true })).concat(c.history) }));
+      setSent(r); setMethod(''); setPay(''); setRows(Array.from({ length: Math.min(minN, SLOTS) }, newRow)); setWant(minN);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (<>
@@ -1753,14 +1758,16 @@ function CompanyForm({ onIssue }) {
             </div>
             <div className="muted small co-sub">{plan.companyPrice ? (prod.plans.every(p => p.companyPrice || p.ask) ? `${prod.name} plans at company-only prices.` : 'This plan is at your company price.') : `${prod.name} ${prod.plans.some(p => p.companyPrice) ? 'plan at our store price.' : 'plans at our store prices.'}`}</div>
             <CoDetails prod={prod} plan={plan} count={count} fee={fee} total={total} cid={co.cid} />
-            {!plan.ask && <div className="field"><label htmlFor={'cEm' + rows[0].id}>{plan && plan.perSeat ? 'Seat emails' : 'Account emails'} <span className="req">*</span></label>
-              <div className={'co-ems' + (prod.address ? ' with-addr' : '')}>{rows.map((x, i) => <div className="co-acct" key={x.id}>
+            {!plan.ask && <div className="seatrow co-qty"><div><div className="flabel">Quantity</div><div className="muted small">{count} × {money(plan.price)}{plan.perSeat ? ` · seats, min. ${minN}` : ''}</div></div>
+              <QtyStepper min={minN} value={count} onChange={setQty} disabled={busyNow} /></div>}
+            {!plan.ask && <div className="field"><label htmlFor={'cEm' + rows[0].id}>{plan && plan.perSeat ? 'Seat emails' : 'Account emails'} <span className="muted">(optional)</span></label>
+              <div className={'co-ems' + (prod.address ? ' with-addr' : '')}>{shown.map((x, i) => <div className="co-acct" key={x.id}>
                 <div className="co-em">
                   <span className="co-em-n">{i + 1}</span>
                   <input id={'cEm' + x.id} type="email" value={x.v} onChange={e => setRow(x.id, e.target.value)} autoComplete="off" placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} aria-label={'Email ' + (i + 1)} />
-                  <button type="button" className="co-em-x" onClick={() => delRow(x.id)} disabled={rows.length <= minN} aria-label={'Remove email ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>
+                  <button type="button" className="co-em-x" onClick={() => delRow(x.id)} disabled={rows.length < 2 && !x.v} aria-label={'Remove email ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>
                 </div>
-                {prod.address && <div className="co-addr">
+                {prod.address && (i === 0 || x.v || x.address || x.city || x.pc) && <div className="co-addr">
                   <div className="field"><label htmlFor={'cA' + x.id}>Billing address <span className="req">*</span></label>
                     <input id={'cA' + x.id} value={x.address} onChange={e => setRow(x.id, e.target.value, 'address')} autoComplete="off" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
                   <div className="grid g2">
@@ -1768,8 +1775,8 @@ function CompanyForm({ onIssue }) {
                     <div className="field"><label htmlFor={'cP' + x.id}>Postal code <span className="req">*</span></label><input id={'cP' + x.id} value={x.pc} onChange={e => setRow(x.id, e.target.value.replace(/\D/g, '').slice(0, 4), 'pc')} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="e.g. 4100" /></div>
                   </div></div>}
               </div>)}</div>
-              <button type="button" className="co-add" onClick={addRow}><Ico d={I.plus} size={16} sw={2} />Add another email</button>
-              <div className="muted small">{(plan && plan.perSeat ? 'One email per seat.' : 'Each email becomes its own account.') + (prod.address ? ' Every email needs its own billing address.' : '')}</div></div>}
+              <button type="button" className="co-add" onClick={addRow}><Ico d={I.plus} size={16} sw={2} />Add email</button>
+              <div className="muted small">{shown.filter(x => x.v.trim()).length} of {count} added. You can send the remaining emails later.{prod.address ? ' Each email needs its own billing address.' : ''}</div></div>}
           </fieldset>
           {!plan.ask && <><fieldset className="fs" disabled={busyNow}><legend><span className="vstep">4</span>Payment</legend>
             <div className="grid g2">
@@ -1783,7 +1790,7 @@ function CompanyForm({ onIssue }) {
             <p className="muted small co-noinv">No invoice generated for company orders.</p>
           </fieldset>
           <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Submit Company Request</Button></>}
-          <Msg err={err} ok={sent ? `Request ${sent.orderId} sent: ${sent.label || sent.plan}, ${money(sent.total)}. ${(sent.count || 1) > 1 ? 'The new emails are' : 'The new email is'} now in Previous Accounts.` : ''} />
+          <Msg err={err} ok={sent ? `Request ${sent.orderId} sent: ${sent.label || sent.plan}, ${money(sent.total)}. ${!sent.entries.length ? 'Send us the account emails when you have them.' : `${sent.entries.length > 1 ? 'The new emails are' : 'The new email is'} now in Previous Accounts.${sent.entries.length < sent.count ? ' Send us the remaining emails when you have them.' : ''}`}` : ''} />
         </form>}
       </div>
       <PrevAccounts co={co} onIssue={onIssue} />

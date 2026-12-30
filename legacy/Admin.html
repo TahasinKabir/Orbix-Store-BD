@@ -175,7 +175,7 @@
      FRESH holds that data for the load() right after. It is used only if no other change ran alongside or since. */
   const DASH_FNS = new Set(['adminCreateRequest', 'adminSaveCustomer', 'adminCreateInvoice', 'adminRecordPayment', 'adminUpdateInvoice', 'adminDeleteInvoice',
     'adminUpdateSubDates', 'adminSetSubStatus', 'adminSendReminder', 'adminReleaseReadyMail', 'adminDeleteReadyMail', 'adminSaveReadyMail', 'adminRenewReadyMail',
-    'adminAssignReadyMail', 'adminSetReviewStatus', 'adminDeleteReview', 'adminSetCouponStatus', 'adminDeleteCoupon', 'adminSaveCoupon', 'adminUpdateRequestPrice',
+    'adminAssignReadyMail', 'adminSetReviewStatus', 'adminDeleteReview', 'adminSetCouponStatus', 'adminDeleteCoupon', 'adminSaveCoupon', 'adminUpdateRequestPrice', 'adminUpdateRequestItems',
     'adminUpdateRequest', 'adminDeleteRequest', 'adminSaveProduct', 'adminDeleteProduct', 'adminAddExpense', 'adminDeleteExpense', 'adminSeedDemo', 'adminClearDemo']);
   const READ_FNS = new Set(['adminDashboard', 'adminGetTeam', 'adminMonthlyReport', 'adminRenewalDraft']);
   let FRESH = null, SAVES = 0, SAVING = 0;
@@ -1266,6 +1266,40 @@
   /** Create a product request (ticket) on behalf of a customer */
   const DUR_OPTS = () => (CFG.durations || [1, 2, 3, 6, 12]);
   const durLabel = m => Number(m) === 12 ? '1 year' : m + ' month' + (Number(m) > 1 ? 's' : '');
+  /* ---------- Quantity stepper and account emails: one pair of controls for orders, New Order and invoices ---------- */
+  const MAX_QTY = 500, EML_SLOTS = 5;
+  /** o = { value, min, onChange(n) }. Draws into el; returns { get, set, min }. A typed number is corrected when the box is left. */
+  function qtyStepper(el, o){
+    let n = Math.max(o.min || 1, Number(o.value) || 1), min = o.min || 1;
+    el.innerHTML = `<div class="qst" role="group" aria-label="Quantity"><button type="button" data-q="-1" aria-label="Decrease quantity">−</button><input inputmode="numeric" aria-label="Quantity" autocomplete="off"><button type="button" data-q="1" aria-label="Increase quantity">+</button></div>`;
+    const inp = $('input', el), [dn, up] = $$('button', el);
+    const draw = () => { inp.value = n; dn.disabled = !!o.disabled || n <= min; up.disabled = !!o.disabled || n >= MAX_QTY; inp.disabled = !!o.disabled; };
+    const set = (v, quiet) => { v = Math.min(MAX_QTY, Math.max(min, Math.round(Number(v)) || min)); const ch = v !== n; n = v; draw(); if (ch && !quiet) o.onChange(n); };
+    dn.onclick = () => set(n - 1); up.onclick = () => set(n + 1);
+    inp.oninput = () => { const v = Number(inp.value = inp.value.replace(/\D/g, '').slice(0, 3)); if (v >= min && v <= MAX_QTY && v !== n) { n = v; dn.disabled = n <= min; up.disabled = n >= MAX_QTY; o.onChange(n); } };
+    inp.onblur = () => set(inp.value); inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); set(inp.value); } };
+    draw();
+    return { get: () => n, set, min: m => { min = m; if (n < m) set(m); else draw(); } };
+  }
+  /** Optional account emails, up to the quantity. o = { value: [], qty, onChange(list) }. Returns { get, qty(n) }. Boxes hidden by a lower quantity come back when it goes up. */
+  function emailList(el, o){
+    let list = (o.value || []).slice(), qty = o.qty || 1;
+    const get = () => list.slice(0, qty).map(x => x.trim()).filter(Boolean), shown = () => Math.min(qty, Math.max(EML_SLOTS, list.length));
+    const foot = () => { const f = $('.eml-n', el); if (f) f.textContent = `${get().length} of ${qty} added` + (get().length < qty ? ', the rest can come later' : ''); };
+    const draw = focus => {
+      const n = shown();
+      el.innerHTML = `<div class="eml">${Array.from({ length: n }, (_, i) => `<div class="eml-r"><span>${i + 1}</span><input type="email" data-em="${i}" value="${esc(list[i] || '')}" placeholder="account${i + 1}@email.com" autocomplete="off" aria-label="Account ${i + 1} email"><button type="button" data-ex="${i}" aria-label="Remove email ${i + 1}" title="Remove">✕</button></div>`).join('')}
+        <div class="eml-f">${n < qty ? '<button type="button" class="btn ghost sm" data-ea>+ Add email</button>' : ''}<span class="muted eml-n"></span></div></div>`;
+      $$('[data-em]', el).forEach(x => x.oninput = () => { for (let k = list.length; k <= +x.dataset.em; k++) list[k] = ''; list[+x.dataset.em] = x.value; foot(); o.onChange && o.onChange(get()); });
+      $$('[data-ex]', el).forEach(b => b.onclick = () => { list.splice(+b.dataset.ex, 1); draw(); o.onChange && o.onChange(get()); });
+      const a = $('[data-ea]', el); if (a) a.onclick = () => { while (list.length <= n) list.push(''); draw(n); };
+      foot(); if (focus != null) { const x = $(`[data-em="${focus}"]`, el); if (x) x.focus(); }
+    };
+    draw();
+    return { get, qty: n => { if (n !== qty) { qty = n; draw(); } }, set: v => { list = v.slice(); draw(); } };
+  }
+  /** An order's quantity: its own column, else read from the plan name (orders before 4.21) */
+  const reqQty = lineQty;
   function requestModal(cid){
     const priced = pl => Number(pl.price) > 0 || pl.isCustomPrice;
     const prods = D.products.filter(p => p.plans.some(priced));
@@ -1280,7 +1314,7 @@
             <option value="__other">Others (custom)…</option></select></div>
           <div class="field" id="rqPlanWrap"><label>Plan *</label><select name="plan" id="rqPlan"></select></div>
         </div>
-        <div class="field hidden" id="rqSeatWrap"><label>Seats</label><div class="ol-seat"><input name="qty" id="rqSeats" type="number" min="1" max="500" step="1"><span class="muted" id="rqSeatHint"></span></div></div>
+        <div class="field"><label>Quantity</label><div class="ol-seat"><div id="rqQty"></div><span class="muted" id="rqSeatHint"></span></div></div>
         <div class="item hidden" id="rqOther">
           <div class="grid g2">
             <div class="field"><label>Product / website name *</label><input name="customName" placeholder="Canva Pro"></div>
@@ -1291,10 +1325,11 @@
         <div class="field hidden" id="rqDurWrap"><label>Duration</label>
           <div class="seg seg-wide" id="rqDur">${DUR_OPTS().map((d, i) => `<button type="button" data-d="${d}" class="${i === 0 ? 'on' : ''}">${durLabel(d)}</button>`).join('')}</div></div>
         <div class="grid g2">
-          <div class="field"><label>Selling price (${esc(CFG.currency)}) *</label><input name="price" id="rqSell" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></div>
-          <div class="field"><label>Costing price (${esc(CFG.currency)}) <span class="muted">· buying price, private</span></label><input name="cost" id="rqCost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></div>
+          <div class="field"><label>Selling price (${esc(CFG.currency)}) * <span class="muted">· each</span></label><input name="price" id="rqSell" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></div>
+          <div class="field"><label>Costing price (${esc(CFG.currency)}) <span class="muted">· each, private</span></label><input name="cost" id="rqCost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></div>
         </div>
         <div class="muted" id="rqAuto" style="font-size:12px;margin:-4px 0 12px"></div>
+        <div class="field"><label>Account emails <span class="muted">(optional)</span></label><div id="rqEmails"></div></div>
         <div class="field"><label>Payment method</label>
           <div class="seg seg-2" id="rqPay">${methods.map((x, i) => `<button type="button" data-pm="${esc(x.name)}" class="${i === 0 ? 'on' : ''}">${pmLogo(x.name)}${esc(pmLabel(x.name))}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ' <small>no fee</small>'}</button>`).join('')}</div></div>
         <div class="field"><label>Order source</label>${chSeg('rqCh', 'WhatsApp')}</div>
@@ -1315,16 +1350,13 @@
       const v = plan();
       $('#rqDurWrap', m).classList.toggle('hidden', !isOther());
       const seatPl = !isOther() && v && v.perSeat, mn = seatPl ? planMin(v) : 1;
-      $('#rqSeatWrap', m).classList.toggle('hidden', !seatPl);
-      if (seatPl) { const si = $('#rqSeats', m); si.min = mn; if (!(Number(si.value) >= mn)) si.value = mn;
-        $('#rqSeatHint', m).textContent = `Min. ${mn} seats · ${money(v.price)} per seat`; }
-      const qn = seatPl ? Math.max(mn, Number($('#rqSeats', m).value) || mn) : 1;
+      rqQty.min(mn); $('#rqSeatHint', m).textContent = seatPl ? `Seats, min. ${mn}` : 'Accounts or seats';
       if (!isOther() && v && v.isCustomPrice) { setDur(planMonths(v)); $('#rqSell', m).value = ''; $('#rqCost', m).value = r2(Number(v.cost) || 0);
         $('#rqAuto', m).innerHTML = `${esc(v.name)} has no fixed price (Ask for price). Type the agreed selling price.`; sum(); return; }
       if (isOther() || !v) { $('#rqAuto', m).textContent = isOther() ? 'Type the selling price and your costing price for this custom product.' : ''; sum(); return; }
       setDur(planMonths(v));
-      $('#rqSell', m).value = r2(v.price * qn);
-      $('#rqCost', m).value = r2((Number(v.cost) || 0) * qn);
+      $('#rqSell', m).value = r2(v.price);
+      $('#rqCost', m).value = r2(Number(v.cost) || 0);
       $('#rqAuto', m).innerHTML = `From Products: ${esc(v.name)} · ${money(v.price)} selling · ${money(v.cost || 0)} cost. You can change both.`
         + (Number(v.cost) ? '' : ' <b style="color:var(--amber)">No buying price saved for this plan yet. Add it in Products.</b>');
       sum();
@@ -1339,16 +1371,16 @@
     };
     /** Live breakdown: bKash adds its % on the selling price; its real cost part goes to costing, the rest is extra profit. */
     const quote = () => {
-      const sell = r2($('#rqSell', m).value), cost = r2($('#rqCost', m).value), mm = methodOf(method) || {};
+      const n = rqQty.get(), sell = r2($('#rqSell', m).value * n), cost = r2($('#rqCost', m).value * n), mm = methodOf(method) || {};
       const fee = r2(sell * (Number(mm.fee) || 0) / 100 + (Number(mm.flat) || 0));
       const feeCost = r2(sell * (Number(mm.costPct) || 0) / 100 + (Number(mm.costFlat) || 0));
-      return { sell, cost, mm, fee, feeCost, share: r2(fee - feeCost), base: r2(sell - cost), net: r2(sell - cost + fee - feeCost), pays: r2(sell + fee) };
+      return { n, sell, cost, mm, fee, feeCost, share: r2(fee - feeCost), base: r2(sell - cost), net: r2(sell - cost + fee - feeCost), pays: r2(sell + fee) };
     };
     const sum = () => {
       const q = quote(), mm = q.mm, hasFee = q.fee > 0;
       const sharePct = r2((Number(mm.fee) || 0) - (Number(mm.costPct) || 0));
       $('#rqSum', m).innerHTML = `
-        <div class="sumrow"><span>Base selling price${isOther() ? '' : ` <span class="muted">· ${esc(plan()?.name || '')}</span>`}</span><span>${money(q.sell)}</span></div>
+        <div class="sumrow"><span>Base selling price${isOther() ? '' : ` <span class="muted">· ${esc(plan()?.name || '')}</span>`}${q.n > 1 ? ` <span class="muted">· ${q.n} × ${money(q.sell / q.n)}</span>` : ''}</span><span>${money(q.sell)}</span></div>
         <div class="sumrow"><span>Costing price${hasFee ? ` <span class="muted">· ${money(q.cost)} + ${money(q.feeCost)} bKash ${esc(mm.costPct)}%</span>` : ''}</span><span>${money(q.cost + q.feeCost)}</span></div>
         ${hasFee ? `<div class="sumrow"><span>${pmLogo('bKash')}bKash charge (${esc(mm.fee)}%) <span class="muted">· paid by customer</span></span><span>+ ${money(q.fee)}</span></div>`
                  : `<div class="sumrow muted"><span>${pmLogo(method)}${esc(pmLabel(method))} charge</span><span>${money(0)} · no extra fee</span></div>`}
@@ -1356,12 +1388,13 @@
           <b style="color:${q.net >= 0 ? 'var(--pos)' : 'var(--neg)'}">${money(q.net)}</b></div>
         <div class="sumrow total"><span>Customer pays</span><span>${money(q.pays)}</span></div>`;
     };
+    const rqMails = emailList($('#rqEmails', m), { qty: 1 });
+    const rqQty = qtyStepper($('#rqQty', m), { value: 1, onChange: n => { rqMails.qty(n); sum(); } });
     const rqPick = custPicker($('#rqCust', m), { name: 'cid', cid: cid || '' });
     const rqProdPick = prodPicker($('#rqProdPick', m), { products: prods, value: () => (prod() || {}).name || '', other: isOther,
       onPick: v => { const p = v === '__other' ? null : prods.find(x => x.name === v), s = $('#rqProd', m); s.value = p ? p.productId : '__other'; rqProdPick.redraw(); s.dispatchEvent(new Event('change')); } });
     $('#rqProd', m).onchange = fillPlans; $('#rqPlan', m).onchange = autoFill;
     $('#rqSell', m).oninput = sum; $('#rqCost', m).oninput = sum;
-    $('#rqSeats', m).onchange = () => { const v = plan(), mn = planMin(v); const si = $('#rqSeats', m); si.value = Math.max(mn, parseInt(si.value, 10) || mn); autoFill(); };
     $$('#rqDur [data-d]', m).forEach(b => b.onclick = () => { months = +b.dataset.d; $$('#rqDur [data-d]', m).forEach(x => x.classList.toggle('on', x === b)); autoFill(); });
     $$('#rqPay [data-pm]', m).forEach(b => b.onclick = () => { method = b.dataset.pm; $$('#rqPay [data-pm]', m).forEach(x => x.classList.toggle('on', x === b)); sum(); });
     fillPlans();
@@ -1372,8 +1405,7 @@
       if (q.sell <= 0) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter a selling price.</div>';
       f.months = months; f.method = method; f.channel = channel; f.price = q.sell; f.cost = $('#rqCost', m).value === '' ? '' : q.cost;
       if (f.productId === '__other') f.plan = f.customPlan;
-      if (!(plan() && plan().perSeat) || f.productId === '__other') delete f.qty;
-      else if (Number(f.qty) < planMin(plan())) return $('#rqMsg', m).innerHTML = `<div class="msg err">Minimum ${planMin(plan())} seats for this plan.</div>`;
+      f.qty = q.n; f.emails = rqMails.get();
       try { const r = await busy(e.submitter, () => api('adminCreateRequest', f)); m.remove(); toast(r.requestId + ' created'); await load(); go('requests'); }
       catch (err) { $('#rqMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
     };
@@ -1612,7 +1644,7 @@
         <div class="scroll"><table class="tbl" style="margin-top:8px"><thead><tr><th>Plan</th><th>Period</th><th class="hide-sm">Account / details</th><th class="right">Price</th><th class="right">Cost</th></tr></thead><tbody>
           ${(o.items || []).map(it => `<tr><td>${svcCell(it.service, it.plan)}</td>
             <td class="pb-cell">${periodBar(it.startDate, it.expiryDate)}</td>
-            <td class="hide-sm">${it.accountEmail ? `<div class="cp">${esc(it.accountEmail)}${copyBtn(it.accountEmail, 'email')}</div>` : ''}${it.details ? `<div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(it.details)}</div>` : ''}${!it.accountEmail && !it.details ? '<span class="muted">—</span>' : ''}</td>
+            <td class="hide-sm">${lineEmails(it).map(e => `<div class="cp">${esc(e)}${copyBtn(e, 'email')}</div>`).join('')}${it.details ? `<div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(it.details)}</div>` : ''}${!lineEmails(it).length && !it.details ? '<span class="muted">—</span>' : ''}</td>
             <td class="right">${money(it.price)}</td><td class="right muted">${money(it.cost || 0)}</td></tr>`).join('')}
         </tbody></table></div>
         <div class="order-sum">
@@ -1811,17 +1843,17 @@
         const b = $('[data-auto]', h); if (b) b.onclick = () => { manual[k] = false; profit(); inp.focus(); };
       });
       $('#coProfit', m).innerHTML = signed(r2((Number(BILL.sell.value) || 0) - (Number(BILL.cost.value) || 0)));
-      const seats = live().filter(r => r.pl && r.pl.perSeat), noCost = live().filter(r => !rCost(r)).length, noSell = live().filter(r => !rSell(r)).length;
-      $('#coBillNote', m).textContent = [live().length ? 'Each product counts once' + (seats.length ? `, ${seats.map(r => `${r.p.name} × ${rSeats(r)} seats`).join(', ')}.` : '.') : '',
+      const noCost = live().filter(r => !rCost(r)).length, noSell = live().filter(r => !rSell(r)).length;
+      $('#coBillNote', m).textContent = [live().length ? 'Bill = price × quantity of each product.' : '',
         noSell ? `${noSell} without a selling price.` : '', noCost ? `${noCost} without a cost price, so the profit looks higher than it is.` : ''].filter(Boolean).join(' ');
     };
     const rowCalc = (el, r) => {
       const sell = rSell(r), cost = rCost(r), n = rSeats(r), per = r.pl && r.pl.perSeat, def = r.pl ? r.pl.price : 0;
-      $('.cpx-p', el).innerHTML = !r.id ? '<span class="muted">—</span>' : !sell ? '<span class="muted">Add a price</span>' : !cost ? '<span class="muted">Add the cost</span>' : signed(r2(sell - cost)) + (per ? '<span class="muted">&nbsp;/ seat</span>' : '');
+      $('.cpx-p', el).innerHTML = !r.id ? '<span class="muted">—</span>' : !sell ? '<span class="muted">Add a price</span>' : !cost ? '<span class="muted">Add the cost</span>' : signed(r2(sell - cost)) + (n > 1 ? '<span class="muted">&nbsp;each</span>' : '');
       $('.cpx-sh', el).innerHTML = !r.id ? '' : r.gone ? 'No longer in Products' : !def ? (sell ? 'Company price' : 'No fixed price: type one, or the company asks for a quote')
         : Number(r.sell) && Number(r.sell) !== def ? `Company price. <button type="button" class="co-link" data-rs>Use ${money(def)}</button>` : (r.pl.companyPrice ? 'Default company price' : 'Store price') + (per ? ' per seat' : '');
       const b = $('[data-rs]', el); if (b) b.onclick = () => { r.sell = ''; $('[data-cs]', el).value = def; rowCalc(el, r); profit(); };
-      $('.cpx-ph', el).textContent = per && sell && cost ? `${money(r2((sell - cost) * n))} for ${n} seats` : '';
+      $('.cpx-ph', el).textContent = n > 1 && sell && cost ? `${money(r2((sell - cost) * n))} for ${n}` : '';
     };
     const drawRows = focus => {
       const used = new Set(live().map(r => r.id));
@@ -1829,8 +1861,8 @@
         <div class="cpx-top"><div class="field"><label>Product *</label>${r.gone ? `<div class="profit-box cpx-gone">${esc(r.oldP || 'Removed product')}</div>` : '<div data-pp></div>'}</div>
           <div class="field"><label>Plan *</label>${r.gone ? `<div class="profit-box cpx-gone">${esc(r.oldPl || r.id)}</div>` : `<select data-rp aria-label="Plan" ${r.p ? '' : 'disabled'}>${r.p ? r.p.plans.map(pl => `<option value="${esc(pl.id)}" ${pl.id === r.id ? 'selected' : ''} ${pl.id !== r.id && used.has(pl.id) ? 'disabled' : ''}>${esc(pl.name)}</option>`).join('') : '<option value="">Choose a product first</option>'}</select>`}</div>
           <button type="button" class="btn ghost sm cpx-x" data-rx title="Remove product" aria-label="Remove product ${i + 1}">✕</button></div>
-        <div class="cpx-nums${r.pl && r.pl.perSeat ? ' has-seats' : ''}">
-          ${r.pl && r.pl.perSeat ? `<div class="field"><label>Seats</label><input data-cq type="number" min="${r.pl.minSeats}" step="1" value="${rSeats(r)}" aria-label="Seats"><div class="co-hint">Min ${r.pl.minSeats}</div></div>` : ''}
+        <div class="cpx-nums has-seats">
+          <div class="field"><label>Quantity</label><div data-cq></div><div class="co-hint">${r.pl && r.pl.perSeat ? 'Seats, min ' + r.pl.minSeats : ''}</div></div>
           <div class="field"><label>Selling Price (${esc(CFG.currency)})</label><input data-cs type="number" min="0" step="0.01" value="${esc(rSell(r) || '')}" placeholder="0" aria-label="Selling price"><div class="co-hint cpx-sh"></div></div>
           <div class="field"><label>Cost Price (${esc(CFG.currency)})</label><input data-cc type="number" min="0" step="0.01" value="${esc(rCost(r) || '')}" placeholder="Your cost" aria-label="Cost price, admin only"><div class="co-hint"><span class="co-lock">${CO_LOCK}Admin Only</span></div></div>
           <div class="field"><label>Profit (${esc(CFG.currency)})</label><div class="profit-box cpx-p" aria-live="polite"></div><div class="co-hint"><span class="co-lock">${CO_LOCK}Private / Admin Only</span> <span class="cpx-ph"></span></div></div>
@@ -1847,7 +1879,7 @@
         [['[data-cs]', 'sell', rSell], ['[data-cc]', 'cost', rCost]].forEach(([q, k, val]) => { const inp = $(q, el);
           inp.oninput = () => { r[k] = Number(inp.value) ? inp.value : ''; rowCalc(el, r); profit(); };
           inp.onblur = () => { if (!Number(inp.value)) inp.value = val(r) || ''; }; });          // left blank = back to the default
-        const q = $('[data-cq]', el); if (q) { q.oninput = () => { r.seats = q.value; rowCalc(el, r); profit(); }; q.onblur = () => { q.value = rSeats(r); }; }
+        qtyStepper($('[data-cq]', el), { value: rSeats(r), min: r.pl && r.pl.perSeat ? r.pl.minSeats || 1 : 1, onChange: n => { r.seats = n; rowCalc(el, r); profit(); } });
         rowCalc(el, r);
         if (focus === r) setTimeout(() => { const b = $('.fd-btn', el) || sel; if (b) b.focus({ preventScroll: true }); }, 30);
       });
@@ -1895,7 +1927,7 @@
           customUrl: custom ? f.customUrl : '', customPrice: custom ? f.customPrice : '',
           billingMode: mode, billing: adOf(shared), accounts: accounts.map(a => ({ email: a.email, ...(mode === 'same' ? {} : adOf(a)) })),
           costBill: f.costBill, sellBill: f.sellBill,
-          coProducts: rows.map(r => ({ id: r.id, sell: r.sell, cost: r.cost, seats: r.pl && r.pl.perSeat ? rSeats(r) : r.gone ? r.seats : '' })) });
+          coProducts: rows.map(r => ({ id: r.id, sell: r.sell, cost: r.cost, seats: r.gone ? r.seats : (r.pl && r.pl.perSeat) || rSeats(r) > 1 ? rSeats(r) : '' })) });
       } else Object.assign(data, { messenger: f.messenger, product: f.product, name: f.name, whatsapp: f.whatsapp, email: f.email, address: f.address, city: f.city, postalCode: f.postalCode });
       if (!isNew) data.cid = c.cid;
       try { const r = await busy(e.submitter, () => api('adminSaveCustomer', data)); m.remove(); toast('Saved ' + r.cid); await load(); }
@@ -1961,7 +1993,7 @@
   /** A new line starts empty: only the Product selector shows until a product is picked */
   function blankItem(){
     const it = { service: '', other: false, plan: '', dur: '1', months: 1, days: '', startDate: today(),
-                 expiryDate: '', details: '', accountEmail: '', billingAddress: '', billStreet: '', billCity: '', billPostal: '', price: '', cost: '' };
+                 expiryDate: '', details: '', qty: 1, emails: [], accountEmail: '', billingAddress: '', billStreet: '', billCity: '', billPostal: '', price: '', cost: '' };
     setExpiry(it); return it;
   }
 
@@ -2035,12 +2067,13 @@
   /* Plan flags from the product's price list: isCustomPrice (no fixed price, type it), perSeat + minQuantity (Claude Team) */
   const linePlan = it => { const p = productByName(it.service); return p && p.plans.find(x => x.name === it.plan); };
   const planMin = v => v && v.perSeat ? Math.max(1, Number(v.minQuantity) || 1) : 1;
+  /** What one account or seat costs on this line */
+  const unitOf = (it, k) => Number(it[k]) ? r2c(it[k] / (Number(it.qty) || 1)) : '';
   function autoPrice(it){
     const v = linePlan(it);
     if (!v) return;
-    const q = v.perSeat ? Math.max(planMin(v), Number(it.qty) || planMin(v)) : 1;
-    if (v.perSeat) it.qty = q; else delete it.qty;
-    // Each plan is priced for its own duration — no per-month multiplying. Per-seat plans: seat price × seats.
+    const q = it.qty = Math.max(planMin(v), Number(it.qty) || 1);
+    // Each plan is priced for its own duration — no per-month multiplying. it.price and it.cost cover the whole line: unit price × quantity.
     if (Number(v.price) && !v.isCustomPrice) it.price = r2c(Number(v.price) * q);
     // Costing price (৳) straight from the product; older plans saved only in $ are converted once with the USD rate
     if (Number(v.cost)) it.cost = r2c(Number(v.cost) * q);
@@ -2055,7 +2088,7 @@
   }
   function renderNewInvoice(prefill){
     if (prefill || !INV) INV = Object.assign({ cid: '', channel: 'WhatsApp', items: [blankItem()], discount: 0, discountPct: 0, method: CFG.methods[0].name, payStatus: 'due', paid: 0, trxId: '', notes: '', renewOf: [], emailInvoice: true }, prefill || {});
-    INV.items.forEach(it => { if (it.addon) return; if (!it.dur) it.dur = it.days ? 'custom' : String(it.months || 1); if (!it.expiryDate) setExpiry(it); delete it.costUsd; delete it.usdRate; });
+    INV.items.forEach(it => { if (it.addon) return; it.qty = Number(it.qty) || 1; if (!Array.isArray(it.emails)) it.emails = it.accountEmail ? [it.accountEmail] : []; if (!it.dur) it.dur = it.days ? 'custom' : String(it.months || 1); if (!it.expiryDate) setExpiry(it); delete it.costUsd; delete it.usdRate; });
     const oid = INV.orderId || nextOid();
     $('#tab-newinv').innerHTML = `
       <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)" id="invGrid">
@@ -2374,11 +2407,12 @@
     const c = INV.cid ? findCust(INV.cid) : null;
     $('#iCust').innerHTML = c && c.due > 0 ? `<span style="color:var(--neg)">Previous due ${money(c.due)}</span>` : '';
     const emails = c && c.type === 'Company' ? String(c.emails || '').split(',').map(x => x.trim()).filter(Boolean) : [];
-    $('#bulkWrap').innerHTML = emails.length > 1 ? `<button class="btn sm" id="bulkBtn">Bulk: one item per company email (${emails.length})</button>` : '';
+    $('#bulkWrap').innerHTML = emails.length > 1 ? `<button class="btn sm" id="bulkBtn">Use all company emails (quantity ${emails.length})</button>` : '';
     if ($('#bulkBtn')) $('#bulkBtn').onclick = () => {
       const base = INV.items[0] || blankItem();
-      INV.items = emails.map(e => Object.assign({}, base, { accountEmail: e }));
-      renderItems(); recalc(); toast(emails.length + ' items — one per email');
+      const it = Object.assign({}, base), u = [unitOf(base, 'price'), unitOf(base, 'cost')], n = Math.max(emails.length, planMin(linePlan(it)));
+      it.emails = emails.slice(); it.qty = n; it.price = u[0] === '' ? '' : r2c(u[0] * n); it.cost = u[1] === '' ? '' : r2c(u[1] * n);
+      INV.items[0] = it; renderItems(); recalc(); toast('Quantity ' + n + ' with every company email');
     };
   }
 
@@ -2489,7 +2523,7 @@
       const durs = f.durations.slice();
       if (it.dur !== 'custom' && Number(it.dur) && !durs.includes(Number(it.dur))) durs.push(Number(it.dur)), durs.sort((a, b) => a - b);
       const showCustom = f.customDays || it.dur === 'custom';
-      const more = f.accountEmail || it.showMore || it.accountEmail || it.details;
+      const more = f.accountEmail || it.showMore || it.emails.length || it.details;
       const head = `<div class="ol-head"><span class="ol-n">${i + 1}</span>
           <span class="ol-sum"><b>${esc(it.service || (it.other ? 'Other product' : 'New item'))}</b>${it.plan ? `<span class="muted"> · ${esc(it.plan)}</span>` : ''}${f.requiresBillingAddress ? '<span class="ol-flag">Billing details</span>' : ''}</span>
           <span class="ol-lp" data-lp></span>
@@ -2509,7 +2543,7 @@
       <div class="item oline${stagger ? ' ol-stag' : ''}" data-i="${i}" style="${stagger ? `animation-delay:${i * 60}ms` : ''}">${head}
         <div class="ol-reveal">
         <div class="ol-grid ol-grid-2">${product}
-          <div class="field"><label>Plan</label>${p && p.plans.length ? `<select data-k="plan">${p.plans.map(v => `<option ${it.plan === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>`
+          <div class="field"><label>Plan</label>${p && p.plans.length ? `<select data-k="plan">${it.plan && !p.plans.some(v => v.name === it.plan) ? `<option selected>${esc(it.plan)}</option>` : ''}${p.plans.map(v => `<option ${it.plan === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>`
             : `<input data-k="plan" value="${esc(it.plan)}" placeholder="Personal / Shared">`}</div>
         </div>
         <div class="field"><label>Duration</label>
@@ -2519,22 +2553,22 @@
           <div class="field"><label>Start date</label><button type="button" class="dp-input" data-dp="startDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.startDate) || 'Pick a date')}</span></button>
             ${it.renewFrom ? `<a href="#" class="muted" data-renfrom="${i}" style="display:inline-block;margin-top:6px;font-size:12px">${it.startDate === it.renewFrom ? 'Start today instead' : 'Continue from current expiry (' + esc(fmtDate(it.renewFrom)) + ')'}</a>` : ''}</div>
           <div class="field"><label>Expiry <span class="muted">· auto</span></label><button type="button" class="dp-input" data-dp="expiryDate" aria-haspopup="dialog">${DP_ICON}<span>${esc(fmtDate(it.expiryDate) || 'Pick a date')}</span></button></div>
-          <div class="field"><label>Costing Price (${cur}) <span class="ol-priv" title="Admin only · never shown to the customer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/></svg></span></label><input type="number" min="0" step="0.01" data-k="cost" value="${esc(it.cost)}" placeholder="0"></div>
-          <div class="field"><label>Selling Price (${cur})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(it.price)}" placeholder="${lp && lp.isCustomPrice ? 'Enter price' : '0'}">
+          <div class="field"><label>Costing Price (${cur}) <span class="ol-priv" title="Admin only · never shown to the customer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/></svg></span></label><input type="number" min="0" step="0.01" data-k="cost" value="${esc(unitOf(it, 'cost'))}" placeholder="0"></div>
+          <div class="field"><label>Selling Price (${cur})</label><input type="number" min="0" step="0.01" data-k="price" value="${esc(unitOf(it, 'price'))}" placeholder="${lp && lp.isCustomPrice ? 'Enter price' : '0'}">
             ${lp && lp.isCustomPrice ? '<div class="muted ol-hint-sm">Ask-for-price plan: type the agreed price.</div>' : ''}</div>
         </div>
-        ${lp && lp.perSeat ? `<div class="field"><label>Seats</label><div class="ol-seat"><input data-k="qty" type="number" min="${planMin(lp)}" max="500" step="1" value="${esc(it.qty || planMin(lp))}">
-          <span class="muted">Min. ${planMin(lp)} seats · ${money(lp.price)} per seat</span></div></div>` : ''}
+        <div class="field"><label>Quantity</label><div class="ol-seat"><div data-qty="${i}"></div><span class="muted" data-qline></span></div></div>
         ${f.requiresBillingAddress ? `<div class="ol-bill">
           <div class="field"><label>Billing address *</label><input data-k="billStreet" value="${esc(it.billStreet)}" placeholder="House, road, area" autocomplete="off"></div>
           <div class="field"><label>City *</label><input data-k="billCity" value="${esc(it.billCity)}" placeholder="Dhaka" autocomplete="off"></div>
           <div class="field"><label>Postal code *</label><input data-k="billPostal" value="${esc(it.billPostal)}" placeholder="1205" inputmode="numeric" autocomplete="off"></div></div>
-        <div class="field"><label>Account email</label><input data-k="accountEmail" type="email" value="${esc(it.accountEmail)}" placeholder="account@email.com"></div>` : ''}
-        ${f.accountEmail ? `<div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (optional)</span></label>
+` : ''}
+        ${f.accountEmail ? `<div class="field"><label>Account emails <span class="muted">(optional)</span></label><div data-emails="${i}"></div></div>
+        <div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (optional)</span></label>
             <textarea data-k="details" style="min-height:44px" placeholder="Workspace, seat, login notes…">${esc(it.details)}</textarea></div>`
         : `<button type="button" class="ol-more-btn" data-more="${i}" aria-expanded="${more ? 'true' : 'false'}">${more ? '− Hide' : '+ Add'} account email &amp; notes</button>
         ${more ? `<div class="ol-more">
-          <div class="field"><label>Account email <span class="muted">(optional)</span></label><input data-k="accountEmail" value="${esc(it.accountEmail)}" placeholder="staff1@company.com"></div>
+          <div class="field"><label>Account emails <span class="muted">(optional)</span></label><div data-emails="${i}"></div></div>
           <div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (profile, screen, login notes…)</span></label>
             <textarea data-k="details" style="min-height:48px" placeholder="Profile 2, 4K, renew on the 7th">${esc(it.details)}</textarea></div></div>` : ''}`}
         </div>
@@ -2544,8 +2578,14 @@
     if (PP_OPEN) PP_OPEN.close(true);
     $$('#items [data-pp]').forEach(w => { const i = +w.dataset.pp, it = INV.items[i];
       prodPicker(w, { value: () => it.service, other: () => !!it.other, onPick: v => chooseProduct(i, v) }); });
+    $$('#items [data-qty]').forEach(w => { const it = INV.items[+w.dataset.qty], row = w.closest('[data-i]'), el = $('[data-emails]', row);
+      const mails = el && emailList(el, { value: it.emails, qty: it.qty, onChange: v => { it.emails = v; } });
+      qtyStepper(w, { value: it.qty, min: planMin(linePlan(it)), onChange: n => {
+        const u = k => Number($(`[data-k="${k}"]`, row).value);      // the unit prices as shown stay, the line follows
+        it.qty = n; ['price', 'cost'].forEach(k => { it[k] = u(k) ? r2c(u(k) * n) : ''; });
+        if (mails) { mails.qty(n); it.emails = mails.get(); } recalc(); lineProfits(); } }); });
     $$('#items [data-more]').forEach(b => b.onclick = () => { const it = INV.items[+b.dataset.more];
-      it.showMore = !(it.showMore || it.accountEmail || it.details); if (!it.showMore) { it.accountEmail = ''; it.details = ''; } renderItems(); recalc(); });
+      it.showMore = !(it.showMore || it.emails.length || it.details); if (!it.showMore) { it.emails = []; it.details = ''; } renderItems(); recalc(); });
     $$('#items [data-dur]').forEach(b => b.onclick = () => {
       const it = INV.items[+b.closest('[data-i]').dataset.i], v = b.dataset.dur;
       if (String(it.dur) === v) return;
@@ -2559,19 +2599,16 @@
     $$('#items [data-k]').forEach(inp => inp.oninput = inp.onchange = e => {
       const i = +e.target.closest('[data-i]').dataset.i, k = e.target.dataset.k, it = INV.items[i], v = e.target.value;
       const live = e.type === 'input' && e.target.tagName !== 'SELECT';
-      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.cost = ''; it.price = ''; delete it.qty;
+      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.cost = ''; it.price = ''; delete it.seatUnit;
         const p = productByName(it.service), pl = p && p.plans.find(x => x.name === v);
         if (pl) { it.dur = String(planMonths(pl)); setExpiry(it); }
         autoPrice(it); return renderItems(), recalc(); }
-      if (k === 'qty') { const lv = linePlan(it), mn = planMin(lv); it.qty = parseInt(v, 10) || '';
-        if (e.type === 'change') { it.qty = Math.max(mn, Number(it.qty) || mn); e.target.value = it.qty; }
-        if (Number(it.qty) >= mn) { autoPrice(it); const rw = e.target.closest('[data-i]'); $('[data-k="price"]', rw).value = it.price; $('[data-k="cost"]', rw).value = it.cost; }
-        recalc(); lineProfits(); return; }
+      if ((k === 'price' || k === 'cost') && !it.addon) { it[k] = Number(v) ? r2c(Number(v) * it.qty) : v; recalc(); lineProfits(); return; }
       if (k === 'billPostal') { const d = v.replace(/\D/g, '').slice(0, 4); if (d !== v) e.target.value = d; it[k] = d; } else it[k] = v;
       if (k === 'billStreet' || k === 'billCity' || k === 'billPostal') { it.billingAddress = joinBill(it); return; }
       const row = $(`[data-i="${i}"]`);
       if (k === 'days') { setExpiry(it); autoPrice(it); $('[data-dp="expiryDate"] span', row).textContent = fmtDate(it.expiryDate);
-        $('[data-k="price"]', row).value = it.price; $('[data-k="cost"]', row).value = it.cost; }
+        $('[data-k="price"]', row).value = unitOf(it, 'price'); $('[data-k="cost"]', row).value = unitOf(it, 'cost'); }
       if (k === 'service' || k === 'plan') { const sm = $('.ol-sum b', row); if (sm) sm.textContent = it.service || (it.other ? 'Other product' : 'New item'); }
       if (k === 'service' && e.type === 'change' && fieldsFor(it).requiresBillingAddress !== !!$('[data-k="billStreet"]', row)) { applyProduct(it); renderItems(); recalc(); return; }
       if (live || e.type === 'change') { recalc(); lineProfits(); }
@@ -2597,7 +2634,7 @@
   function chooseProduct(i, v){
     const it = INV.items[i]; if (!it) return;
     if (v === '__other') { it.other = true; it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; }
-    else { it.other = false; it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = ''; it.price = ''; delete it.qty;
+    else { it.other = false; it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = ''; it.price = ''; delete it.seatUnit;
       if (p && p.plans[0]) { it.dur = String(planMonths(p.plans[0])); setExpiry(it); } autoPrice(it); }
     applyProduct(it);
     renderItems(); recalc();
@@ -2607,7 +2644,8 @@
   /** Small per-line profit (selling − costing) in each item header */
   function lineProfits(){
     $$('#items .oline').forEach(row => { const it = INV.items[+row.dataset.i], el = $('[data-lp]', row); if (!it || !el) return;
-      const pr = (Number(it.price) || 0) - (Number(it.cost) || 0);
+      const pr = (Number(it.price) || 0) - (Number(it.cost) || 0), ql = $('[data-qline]', row), lv = linePlan(it);
+      if (ql) ql.textContent = [it.qty > 1 && Number(it.price) ? `${it.qty} × ${money(unitOf(it, 'price'))} = ${money(it.price)}` : '', lv && lv.perSeat ? `Seats, min. ${planMin(lv)}` : ''].filter(Boolean).join(' · ');
       el.innerHTML = Number(it.price) ? `<span style="color:${pr >= 0 ? 'var(--pos)' : 'var(--neg)'}">${pr >= 0 ? '+' : '−'}${money(Math.abs(pr))}</span>` : ''; });
   }
   function calc(subtotal, discount, methodName){
@@ -2683,11 +2721,12 @@
       months = Math.max(1, Math.round(dayDiff(s.startDate, s.expiryDate) / 30));
     }
     const dur = [1, 2, 3, 6, 12].includes(months) ? String(months) : '1';
-    const old = String(s.plan || ''), base = old.replace(/ · \d+ seats?$/, ''), seats = (old.match(/ · (\d+) seats?$/) || [])[1];
-    const has = (productByName(s.service) || { plans: [] }).plans.find(x => x.name === base);   // still sold: same plan, and the same number of seats
-    const variant = has ? base : seats ? old : old.split(' · ')[0];
+    const base = planBase(s.plan), seats = / · \d+ seats?$/.test(s.plan || '');
+    const has = (productByName(s.service) || { plans: [] }).plans.find(x => x.name === base);   // still sold: same plan
+    const variant = has || seats ? base : base.split(' · ')[0];
+    const was = (((D.invoices.find(b => b.invoiceId === s.invoiceId) || {}).items || []).find(x => x.service === s.service && x.plan === s.plan && x.startDate === s.startDate)) || {};
     renderNewInvoice({ cid: s.cid, renewOf: [s.subId], payStatus: paid ? 'full' : 'due',
-      items: [{ service: s.service, plan: variant, qty: has && seats ? +seats : undefined, dur, months: +dur, startDate: start, expiryDate: addMonths(start, +dur),
+      items: [{ service: s.service, plan: variant, qty: lineQty(s), seatUnit: seats, emails: lineEmails(was), dur, months: +dur, startDate: start, expiryDate: addMonths(start, +dur),
                 renewFrom: s.expiryDate && s.expiryDate > start ? s.expiryDate : '', price: s.price, cost: s.cost || '', costUsd: '', details: '', accountEmail: '' }] });
     go('newinv');
   }
@@ -2697,7 +2736,7 @@
     const bdt = n => 'BDT ' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
     const mm = methodOf(inv.method) || {};
     const lines = [`*Invoice ${inv.invoiceId} – ${CFG.storeName || CFG.brand}*`, '', ...(inv.orderId ? [`*Order ID:* ${inv.orderId}`] : []), `*CID:* ${c.cid}`, `*Name:* ${c.name}`, `*Date:* ${String(inv.date).slice(0, 10)}`, '', '*Items:*'];
-    (inv.items || []).forEach((it, i) => lines.push(`${i + 1}. ${it.service}${it.plan ? ' – ' + it.plan : ''}${it.accountEmail ? ' (' + it.accountEmail + ')' : ''}`,
+    (inv.items || []).forEach((it, i) => lines.push(`${i + 1}. ${it.service}${it.plan ? ' – ' + planBase(it.plan) : ''}${lineQty(it) > 1 ? ` · Qty ${lineQty(it)} × ${bdt(it.price / lineQty(it))}` : ''}${lineEmails(it).length === 1 ? ' (' + lineEmails(it)[0] + ')' : ''}`, ...(lineEmails(it).length > 1 ? lineEmails(it).map(e => '   • ' + e) : []),
       it.addon ? `   One time · ${bdt(it.price)}` : `   ${it.startDate}${it.expiryDate ? ' → ' + it.expiryDate : ''} · ${bdt(it.price)}`));
     lines.push('', `*Subtotal:* ${bdt(inv.subtotal)}`);
     discRows(inv).forEach(([k, v]) => lines.push(`*${k}:* − ${bdt(v)}`));
@@ -2792,7 +2831,11 @@
             <div class="field"><label>Payment method</label><select id="eMethod">${methodOptions(inv.method)}</select></div>
             <div class="field"><label>Discount${promoCut(inv) ? ` <span class="muted" style="font-weight:400">· includes ${money(promoCut(inv))} ${inv.promoType === 'coupon' ? 'coupon ' + esc(inv.promoCode) : 'referral'}</span>` : ''}</label><input id="eDisc" type="number" step="0.01" min="0" value="${inv.discount}"></div>
             <div class="field"><label>Notes</label><input id="eNotes" value="${esc(inv.notes)}"></div>
-          </div><button class="btn ghost sm" id="eSave">Update invoice</button></div>
+          </div>
+          ${inv.items.map((it, i) => it.addon ? '' : `<div class="q-line" data-ql="${i}"><div class="field"><label>Quantity</label><div data-qs></div></div>
+            <div class="field"><label>${esc(it.service)}${it.plan ? ` <span class="muted">· ${esc(planBase(it.plan))}</span>` : ''} · account emails</label><div data-qe></div></div></div>`).join('')}
+          <div id="eSum" style="margin-top:10px"></div>
+          <button class="btn ghost sm" id="eSave" style="margin-top:8px">Update invoice</button></div>
         <div id="mMsg"></div>
         <div class="row" style="justify-content:space-between;margin-top:12px">
           <button class="btn bad sm" id="mDel">Delete</button>
@@ -2808,8 +2851,22 @@
     const done = async t => { toast(t); await load(); m.remove(); openInvoice(id); };
     if ($('#pSave', m)) $('#pSave', m).onclick = e => busy(e.currentTarget, () =>
       api('adminRecordPayment', id, $('#pAmt', m).value, $('#pTrx', m).value, $('#pMethod', m).value).then(() => done('Payment saved'), fail));
+    /* Live totals while the quantity, discount or method changes: the same sums as adminUpdateInvoice */
+    const lines = $$('[data-ql]', m).map(w => { const i = +w.dataset.ql, it = inv.items[i], pl = linePlan({ service: it.service, plan: planBase(it.plan) }), was = lineQty(it);
+      const mails = emailList($('[data-qe]', w), { value: lineEmails(it), qty: was });
+      const q = qtyStepper($('[data-qs]', w), { value: was, min: Math.min(was, planMin(pl)), onChange: n => { mails.qty(n); eCalc(); } });
+      return { i, it, was, q, mails }; });
+    const eCalc = () => {
+      const part = k => r2c(lines.reduce((t, l) => t + r2c((Number(l.it[k]) || 0) * l.q.get() / l.was), 0)), plan = part('price'), ext = k => inv.items.reduce((t, x) => t + (x.addon ? Number(x[k]) || 0 : 0), 0);
+      const sub = r2c(plan + ext('price')), cost = r2c(part('cost') + ext('cost')), typed = Number($('#eDisc', m).value) || 0, cut0 = promoCut(inv), moved = sub !== inv.subtotal;
+      const cut = moved && cut0 ? promoOff(inv, plan) : cut0, off = moved && typed >= cut0 ? r2c(typed - cut0 + cut) : typed, k = calc(sub, off, $('#eMethod', m).value), due = r2c(k.total - inv.paid);
+      const row = (a, b, c = '') => `<div class="sumrow ${c}"><span>${a}</span><span>${b}</span></div>`;
+      $('#eSum', m).innerHTML = !moved && off === inv.discount && $('#eMethod', m).value === inv.method ? '' : row('Subtotal', money(sub)) + (off ? row('Discount', '− ' + money(off)) : '') + (k.fee ? row(`Charge (${chargeText(k.feePct, k.feeFlat)})`, money(k.fee)) : '')
+        + row('New total', money(k.total), 'total') + row('Paid', money(inv.paid)) + (due < 0 ? `<div class="msg err">The customer already paid ${money(inv.paid)}, more than this total.</div>` : row('Due', money(due))) + row('Your profit', money(r2c(k.base - cost + k.fee - k.feeCost)));
+    };
+    $('#eDisc', m).oninput = eCalc; $('#eMethod', m).onchange = eCalc;
     $('#eSave', m).onclick = e => busy(e.currentTarget, () =>
-      api('adminUpdateInvoice', id, { method: $('#eMethod', m).value, discount: $('#eDisc', m).value, notes: $('#eNotes', m).value }).then(() => done('Invoice updated'), fail));
+      api('adminUpdateInvoice', id, { method: $('#eMethod', m).value, discount: $('#eDisc', m).value, notes: $('#eNotes', m).value, items: lines.map(l => ({ i: l.i, qty: l.q.get(), emails: l.mails.get() })) }).then(() => done('Invoice updated'), fail));
     $('#mEmail', m).onclick = e => busy(e.currentTarget, () => api('adminEmailInvoice', id).then(() => toast('Invoice emailed'), fail));
     $('#mDel', m).onclick = e => {
       if (!confirm(`Delete ${id}? Its payments and subscriptions will be deleted too.`)) return;
@@ -2914,7 +2971,7 @@
           ${mu ? row('Messenger', chat('ms', mu, 'Messenger', ICON_MS) + copyVal(mu, 'Messenger link', '', soft(msgrHandle(c.messenger)))) : ''}
           ${phone || mu ? '' : row('Contact', '—')}
           ${row('Email', cv(c.email, 'email') || '—')}
-          ${it.accountEmail ? row('Account email', cv(it.accountEmail, 'account email')) : ''}
+          ${lineEmails(it).map((e, i, a) => row(a.length > 1 ? 'Account ' + (i + 1) + ' email' : 'Account email', cv(e, 'account email'))).join('')}
           ${it.billingAddress ? row('Billing address', cv(it.billingAddress, 'billing address')) : ''}</div>
         <div class="item"><b class="sv-t">Subscription</b>
           ${row('Plan', svcName(s.service))}${row('Plan type', esc(s.plan))}
@@ -3532,7 +3589,7 @@
   const coOwnPrices = c => { let o = {}; try { o = JSON.parse(c.coPricesJson || '{}') || {}; } catch (e) {} return o; };
   const coFind = id => { for (const p of D.companyCatalog || []) { const pl = p.plans.find(x => x.id === id); if (pl) return { p, pl }; } return null; };
   const coPlanSummary = c => Object.entries(coOwnPrices(c)).map(([id, o]) => { const x = coFind(id), sell = Number(o.sell) || (x ? x.pl.price : 0);
-    return `${esc(x ? x.p.name + ' · ' + x.pl.name : [o.product, o.plan].filter(Boolean).join(' · ') || id)}: ${sell ? money(sell) : 'on request'}${x && x.pl.perSeat ? ' / seat' : ''}`; }).join('<br>');
+    return `${esc(x ? x.p.name + ' · ' + x.pl.name : [o.product, o.plan].filter(Boolean).join(' · ') || id)}: ${sell ? money(sell) : 'on request'}${x && x.pl.perSeat ? ' / seat' : ''}${Number(o.seats) > 1 ? ` × ${esc(o.seats)}` : ''}`; }).join('<br>');
   const reqContact = r => { const c = custOf(r.cid); return { name: c.name === '?' ? r.name : c.name, whatsapp: c.name === '?' ? r.whatsapp : c.whatsapp, messenger: c.messenger }; };
   /* Company / Vendor (wholesale) requests from the store sign-up page: tagged, never invoiced */
   const isVendor = r => r && (r.accountType === 'Vendor' || r.accountType === 'Company');   // never invoiced
@@ -3548,15 +3605,12 @@
   function companyInvoice(r){
     document.querySelector('.modal') && document.querySelector('.modal').remove();
     renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: r.method === 'MFS' ? 'bKash' : 'Bank',
-      payStatus: r.paymentStatus === 'Paid' ? 'full' : 'due', notes: 'Company Claude account: ' + (r.accountEmail || ''),
-      items: (() => {   // one line per account email (Team: per seat), the order's price split evenly
-        const ems = reqAccts(r), n = Math.max(ems.length, 1), base = String(r.plan || '').replace(/ · \d+ seats$| × \d+$/, ''), claude = /^claude/i.test(r.product || 'Claude');
-        const each = v => Number(v) ? Math.round(Number(v) / n * 100) / 100 : '';
-        const months = Number(r.months) || 1;
-        return (ems.length ? ems : [{ email: '' }]).map(a => ({ service: claude ? (/Team/.test(base) ? 'Claude Team' : 'Claude') : (r.product || ''),
-          plan: (base || (claude ? 'Claude Account' : '')) + (/ · \d+ seats$/.test(r.plan || '') ? ' (seat)' : ''),
-          dur: String(months), months: months, startDate: today(), expiryDate: addMonths(today(), months), price: each(r.price), cost: each(r.cost), details: '', accountEmail: a.email,
-          billStreet: a.address || '', billCity: a.city || '', billPostal: a.postalCode || '' }));
+      payStatus: r.paymentStatus === 'Paid' ? 'full' : 'due', notes: '',
+      items: (() => {   // one line: the order's quantity with every account email. The first account's address goes on the invoice.
+        const ems = reqAccts(r), a = ems[0] || {}, base = planBase(r.plan), claude = /^claude/i.test(r.product || 'Claude'), months = Number(r.months) || 1;
+        return [{ service: claude ? (/Team/.test(base) ? 'Claude Team' : 'Claude') : (r.product || ''), plan: base || (claude ? 'Claude Account' : ''), qty: Math.max(reqQty(r), ems.length, 1), seatUnit: / · \d+ seats?$/.test(r.plan || ''),
+          dur: String(months), months: months, startDate: today(), expiryDate: addMonths(today(), months), price: Number(r.price) || '', cost: Number(r.cost) || '', details: '', emails: ems.map(x => x.email),
+          billStreet: a.address || r.billAddress || '', billCity: a.city || r.billCity || '', billPostal: a.postalCode || r.billPostal || '' }];
       })() });
     go('newinv');
   }
@@ -3669,7 +3723,7 @@
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
           ${isCompanyReq(r) ? row('Company', `<span class="cpv-who">${esc(r.name)} ${copyVal(r.cid, 'CID', 'mono')}</span>`) + (r.jobRole ? row('Ordered by', `<b>${esc(r.jobRole)}</b> <span class="muted">· job role</span>`) : '') + phoneRow(row, reqContact(r).whatsapp) + row('Product', svcName(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
-          ${reqAccts(r).length > 1 || r.accountsJson
+          ${!reqAccts(r).length ? row('Account emails', '<span class="muted">None yet</span>') : reqAccts(r).length > 1 || r.accountsJson
             ? `<div class="acc-list"><div class="muted" style="font-size:12px;margin:8px 0 4px">Accounts (${reqAccts(r).length})</div>${reqAccts(r).map((a, i) => {
                 const full = [a.address, a.city, a.postalCode].filter(Boolean).join(', ');
                 return `<div class="acc-li"><span class="acc-n">${i + 1}</span><div><span class="cp" style="word-break:break-all"><b>${esc(a.email)}</b>${copyBtn(a.email, 'account email')}</span>
@@ -3683,7 +3737,7 @@
           ${row('Payment status', badge(r.paymentStatus || 'Unpaid'))}
           ${row('Invoice', r.invoiceId ? invTag(r) : `No invoice <span class="muted">· ${isCompanyReq(r) ? 'made from the admin panel only' : 'vendor / wholesale'}</span>`)}</div>
       </div>
-      ${isCompanyReq(r) ? `<div class="item"><b>Price</b> <span class="muted" style="font-size:12px">· from the company's rates, edit if needed</span>
+      ${isCompanyReq(r) ? itemsBox(r) + `<div class="item"><b>Price</b> <span class="muted" style="font-size:12px">· for the whole order (quantity ${reqQty(r)}), edit if needed</span>
         <div class="grid g3" style="margin-top:8px">
           <div class="field"><label>Selling price (${esc(CFG.currency)})</label><input id="cpSell" type="number" min="0" step="0.01" value="${esc(Number(r.price) || '')}" ${r.invoiceId ? 'disabled' : ''}></div>
           <div class="field"><label>Costing price (${esc(CFG.currency)})</label><input id="cpCost" type="number" min="0" step="0.01" value="${esc(Number(r.cost) || '')}" ${r.invoiceId ? 'disabled' : ''}></div>
@@ -3699,7 +3753,7 @@
       </div>`}
       <div class="row between" style="margin-top:14px">
         <button class="btn bad sm" id="rvDel">Remove</button>
-        <div class="row"><a class="btn ghost sm" href="mailto:${esc(r.accountEmail)}">Email</a>
+        <div class="row">${r.accountEmail ? `<a class="btn ghost sm" href="mailto:${esc(r.accountEmail)}">Email</a>` : ''}
           ${isCompanyReq(r) && !r.invoiceId ? `<button class="btn sm" id="cpInv">Generate invoice</button>` : ''}</div>
       </div>
       <div id="rvMsg"></div>`);
@@ -3717,7 +3771,7 @@
         .then(async q => { Object.assign(r, q); toast('Price saved'); await load(); }, err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
       if ($('#cpInv', m)) $('#cpInv', m).onclick = () => { r.price = Number($('#cpSell', m).value) || r.price; r.cost = Number($('#cpCost', m).value) || r.cost; companyInvoice(r); };
     }
-    bindLiveBox(m, r);
+    bindLiveBox(m, r); bindItemsBox(m, r);
     $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
       if (b.dataset.st === r.status) return;
       const back = segPick(b);                       // the pill moves at once, and back if saving fails
@@ -3729,6 +3783,20 @@
       busy(e.currentTarget, () => api('adminDeleteRequest', r.requestId).then(async () => { m.remove(); toast(r.requestId + ' removed'); await load(); },
         err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
     };
+  }
+  /** Quantity and account emails inside the order window. After an invoice they are changed on the invoice. */
+  const itemsBox = r => `<div class="item"><b>Quantity &amp; account emails</b>${r.invoiceId ? ` <span class="muted" style="font-size:12px">· change them on invoice ${esc(r.invoiceId)}</span>
+        <div class="sumrow"><span>Quantity</span><span>${reqQty(r)}</span></div>${reqEmails(r).map((e, i) => `<div class="sumrow"><span>Account ${i + 1} email</span><span class="cp">${esc(e)}${copyBtn(e, 'account email')}</span></div>`).join('')}`
+      : `<div class="q-line" style="border:0;padding-top:0"><div class="field"><label>Quantity</label><div id="itQty"></div></div><div class="field"><label>Account emails <span class="muted">(optional)</span></label><div id="itEm"></div></div></div>
+        <div class="row between" style="margin-top:10px"><span class="muted" id="itSum" style="font-size:12px"></span><button class="btn ghost sm" id="itSave" disabled>Save quantity and emails</button></div>`}</div>`;
+  function bindItemsBox(m, r){
+    if (!$('#itQty', m)) return;
+    const was = reqQty(r), ex = addonSum(r), unit = ((Number(r.price) || 0) - ex) / was, on = () => { $('#itSave', m).disabled = false; };
+    const note = n => { $('#itSum', m).textContent = unit ? `${n} × ${money(r2c(unit))} = ${money(r2c(unit * n))}` + (n !== was ? '. Totals, cost and profit follow after saving.' : '') : ''; };
+    const mails = emailList($('#itEm', m), { value: reqEmails(r), qty: was, onChange: on });
+    const q = qtyStepper($('#itQty', m), { value: was, onChange: n => { mails.qty(n); note(n); on(); } }); note(was);
+    $('#itSave', m).onclick = e => busy(e.currentTarget, () => api('adminUpdateRequestItems', r.requestId, { qty: q.get(), emails: mails.get() })
+      .then(async () => { toast('Quantity and emails saved'); await load(); m.remove(); requestView(r.requestId); }, err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
   }
   /** Order source + Live Sales toggle inside the order window */
   function bindLiveBox(m, r){
@@ -3766,6 +3834,7 @@
           ${row('Product', svcName(r.product))}${row('Plan', esc(r.plan))}${extras.map(x => row(esc(x.name), `<b>Yes</b>${x.key === 'readyEmail' ? ` · <a href="#" id="rvMails">${mailFree} available</a>` : ''}`)).join('')}
           ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}${r.orderId ? row('Order ID', oidTag(r.orderId)) : ''}${billAddr ? row('Billing address', `<span class="cp">${esc(billAddr)}${copyBtn(billAddr, 'billing address')}</span>`) : ''}</div>
       </div>
+      ${itemsBox(r)}
       <div class="item"><b>Price breakdown</b>
         ${row(off || extra ? 'Plan price' : 'Selling price', money(sell - extra))}
         ${off ? row(`${esc(promoLabel(r))}${r.promoType === 'code' ? ` <span class="muted">· from ${esc(custOf(r.promoCid).name === '?' ? r.promoCid : custOf(r.promoCid).name)}</span>` : ''}`, `<span style="color:var(--pos)">− ${money(off)}</span>`) : ''}
@@ -3787,7 +3856,7 @@
       </div>
       <div id="rvMsg"></div>`);
     bindCopy('.modal');
-    bindLiveBox(m, r);
+    bindLiveBox(m, r); bindItemsBox(m, r);
     $$('#rvSt [data-st]', m).forEach(b => b.onclick = () => {
       if (b.dataset.st === r.status) return;
       const back = segPick(b);                       // the pill moves at once, and back if saving fails
@@ -3810,7 +3879,7 @@
       renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
         notes: r.note ? 'Request note: ' + r.note : '',
         promo: r.promoType ? { promoType: r.promoType, promoCode: r.promoCode, promoPct: r.promoPct, promoDiscount: r.promoDiscount, cid: r.cid, price: (Number(r.price) || 0) - addonSum(r) } : null,
-        items: [{ service: r.product, plan: String(r.plan || '').replace(/ · \d+ seats?$/, ''), qty: (String(r.plan || '').match(/ · (\d+) seats?$/) || [])[1] ? +String(r.plan).match(/ · (\d+) seats?$/)[1] : undefined, dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
+        items: [{ service: r.product, plan: planBase(r.plan), qty: reqQty(r), seatUnit: / · \d+ seats?$/.test(r.plan || ''), emails: reqEmails(r), dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
                   price: r2c((Number(r.price) || 0) - addonSum(r)), cost: r.cost || '', details: r.note || '', accountEmail: '' },
           ...addonsOf(r).map(x => ({ addon: x.key, service: x.name, plan: '', price: x.price, cost: '' }))] });
       go('newinv');

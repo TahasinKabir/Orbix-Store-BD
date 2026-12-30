@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.20';
+const SERVER_VERSION = '4.21';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -234,13 +234,13 @@ const SHEETS = {
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
               'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)',
               'Order Source', 'Live Feed Approved', 'Live Published At', 'Demo',
-              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID', 'Ready-made Email', 'Fix Verification', 'Job Role'],
+              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID', 'Ready-made Email', 'Fix Verification', 'Job Role', 'Quantity'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
               'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson',
               'channel', 'liveFeedApproved', 'livePublishedAt', 'isDemo',
-              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId', 'readyEmail', 'verifyFix', 'jobRole'],   // readyEmail, verifyFix = what each extra cost (CONFIG.ADDONS), a part of price. The order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
+              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId', 'readyEmail', 'verifyFix', 'jobRole', 'qty'],   // readyEmail, verifyFix = what each extra cost (CONFIG.ADDONS), a part of price. The order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -1059,8 +1059,6 @@ function adminCreateInvoice(token, b) {
     let cost = num_(it.cost);
     if (!cost && costUsd) cost = round2_(costUsd * rate);
     if (cost < 0 || costUsd < 0) throw new Error('Item ' + (i + 1) + ': cost cannot be negative.');
-    const acct = clean_(it.accountEmail).toLowerCase();
-    if (acct && !EMAIL_RX_.test(acct)) throw new Error('Item ' + (i + 1) + ': account email is not valid.');
     // Billing address saved on the line (Claude / GPT…); falls back to the customer's saved address
     const billParts = [it.billStreet, it.billCity, it.billPostal].map(clean_).filter(String);
     let billingAddress = billParts.length ? billParts.join(', ') : clean_(it.billingAddress);
@@ -1068,17 +1066,16 @@ function adminCreateInvoice(token, b) {
       const ca = [customer.address, customer.city, customer.postalCode].map(clean_).filter(function (x) { return x && x !== cfg_().ADDRESS_NOT_NEEDED; }).join(', ');
       if (ca.length >= 5) billingAddress = ca;
     }
-    // Per-seat plans (Claude Team): at least the plan's minimum seats; the seats go on the invoice line.
-    let planName = clean_(it.plan), qty = 1;
-    const prodRow = findBy_(SHEETS.PRODUCTS, 'name', service);
-    const pv = prodRow && productView_(prodRow).plans.filter(function (x) { return x.name === planName; })[0];
-    if (pv && planPerSeat_(pv)) {
-      qty = Math.round(num_(it.qty)) || planMinQty_(pv);
-      if (qty < planMinQty_(pv)) throw new Error('Item ' + (i + 1) + ': ' + service + ' needs at least ' + planMinQty_(pv) + ' seats.');
-      if (!/ · \d+ seats?$/.test(planName)) planName += ' · ' + qty + ' seat' + (qty > 1 ? 's' : '');
-    }
+    // Quantity: accounts, or seats on a per-seat plan (Claude Team: at least the plan's minimum). price and cost cover the whole line.
+    const base = planBase_(clean_(it.plan)), prodRow = findBy_(SHEETS.PRODUCTS, 'name', service);
+    const pv = prodRow && productView_(prodRow).plans.filter(function (x) { return x.name === base; })[0];
+    const seats = pv ? planPerSeat_(pv) : !!it.seatUnit || / · \d+ seats?$/.test(clean_(it.plan));
+    const qty = lineQty_({ qty: num_(it.qty) || (pv && planMinQty_(pv)) || 1, plan: clean_(it.plan) });
+    if (pv && qty < planMinQty_(pv)) throw new Error('Item ' + (i + 1) + ': ' + service + ' needs at least ' + planMinQty_(pv) + ' seats.');
+    if (qty > MAX_QTY_) throw new Error('Item ' + (i + 1) + ': quantity can be up to ' + MAX_QTY_ + '.');
+    const emails = lineEmails_(Array.isArray(it.emails) ? it.emails : it.accountEmail, qty, 'Item ' + (i + 1) + ': '), planName = planWithQty_(base, qty, seats);
     return { service: service, plan: planName, qty: qty, months: num_(it.months), days: days, details: clean_(it.details),
-             accountEmail: acct, billingAddress: billingAddress,
+             accountEmail: emails[0] || '', emails: emails, billingAddress: billingAddress,
              billStreet: clean_(it.billStreet), billCity: clean_(it.billCity), billPostal: clean_(it.billPostal), price: price, cost: cost, costUsd: costUsd,
              startDate: fmt_(start), expiryDate: expiry ? fmt_(expiry) : '' };
   });
@@ -1121,13 +1118,15 @@ function adminCreateInvoice(token, b) {
       });
     });
     if (customer.status === 'Inactive') updateRow_(SHEETS.CUSTOMERS, cid, { status: 'Active' });
+    const first = items.filter(function (x) { return !x.addon; })[0], qty = planQtySum_(items), mails = itemEmails_(items);
+    linkAccounts_(customer, asAccounts_(mails));
     if (b.requestId && findBy_(SHEETS.REQUESTS, 'requestId', b.requestId)) {
-      updateRow_(SHEETS.REQUESTS, b.requestId, { status: 'Done', invoiceId: invoiceId, handledBy: admin });
+      ensureHeaders_(SHEETS.REQUESTS);
+      updateRow_(SHEETS.REQUESTS, b.requestId, Object.assign({ status: 'Done', invoiceId: invoiceId, handledBy: admin, qty: qty }, mails.length ? { accountEmail: mails.join(', ') } : {}));
     } else {
       // A manual order (New Order) also gets an Order Updates row, Done and linked to its invoice, so it carries
       // its Order Source (Website / WhatsApp / Facebook) and can be approved for the public Live Sales feed.
       ensureHeaders_(SHEETS.REQUESTS);
-      const first = items.filter(function (x) { return !x.addon; })[0];
       appendRow_(SHEETS.REQUESTS, { requestId: nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5), orderId: orderId, date: new Date(),
         cid: cid, name: customer.name, whatsapp: customer.whatsapp || '', productId: '',
         product: items.map(function (x) { return x.service; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' + '),
@@ -1135,7 +1134,7 @@ function adminCreateInvoice(token, b) {
         price: calc.subtotal - calc.discount, cost: sum_(items, 'cost'), method: calc.method, note: 'Manual order (New Order)', status: 'Done',
         invoiceId: invoiceId, handledBy: admin, fee: calc.fee, feeCost: calc.feeCost, total: calc.total,
         profit: round2_(calc.subtotal - calc.discount - sum_(items, 'cost') + calc.fee - calc.feeCost),
-        channel: orderChannel_(b.channel), liveFeedApproved: '' });
+        channel: orderChannel_(b.channel), liveFeedApproved: '', qty: qty, accountEmail: mails.join(', ') });
     }
     [].concat(b.renewOf || []).forEach(function (subId) {
       if (subId && findBy_(SHEETS.SUBS, 'subId', subId)) updateRow_(SHEETS.SUBS, subId, { status: 'Renewed' });
@@ -1168,22 +1167,67 @@ function adminRecordPayment(token, invoiceId, amount, trxId, method) {
   });
 }
 
-/** Change discount / payment method / notes → recalculates charge & total */
+function planQtySum_(items) { return items.reduce(function (n, x) { return n + (x.addon ? 0 : lineQty_(x)); }, 0); }
+/** Every account email on an invoice, once each. Lines saved before 4.21 have only accountEmail. */
+function itemEmails_(items) {
+  const out = [];
+  items.forEach(function (x) { (Array.isArray(x.emails) ? x.emails : [x.accountEmail]).forEach(function (e) { if (e && out.indexOf(e) < 0) out.push(e); }); });
+  return out;
+}
+/** Change discount / payment method / notes, and the quantity or account emails of its lines (patch.items = [{ i, qty, emails }], i = line number from 0).
+ *  Everything is worked out again: line totals at the same unit price, coupon or referral %, charge, total, due, cost and profit.
+ *  The subscriptions and the order behind the invoice follow. */
 function adminUpdateInvoice(token, invoiceId, patch) {
   const admin = requireAdmin_(token);
   patch = patch || {};
   return withLock_(function () {
     const inv = adminInvoice_(findBy_(SHEETS.BILLS, 'invoiceId', invoiceId) || fail_('Invoice not found.'));
-    const calc = calcTotals_(inv.subtotal,
-      patch.discount !== undefined ? num_(patch.discount) : inv.discount,
-      patch.method !== undefined ? patch.method : inv.method);
-    if (inv.paid > calc.total) throw new Error('Already paid more than the new total.');
+    const items = inv.items.map(function (x) { return Object.assign({}, x); }), old = inv.items;
+    (Array.isArray(patch.items) ? Array.from(patch.items) : []).forEach(function (x) {
+      const it = items[num_(x.i)]; if (!it || it.addon) return;
+      const at = 'Item ' + (num_(x.i) + 1) + ': ', was = lineQty_(it), qty = x.qty === undefined ? was : Math.round(num_(x.qty)), base = planBase_(it.plan);
+      if (!(qty >= 1 && qty <= MAX_QTY_)) throw new Error(at + 'quantity must be 1 to ' + MAX_QTY_ + '.');
+      const row = findBy_(SHEETS.PRODUCTS, 'name', it.service), pv = row && productView_(row).plans.filter(function (y) { return y.name === base; })[0];
+      if (qty !== was && pv && qty < planMinQty_(pv)) throw new Error(at + it.service + ' needs at least ' + planMinQty_(pv) + ' seats.');
+      it.emails = lineEmails_(x.emails !== undefined ? x.emails : it.emails || it.accountEmail, qty, at); it.accountEmail = it.emails[0] || '';
+      if (qty === was) return;
+      it.qty = qty; it.plan = planWithQty_(base, qty, / · \d+ seats?$/.test(it.plan) || !!(pv && planPerSeat_(pv)));
+      it.price = round2_(num_(it.price) * qty / was); it.cost = round2_(num_(it.cost) * qty / was); it.costUsd = round2_(num_(it.costUsd) * qty / was);
+    });
+    const subtotal = sum_(items, 'price'), cost = sum_(items, 'cost'), moved = subtotal !== inv.subtotal || cost !== inv.cost;
+    // The coupon / referral part of the discount follows the new subtotal; what the admin typed on top stays
+    const wasCut = promoCut_(inv), cut = moved && wasCut ? promoOff_(inv, planSum_(items)) : wasCut;
+    const typed = patch.discount !== undefined ? num_(patch.discount) : inv.discount;
+    const calc = calcTotals_(subtotal, moved && typed >= wasCut ? round2_(typed - wasCut + cut) : typed, patch.method !== undefined ? patch.method : inv.method);
+    if (inv.paid > calc.total) throw new Error('The customer already paid ' + money_(inv.paid) + ', more than the new total of ' + money_(calc.total) + '.');
+    const profit = round2_(calc.subtotal - calc.discount - cost + calc.fee - calc.feeCost);
     updateRow_(SHEETS.BILLS, invoiceId, {
       discount: calc.discount, method: calc.method, feePct: calc.feePct, feeFlat: calc.feeFlat, fee: calc.fee, total: calc.total,
       due: round2_(calc.total - inv.paid), status: statusOf_(calc.total, inv.paid),
-      notes: patch.notes !== undefined ? clean_(patch.notes) : inv.notes,
-      feeCost: calc.feeCost, profit: round2_(calc.subtotal - calc.discount - inv.cost + calc.fee - calc.feeCost),
+      notes: patch.notes !== undefined ? clean_(patch.notes) : inv.notes, promoDiscount: inv.promoType ? cut : '',
+      subtotal: subtotal, cost: cost, itemsJson: JSON.stringify(items), itemsText: itemsText_(items),
+      feeCost: calc.feeCost, profit: profit,
     });
+    if (Array.isArray(patch.items)) {
+      const subs = readRows_(SHEETS.SUBS).filter(function (s) { return s.invoiceId === invoiceId; });
+      old.forEach(function (o, i) {
+        if (!o.expiryDate || o.addon) return;
+        const k = subs.findIndex(function (s) { return s.service === o.service && s.plan === o.plan && s.startDate === o.startDate; });
+        if (k < 0) return;
+        const s = subs.splice(k, 1)[0], it = items[i];
+        if (s.plan !== it.plan) updateRow_(SHEETS.SUBS, s.subId, { plan: it.plan, price: it.price, cost: it.cost });
+      });
+      const mails = itemEmails_(items), req = findBy_(SHEETS.REQUESTS, 'invoiceId', invoiceId);
+      linkAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', inv.cid), asAccounts_(mails));
+      if (req) {
+        ensureHeaders_(SHEETS.REQUESTS);
+        const main = items.filter(function (x) { return !x.addon; }), r = { accountEmail: mails.join(', ') };
+        if (moved) Object.assign(r, { qty: planQtySum_(items), plan: main.length > 1 ? main.map(function (x) { return x.plan; }).join(' + ') : planWithQty_(planBase_(req.plan), lineQty_(main[0]), / · \d+ seats?$/.test(main[0].plan)),
+          price: String(req.note).indexOf('Manual order') === 0 ? round2_(calc.subtotal - calc.discount) : calc.subtotal, cost: cost, fee: calc.fee, feeCost: calc.feeCost, total: calc.total, profit: profit,
+          promoDiscount: req.promoType ? cut : '' });
+        updateRow_(SHEETS.REQUESTS, req.requestId, r);
+      }
+    }
     syncRenewalInvoices_(invoiceId);
     log_(admin, 'UPDATE_INVOICE', invoiceId);
     return true;
@@ -1609,7 +1653,8 @@ function adminCreateRequest(token, r) {
     const url = String(r.customUrl || '').trim();
     if (url && !/^https?:\/\//i.test(url)) throw new Error('Website link must start with http:// or https://');
     p = { productId: '', name: nm };
-    plan = { name: (clean_(r.plan) || 'Custom') + ' · ' + durationLabel_(months), months: months, price: price, cost: 0 };
+    const qty = planQty_(null, r.qty);                                        // price and cost typed in the box are for the whole order
+    plan = { name: planWithQty_((clean_(r.plan) || 'Custom') + ' · ' + durationLabel_(months), qty), months: months, qty: qty, price: price, cost: 0 };
     if (r.cost !== undefined && r.cost !== '') plan.cost = round2_(num_(r.cost));
     r.note = [r.note, url].filter(String).join(' · ');
   } else {
@@ -1621,7 +1666,9 @@ function adminCreateRequest(token, r) {
   }
   if (plan.cost < 0) throw new Error('Costing price cannot be negative.');
   if (r.method && !methodByName_(r.method)) throw new Error('Choose Bank or bKash.');
-  const res = createRequest_(c, p, plan, normalizePaymentMethod_(clean_(r.method)), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin, channel: r.channel });
+  const emails = lineEmails_(r.emails, plan.qty);
+  const res = createRequest_(c, p, plan, normalizePaymentMethod_(clean_(r.method)), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin, channel: r.channel, emails: emails });
+  if (emails.length) withLock_(function () { linkAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', c.cid), asAccounts_(emails)); });
   return res;
 }
 
@@ -1780,7 +1827,7 @@ function renewalPlan_(s, cats) {
   cats = cats || productCats_();
   const service = String(s.service || '').trim();
   const cat = cats[service.toLowerCase()] || '';
-  const raw = String(s.plan || '');
+  const many = String(s.plan || '').match(/ × \d+$/), raw = String(s.plan || '').replace(/ × \d+$/, '');
   const ott = cat ? /ott|music|stream/i.test(cat) : /netflix|prime video|youtube|spotify|hotstar|disney|hoichoi|chorki|bongo/i.test(service);
   const shared = ott ? /\bshared\b|single screen|\bprofile\b|\btv\b|family member/i.test(raw) : /\bshared\b/i.test(raw);
   let plan = raw.replace(/\s*(·\s*)?\b\d+\s*(months?|days?|years?)\b/gi, '')
@@ -1794,7 +1841,7 @@ function renewalPlan_(s, cats) {
   const days = s.startDate && s.expiryDate ? daysBetween_(s.startDate, s.expiryDate) : 30;
   const m = Math.max(1, Math.round(days / 30.3));                                      // 30-day months; older rows used calendar months
   const whole = days >= m * 30 - 2 && days <= m * 30.6 + 1;
-  return { name: name, type: ott ? (shared ? 'Shared Account' : 'Full Account') : (shared ? 'Shared' : 'Personal'),
+  return { name: name + (many ? many[0] : ''), type: ott ? (shared ? 'Shared Account' : 'Full Account') : (shared ? 'Shared' : 'Personal'),
     duration: !whole ? days + ' Days' : m === 1 ? '30 Days (Monthly)' : m === 12 ? 'Yearly' : m % 12 === 0 ? (m / 12) + ' Years' : m + ' Months' };
 }
 
@@ -2200,14 +2247,21 @@ function invPayMethod_(inv) {
   return ms.filter(function (x) { return mobile ? x.type === 'Mobile' : x.type === 'Bank'; })[0] || {};
 }
 
+/** Bill to emails: the account emails on the invoice (with the Sub-CID of a company's account), else the customer's own. Same rule as invEmails in Shared.html. */
+function invEmails_(inv, c) {
+  const sub = {}; if (String(c.type) === 'Company') companyAccounts_(c).forEach(function (a) { sub[String(a.email).toLowerCase()] = a.subCid || ''; });
+  const list = itemEmails_(inv.items);
+  return (list.length ? list : c.email ? [c.email] : []).map(function (e) { return { email: e, subCid: sub[String(e).toLowerCase()] || '' }; });
+}
 function emailInvoice_(invoiceId) {
   const inv = adminInvoice_(findBy_(SHEETS.BILLS, 'invoiceId', invoiceId) || fail_('Invoice not found.'));
   const c = findBy_(SHEETS.CUSTOMERS, 'cid', inv.cid) || {};
   if (!c.email) throw new Error('Customer has no email.');
   const pm = invPayMethod_(inv), bk = pm.type === 'Mobile';
-  const rows = [['Item', 'Period', 'Price']].concat(inv.items.map(function (it) {
-    return [it.service + (it.plan ? ' — ' + it.plan : ''),
-      it.addon ? 'One time' : { html: periodBarEmail_(it.startDate, it.expiryDate) }, money_(it.price)];
+  const rows = [['Item', 'Period', 'Qty', 'Price']].concat(inv.items.map(function (it) {
+    const q = lineQty_(it);
+    return [it.service + (it.plan ? ' — ' + planBase_(it.plan) : ''),
+      it.addon ? 'One time' : { html: periodBarEmail_(it.startDate, it.expiryDate) }, q > 1 ? q + ' × ' + money_(it.price / q) : 1, money_(it.price)];
   }));
   const inline = {};
   const totals = [['Subtotal', money_(inv.subtotal)]];
@@ -2220,7 +2274,9 @@ function emailInvoice_(invoiceId) {
   const addr = [c.address, c.city, c.postalCode].filter(String).join(', ');
   const billTo = [['CID', c.cid], ['Name', c.name]];
   if (inv.orderId) billTo.unshift(['Order ID', inv.orderId]);
-  if (c.email) billTo.push(['Email', c.email]);
+  const mails = invEmails_(inv, c);
+  if (mails.length > 1) billTo.push(['Emails', { html: mails.map(function (x) { return esc_(x.email) + (x.subCid ? ' <span style="color:#6b7280">' + esc_(x.subCid) + '</span>' : ''); }).join('<br>') }]);
+  else if (mails.length) billTo.push(['Email', mails[0].email]);
   const lineAddr = (inv.items.filter(function (it) { return it.billingAddress; })[0] || {}).billingAddress;
   if (lineAddr) billTo.push(['Billing address', lineAddr]);
   else if (addr && invItemsMatch_(inv, /claude|chat\s*gpt|\bgpt\b/i)) billTo.push(['Billing address', addr]);
@@ -2451,7 +2507,7 @@ function getCatalog() {
     .map(function (p) { delete p.sort; return p; });
 }
 
-/** Public: customer requests a product plan. r = { cid, productId, plan, qty (seats), addons (keys of CONFIG.ADDONS), method, note } */
+/** Public: customer requests a product plan. r = { cid, productId, plan, qty (accounts or seats), emails (account emails, up to qty), addons (keys of CONFIG.ADDONS), method, note } */
 function requestProduct(r) {
   r = r || {};
   // The customer orders with their CID or the phone number they registered with.
@@ -2463,7 +2519,7 @@ function requestProduct(r) {
   const cid = c.cid;
   const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Product not found.'));
   const plan = pickPlan_(p, r.plan, r.months, { qty: r.qty, maxQty: CONFIG.STORE_MAX_SEATS });
-  const addons = pickAddons_(p, r);
+  const addons = pickAddons_(p, r), emails = lineEmails_(r.emails, plan.qty);
   if (!plan) throw new Error('Select a plan.');
   // ChatGPT / Claude invoices need a billing address: ask for it with the first such order.
   if (needsAddress_(p.name) && (!c.address || c.address === cfg_().ADDRESS_NOT_NEEDED || String(c.address).length < 5)) {
@@ -2480,9 +2536,10 @@ function requestProduct(r) {
   const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
   if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on Messenger.');
   cache.put(rl, String(n + 1), 600);
-  const res = createRequest_(c, p, plan, method ? method.name : '', r.note, { promo: promo, addons: addons });
+  const res = createRequest_(c, p, plan, method ? method.name : '', r.note, { promo: promo, addons: addons, emails: emails });
+  if (emails.length) withLock_(function () { linkAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', cid), asAccounts_(emails)); });
   // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
-  return { requestId: res.requestId, orderId: res.orderId, product: res.product, plan: res.plan, price: res.price, months: res.months, cid: cid,
+  return { requestId: res.requestId, orderId: res.orderId, product: res.product, plan: res.plan, qty: plan.qty, emails: emails.length, price: res.price, months: res.months, cid: cid,
     promoType: res.promoType, promoCode: res.promoCode, promoPct: res.promoPct, discount: res.discount, addons: res.addons, fee: res.fee, total: res.total };
 }
 /** The extras a customer switched on: { key: price }. The prices always come from CONFIG.ADDONS, never from the browser. */
@@ -2834,13 +2891,14 @@ function findCompany_(input) {
 function companyAccounts_(c) { let a = []; try { a = JSON.parse(c.accountsJson || '[]'); } catch (e) {} return Array.isArray(a) ? a.filter(function (x) { return x && x.email; }) : []; }
 /** Previous Claude emails of a company: portal requests (with payment status), then account cards on file */
 function companyHistory_(c) {
-  const reqs = readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === c.cid && String(r.accountType) === 'Company'; })
+  const paid = {}; readRows_(SHEETS.BILLS).forEach(function (b) { if (b.cid === c.cid) paid[b.invoiceId] = b.status; });   // orders from the store checkout or New Order: their invoice says if they are paid
+  const reqs = readRows_(SHEETS.REQUESTS).filter(function (r) { return r.cid === c.cid && r.accountEmail && String(r.accountType) !== 'Vendor'; })
     .sort(byDesc_('requestId')).reduce(function (out, r) {
       String(r.accountEmail || '').split(/[\s,;]+/).filter(String).forEach(function (e) { out.push(Object.assign({}, r, { email: e })); });
       return out;
     }, []).map(function (r) {
       const pl = r.plan && !/^(account request|company account)$/i.test(r.plan) ? r.plan : '';
-      return { email: r.email, product: r.product || 'Claude', plan: pl, label: pl && pl.toLowerCase().indexOf(String(r.product || 'Claude').toLowerCase()) === 0 ? pl : (r.product || 'Claude') + (pl ? ' · ' + pl : ''), date: String(r.date).slice(0, 10), method: r.method, paymentStatus: r.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid', orderId: r.orderId || '' };
+      return { email: r.email, product: r.product || 'Claude', plan: pl, label: pl && pl.toLowerCase().indexOf(String(r.product || 'Claude').toLowerCase()) === 0 ? pl : (r.product || 'Claude') + (pl ? ' · ' + pl : ''), date: String(r.date).slice(0, 10), method: r.method, paymentStatus: (r.paymentStatus || paid[r.invoiceId]) === 'Paid' ? 'Paid' : 'Unpaid', orderId: r.orderId || '' };
     });
   const seen = {}; reqs.forEach(function (x) { seen[String(x.email).toLowerCase()] = 1; });
   companyAccounts_(c).forEach(function (a) {
@@ -2888,16 +2946,19 @@ function submitCompanyRequest(f) {
     if (emails.indexOf(e) >= 0) throw new Error(e + ' is entered twice.');
     emails.push(e);
   });
-  if (!emails.length) throw new Error('Enter a valid account email.');
-  if (emails.length > 50) throw new Error('Up to 50 emails per order. For more, ask us on WhatsApp.');
+  // Quantity = accounts (or seats). Emails can be fewer: the company sends the rest later. Pages opened before 4.21 send no quantity: one email per account.
+  const n = Math.round(num_(f.qty)) || emails.length;
+  if (!n) throw new Error('Enter a valid account email.');
+  if (n < 1) throw new Error('Quantity must be 1 or more.');
+  if (n > CONFIG.STORE_MAX_SEATS) throw new Error('Up to ' + CONFIG.STORE_MAX_SEATS + ' per order. For more, ask us on WhatsApp.');
+  if (emails.length > n) throw new Error(emails.length + ' emails for a quantity of ' + n + '. Raise the quantity or remove an email.');
   const email = emails.join(', ');
   // Product + plan: Claude uses the company plans (company rates over the defaults); any other product its catalog plan.
   const prods = companyProducts_(c0);
   const prod = prods.filter(function (x) { return x.key === String(f.product || 'claude'); })[0] || fail_('Choose a product.');
   const plan = prod.plans.filter(function (pl) { return pl.key === String(f.plan || ''); })[0] || fail_('Choose a plan for ' + prod.name + '.');
   if (plan.ask) throw new Error(prod.name + ' · ' + plan.label + ' has no fixed price. Ask us on WhatsApp for a quote.');
-  const n = emails.length;
-  if (plan.perSeat && n < plan.minSeats) throw new Error(plan.name + ' needs at least ' + plan.minSeats + ' seats. Add one email per seat.');
+  if (plan.perSeat && n < plan.minSeats) throw new Error(plan.name + ' needs at least ' + plan.minSeats + ' seats.');
   const needAddr = prod.address;
   // Claude / ChatGPT: every email carries its own billing address, city and postal code.
   const accts = emails.map(function (e) {
@@ -2908,12 +2969,12 @@ function submitCompanyRequest(f) {
     if (!/^\d{4}$/.test(String(a.postalCode || ''))) throw new Error('Postal code for ' + e + ' must be 4 digits (e.g. 4100).');
     return { email: e, address: a.address, city: a.city, postalCode: a.postalCode };
   });
-  const address = needAddr ? accts[0].address : '', city = needAddr ? accts[0].city : '', pc = needAddr ? accts[0].postalCode : '';
+  const at0 = needAddr && accts[0] || {}, address = at0.address || '', city = at0.city || '', pc = at0.postalCode || '';
   const method = ['Bank', 'MFS'].indexOf(String(f.method)) >= 0 ? String(f.method) : fail_('Choose a payment method: Bank or MFS.');
   const pay = ['Paid', 'Unpaid'].indexOf(String(f.paymentStatus)) >= 0 ? String(f.paymentStatus) : fail_('Choose the payment status: Paid or Unpaid.');
   const known = {}; companyHistory_(c0).forEach(function (x) { if (x.product === prod.name || (!x.product && prod.key === 'claude')) known[String(x.email).toLowerCase()] = 1; });
   emails.forEach(function (e) { if (known[e]) throw new Error(e + ' already has ' + prod.name + ' on this company. Use a new email.'); });
-  const planText = plan.label + (plan.perSeat ? ' · ' + n + ' seats' : n > 1 ? ' × ' + n : '');
+  const planText = planWithQty_(plan.label, n, plan.perSeat);
   const cache = CacheService.getScriptCache();
   const rl = 'CORQ_' + c0.cid, tries = Number(cache.get(rl) || 0);
   if (tries >= 10) throw new Error('Too many requests. Please wait a few minutes or ask us on WhatsApp.');
@@ -2929,27 +2990,17 @@ function submitCompanyRequest(f) {
       productId: prod.productId || '', product: prod.name, plan: planText, months: plan.months || 1, price: q.price, cost: q.cost,
       method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false',
-      accountsJson: needAddr ? JSON.stringify(accts) : '', channel: 'Website', jobRole: role });
-    // Claude / ChatGPT emails join the company's account cards with the next Sub-CID; every email joins its email list
-    const list = String(c.emails || '').split(/[\s,;]+/).filter(String);
-    const upd = {};
-    if (needAddr) {
-      const acc = companyAccounts_(c).map(function (a) { return { email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; });
-      accts.forEach(function (a) { acc.push({ email: a.email, address: a.address, city: a.city, postalCode: a.postalCode }); });
-      upd.accountsJson = JSON.stringify(withSubCids_(acc, c.cid, c.name));
-    }
-    emails.forEach(function (e) { if (list.indexOf(e) < 0) list.push(e); });
-    upd.emails = list.join(', ');
-    updateRow_(SHEETS.CUSTOMERS, c.cid, upd);
+      accountsJson: needAddr && accts.length ? JSON.stringify(accts) : '', channel: 'Website', jobRole: role, qty: n });
+    linkAccounts_(c, accts);
     return { requestId: id, orderId: orderId, name: c.name, cid: c.cid };
   });
   const label = planText.toLowerCase().indexOf(prod.name.toLowerCase()) === 0 ? planText : prod.name + ' · ' + planText;
-  log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · ' + label + ' · ' + money_(q.total) + ' · ' + res.name + ' (' + res.cid + ') · ' + email + ' · ' + method + ' · ' + pay + ' · No invoice · Ordered by ' + role);
-  vendorEmail_(res, { jobRole: role, email: label + ' · ' + res.name + ' (' + res.cid + ') · ' + (needAddr ? accts.map(function (a) { return a.email + ' (' + [a.address, a.city, a.postalCode].join(', ') + ')'; }).join('; ') : email),
+  log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · ' + label + ' · ' + money_(q.total) + ' · ' + res.name + ' (' + res.cid + ') · ' + (email || 'emails to come') + ' · ' + method + ' · ' + pay + ' · No invoice · Ordered by ' + role);
+  vendorEmail_(res, { jobRole: role, email: label + ' · ' + res.name + ' (' + res.cid + ') · ' + (needAddr ? accts.map(function (a) { return a.email + ' (' + [a.address, a.city, a.postalCode].join(', ') + ')'; }).join('; ') || 'emails to come' : email || 'emails to come'),
     address: address || '-', city: city || '-', postalCode: pc || '-', method: method, paymentStatus: pay });
   const entry = function (e) { return { email: e, product: prod.name, plan: planText, label: label, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId }; };
   return { requestId: res.requestId, orderId: res.orderId, invoiceRequired: false, product: prod.name,
-    plan: planText, label: label, total: q.total, count: n, entries: emails.map(entry), entry: entry(emails[0]) };
+    plan: planText, label: label, total: q.total, count: n, entries: emails.map(entry), entry: emails.length ? entry(emails[0]) : null };
 }
 
 /**
@@ -3023,6 +3074,40 @@ function adminUpdateRequestPrice(token, id, price, cost) {
   return { price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit };
 }
 
+/** Admin: change the quantity and account emails of an order that has no invoice yet. x = { qty, emails }. The unit price stays, all totals follow. */
+function adminUpdateRequestItems(token, id, x) {
+  const admin = requireAdmin_(token); x = x || {};
+  return withLock_(function () {
+    ensureHeaders_(SHEETS.REQUESTS);
+    const r = findBy_(SHEETS.REQUESTS, 'requestId', String(id)) || fail_('Request not found.');
+    if (r.invoiceId) throw new Error('This order already has invoice ' + r.invoiceId + '. Change it on the invoice.');
+    if (String(r.accountType) === 'Vendor') throw new Error('A vendor request has no quantity.');
+    const was = lineQty_(r), qty = Math.round(num_(x.qty)), base = planBase_(r.plan), seats = / · \d+ seats?$/.test(r.plan);
+    if (!(qty >= 1 && qty <= MAX_QTY_)) throw new Error('Quantity must be 1 to ' + MAX_QTY_ + '.');
+    if (seats && qty < was) {
+      const row = r.productId && findBy_(SHEETS.PRODUCTS, 'productId', r.productId), pv = row && productView_(row).plans.filter(function (y) { return base.indexOf(y.name) === 0; })[0];
+      const co = CONFIG.COMPANY_PLANS.filter(function (y) { return y.name === base; })[0], min = pv ? planMinQty_(pv) : co && co.minSeats || 1;
+      if (qty < min) throw new Error('Minimum ' + min + ' seats for this plan.');
+    }
+    const emails = lineEmails_(x.emails, qty), c = findBy_(SHEETS.CUSTOMERS, 'cid', r.cid), extra = sum_(addonsOf_(r), 'price');
+    const price = round2_((num_(r.price) - extra) * qty / was + extra), cost = round2_(num_(r.cost) * qty / was);
+    const upd = { qty: qty, plan: planWithQty_(base, qty, seats), accountEmail: emails.join(', '), handledBy: admin };
+    if (qty !== was) {
+      const q = requestQuote_(price, cost, String(r.method) === 'MFS' ? 'bKash' : r.method, promoOff_(r, price - extra));
+      Object.assign(upd, { promoDiscount: r.promoType ? q.discount : '', price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit });
+    }
+    const near = String(r.accountType) === 'Company' && r.billAddress ? { address: r.billAddress, city: r.billCity, postalCode: r.billPostal } : {};   // the order's own address, for emails added to it
+    linkAccounts_(c, emails.map(function (e) { return Object.assign({ email: e }, near); }));
+    if (r.accountsJson) {                          // each account keeps its own billing address; a new one takes the order's address
+      const had = {}; companyAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', r.cid) || {}).concat(companyAccounts_(r)).forEach(function (a) { had[String(a.email).toLowerCase()] = a; });
+      upd.accountsJson = emails.length ? JSON.stringify(emails.map(function (e) { const a = had[e] || {}; return { email: e, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; })) : '';
+    }
+    updateRow_(SHEETS.REQUESTS, r.requestId, upd);
+    log_(admin, 'UPDATE_REQUEST', (r.orderId || r.requestId) + ' quantity ' + qty + ', ' + emails.length + ' email(s)');
+    return upd;
+  });
+}
+
 /* ============================== REVIEWS ==============================
  * Verified buyers (CID, phone or email + at least one completed purchase) can leave one review (star rating + short comment)
  * about a product they bought.
@@ -3055,7 +3140,7 @@ function getReviews() {
 /** "ChatGPT · GPT Plus": one purchased product as the review form lists it, without seats or quantity. Names come from the
  *  order itself, so products renamed or removed from the catalog can still be reviewed. */
 function reviewLabel_(product, plan) {
-  const p = clean_(product), n = clean_(plan).replace(/ · \d+ seats?$| × \d+$/, '');
+  const p = clean_(product), n = clean_(plan).replace(QTY_RX_, '');
   if (!p || !n || /^(account request|company account)$/i.test(n)) return p || n;
   return (n.toLowerCase().indexOf(p.toLowerCase()) === 0 ? n : p + ' · ' + n).slice(0, 160);   // "Claude Pro", not "Claude · Claude Pro"
 }
@@ -3144,6 +3229,7 @@ function adminDeleteReview(token, id) {
  */
 function createRequest_(c, p, plan, methodName, note, src) {
   src = src || {};
+  const emails = src.emails || [];
   const promo = src.promo || {};                   // the order's one discount, from orderPromo_ (store checkout only)
   const paid = src.addons || {}, addons = addonsOf_(paid), price = round2_(plan.price + sum_(addons, 'price'));   // the discount is for the plan only
   const q = requestQuote_(price, plan.cost, methodName, promoOff_(promo, plan.price));
@@ -3151,7 +3237,7 @@ function createRequest_(c, p, plan, methodName, note, src) {
     ensureHeaders_(SHEETS.REQUESTS);               // adds the new charge / profit column titles on older sheets
     const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
     const orderId = nextOrderId_();
-    appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp,
+    appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp, qty: plan.qty || 1, accountEmail: emails.join(', '),
       productId: p.productId, product: p.name, plan: plan.name, months: plan.months, price: price, cost: plan.cost, readyEmail: paid.readyEmail || '', verifyFix: paid.verifyFix || '',
       method: methodName || '', note: clean_(note), status: 'Processing', invoiceId: '', handledBy: '',
       fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
@@ -3164,7 +3250,7 @@ function createRequest_(c, p, plan, methodName, note, src) {
   // The website's admin panel turns Log lines into notifications (bell + pop-up): NEW_ORDER = new customer, REQUEST = existing customer.
   log_(src.by || c.cid, src.isNew ? 'NEW_ORDER' : 'REQUEST', res.orderId + ' · ' + c.name + ' (' + c.cid + ') · ' + p.name + ' / ' + plan.name +
     addons.map(function (x) { return ' + ' + x.name; }).join('') + ' · ' + money_(promo.promoType ? q.total : q.total || price) + (promo.promoType ? ' · ' + promoLabel_(promo) + ' −' + money_(q.discount) : ''));
-  if (!src.by) orderEmail_(c, p, plan, methodName, note, res, !!src.isNew);
+  if (!src.by) orderEmail_(c, p, plan, methodName, note, Object.assign({ emails: emails }, res), !!src.isNew);
   return res;
 }
 
@@ -3178,7 +3264,8 @@ function orderEmail_(c, p, plan, methodName, note, res, isNew) {
     const rows = [['Order ID', res.orderId], ['Request', res.requestId], ['Customer', c.name + ' (' + c.cid + ')' + (isNew ? ' · NEW customer' : '')],
       ['WhatsApp', c.whatsapp ? { html: '<a href="https://wa.me/' + c.whatsapp + '">+' + c.whatsapp + '</a>' } : '—']];
     if (c.email) rows.push(['Email', c.email]);
-    rows.push(['Product', p.name], ['Plan', plan.name], ['Price', money_(plan.price)]);
+    rows.push(['Product', p.name], ['Plan', planBase_(plan.name)], ['Quantity', plan.qty || 1], ['Price', plan.qty > 1 ? plan.qty + ' × ' + money_(plan.price / plan.qty) + ' = ' + money_(plan.price) : money_(plan.price)]);
+    if (res.emails && res.emails.length) rows.push([res.emails.length > 1 ? 'Account emails' : 'Account email', { html: res.emails.map(esc_).join('<br>') }]);
     res.addons.forEach(function (x) { rows.push([x.name, '+ ' + money_(x.price) + (x.key === 'readyEmail' ? ' · assign one from Ready Mails' : '')]); });
     if (res.discount) rows.push([promoLabel_(res), '− ' + money_(res.discount)]);
     if ((res.discount || num_(res.total)) && num_(res.total) !== num_(plan.price)) rows.push([res.discount || res.addons.length ? 'Total' : 'Total (with fee)', money_(res.total)]);
@@ -3381,25 +3468,57 @@ function pickPlan_(p, variantName, months, opts) {
   if (planIsCustom_(v) && !opts.allowCustom) throw new Error(p.name + ' · ' + (v.type || v.name) + ' has no fixed price. Ask us on WhatsApp for a quote.');
   if (num_(v.price) <= 0 && !planIsCustom_(v)) throw new Error('This plan has no price yet. Set it in Products.');
   let name = /\b(month|year)s?\b/i.test(v.name) ? v.name : v.name + ' · ' + durationLabel_(m);
-  // Per-seat plans (Claude Team): price = seat price × seats, never fewer than the plan's minimum.
+  // price = unit price × quantity. Per-seat plans (Claude Team): never fewer than the plan's minimum.
   const qty = planQty_(v, opts.qty, opts.maxQty);
-  if (planPerSeat_(v)) name += ' · ' + qty + ' seat' + (qty > 1 ? 's' : '');
+  name = planWithQty_(name, qty, planPerSeat_(v));
   return { name: name, variant: v.name, months: m, qty: qty, price: round2_(num_(v.price) * qty), cost: round2_(num_(v.cost) * qty) };
 }
 /** Catalog flags on a plan (single source of truth: the product's plansJson) */
 function planIsCustom_(v) { return !!(v && (v.isCustomPrice === true || String(v.isCustomPrice) === 'true')); }
 function planPerSeat_(v) { return !!(v && (v.perSeat === true || String(v.perSeat) === 'true')); }
 function planMinQty_(v) { return planPerSeat_(v) ? Math.max(1, Math.round(num_(v.minQuantity)) || 1) : 1; }
-/** Seats asked for: blank = the minimum; fewer than the minimum is refused. */
+/** Quantity asked for (accounts, or seats on a per-seat plan): blank = the minimum; fewer than the minimum is refused. */
 function planQty_(v, qty, max) {
-  if (!planPerSeat_(v)) return 1;
   const min = planMinQty_(v);
   if (qty === undefined || qty === null || qty === '') return min;
   const q = Math.round(num_(qty));
-  if (!(q >= min)) throw new Error('Minimum ' + min + ' seats for this plan.');
-  if (q > (max || 500)) throw new Error('Up to ' + (max || 500) + ' seats per order. For more, ask us on WhatsApp.');
+  if (!(q >= min)) throw new Error(planPerSeat_(v) ? 'Minimum ' + min + ' seats for this plan.' : 'Quantity must be 1 or more.');
+  if (q > (max || MAX_QTY_)) throw new Error('Up to ' + (max || MAX_QTY_) + ' per order. For more, ask us on WhatsApp.');
   return q;
 }
+/* ----- Quantity and account emails of an order or invoice line -----
+ * price and cost are always for the WHOLE line (unit price × quantity), so every sum in the app stays a plain sum.
+ * The quantity is also the end of the saved plan name: " · 3 seats" on per-seat plans, " × 3" on all others. Rows saved before 4.21 have only that. */
+const MAX_QTY_ = 500;
+const QTY_RX_ = / · (\d+) seats?$| × (\d+)$/;
+function planBase_(plan) { return String(plan || '').replace(QTY_RX_, ''); }
+function lineQty_(o) { const n = Math.round(num_(o.qty)), m = String(o.plan || '').match(QTY_RX_); return n > 1 ? n : m ? Number(m[1] || m[2]) : 1; }
+function planWithQty_(base, qty, seats) { return base + (seats ? ' · ' + qty + ' seat' + (qty > 1 ? 's' : '') : qty > 1 ? ' × ' + qty : ''); }
+/** Emails as a list or as text → checked, lower case, no repeats, at most one per account. Fewer than the quantity is fine: the rest can come later. */
+function lineEmails_(v, qty, at) {
+  const out = []; at = at || '';
+  (Array.isArray(v) ? Array.from(v) : String(v || '').split(/[\s,;]+/)).forEach(function (e) {
+    e = clean_(e).toLowerCase(); if (!e) return;
+    if (!EMAIL_RX_.test(e)) throw new Error(at + e + ' is not a valid email.');
+    if (out.indexOf(e) >= 0) throw new Error(at + e + ' is entered twice.');
+    out.push(e);
+  });
+  if (out.length > qty) throw new Error(at + out.length + ' emails for a quantity of ' + qty + '. Raise the quantity or remove an email.');
+  return out;
+}
+/** New account emails of a company join its account cards with the next Sub-CID, and its email list. Others are left alone. */
+function linkAccounts_(c, list) {
+  if (!c || String(c.type) !== 'Company' || !list.length) return;
+  const base = c.address && c.address !== cfg_().ADDRESS_NOT_NEEDED ? { address: c.address, city: c.city || '', postalCode: c.postalCode || '' } : { address: '', city: '', postalCode: '' };
+  const acc = companyAccounts_(c).map(function (a) { return { email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; });
+  const mails = String(c.emails || '').split(/[\s,;]+/).filter(String), has = {}; acc.forEach(function (a) { has[String(a.email).toLowerCase()] = 1; });
+  list.forEach(function (a) {
+    if (!has[a.email]) { has[a.email] = 1; acc.push(a.address ? { email: a.email, address: a.address, city: a.city, postalCode: a.postalCode } : Object.assign({ email: a.email }, base)); }
+    if (mails.indexOf(a.email) < 0) mails.push(a.email);
+  });
+  updateRow_(SHEETS.CUSTOMERS, c.cid, { accountsJson: JSON.stringify(withSubCids_(acc, c.cid, c.name)), emails: mails.join(', ') });
+}
+function asAccounts_(emails) { return emails.map(function (e) { return { email: e }; }); }
 /** Months a plan covers: saved months, else read from its name ("· 3 months", "1 year"), else 1. */
 function planMonths_(v) {
   const n = num_(v && v.months); if (n > 0) return n;
@@ -3466,7 +3585,7 @@ function productStats_(products, invoices) {
   const agg = {};
   const add = function (key, it, b) {
     const a = agg[key] = agg[key] || { sold: 0, sales: 0, cost: 0 };
-    a.sold++; a.sales += promoNet_(b, it); a.cost += num_(it.cost);
+    a.sold += it.addon ? 1 : lineQty_(it); a.sales += promoNet_(b, it); a.cost += num_(it.cost);
   };
   invoices.forEach(function (b) {
     const mo = String(b.date).slice(0, 7);
@@ -3683,7 +3802,7 @@ function buildMonthReport_(month) {
     b.items.forEach(function (it) {
       const k = it.service;
       svc[k] = svc[k] || { service: k, qty: 0, sales: 0, cost: 0 };
-      svc[k].qty++; svc[k].sales += promoNet_(b, it); svc[k].cost += num_(it.cost);
+      svc[k].qty += it.addon ? 1 : lineQty_(it); svc[k].sales += promoNet_(b, it); svc[k].cost += num_(it.cost);
     });
   });
   const byService = Object.keys(svc).map(function (k) {
