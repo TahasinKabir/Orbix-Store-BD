@@ -150,7 +150,7 @@ const toAdminHost = (req, res, next) => {
   next();
 };
 app.get('/admin', toAdminHost, adminPage);
-/* Store direct links (shareable): /signup (also /new-user, /register) opens New User sign-up, /login the Log in window,
+/* Store direct links (shareable): /signup (also /new-user, /register) opens New User sign-up, /company the company order page, /company/new company sign-up, /login the Log in window,
    /my-orders the customer's orders, /products/<slug> a product's own page (store/src/products-config.js),
    /set-password#<one-time key> the window to choose a password (link sent by an admin),
    /issues the Issue Tracker and /issues/ISS-001#<private key> one conversation (the key after # never reaches the server). Same page as /; the store reads the path. */
@@ -201,7 +201,7 @@ app.get(['/verify', '/verify/:id', '/verify/:id/:code'], async (req, res) => {
     res.status(inv ? 200 : 404).send(inv ? verify.verifyPage(inv, CONFIG) : verify.notFoundPage(id, CONFIG));
   } catch (e) { console.error('[verify] ' + e.message); res.status(500).type('text').send('This invoice could not be checked. Please try again in a minute.'); }
 });
-app.get(['/signup', '/new-user', '/register', '/login', '/my-orders', '/issues', '/issues/:id', '/products', '/products/:slug', '/set-password'], storePage);
+app.get(['/signup', '/new-user', '/register', '/company', '/company/new', '/login', '/my-orders', '/issues', '/issues/:id', '/products', '/products/:slug', '/set-password'], storePage);
 
 /* ------------------------------- API -------------------------------
  * Same format as the Apps Script doPost, so the desktop app works too:
@@ -244,6 +244,7 @@ app.post(['/api', '/exec'], async (req, res) => {
     await ensureSchema();
     if (LIMITED.has(fn)) await limitVisitor(req, 'RVL_');
     if (triesCode(fn, body.args)) await limitVisitor(req, 'RFL_');
+    if (fn === 'lookupCompany') await limitVisitor(req, 'CLV_', 30);   // finds by email too: no long guessing
     if (fn === 'registerCustomer' && body.args && body.args[0] && body.args[0].type === 'Company') await limitVisitor(req, 'RCO_', 20);   // sign-up says if a phone or email is in use, so no long guessing
     if (fn === 'adminLogout') {   // ends the session directly: no waiting for the lock and no loading of the data
       await getPool().query('DELETE FROM app_cache WHERE key = $1', ['S_' + String(body.args && body.args[0] || '').slice(0, 200)]);

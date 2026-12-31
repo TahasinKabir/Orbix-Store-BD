@@ -174,12 +174,18 @@ const PW_KEY = (() => { if (!/^\/set-password\/?$/i.test(location.pathname)) ret
 const askPassword = who => wa(`Hi ${BRAND}, please send me the private link to set my password. My account: ${who}`);
 const localPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; };
 
-/* Direct links: /signup (or /new-user, /register), /login, /my-orders, /issues and /issues/<Issue ID> (issues.jsx), /products/<slug> (products-config.js). The address follows the view so links can be shared. */
+/* Direct links: /signup (or /new-user, /register), /company, /login, /my-orders, /issues and /issues/<Issue ID> (issues.jsx), /products/<slug> (products-config.js). The address follows the view so links can be shared. */
 const SIGNUP_PATH = /^\/(signup|new-user|register)\/?$/i;
+/* /company = order for a registered company, /company/new = register one. Links shared before 4.30 (/signup?type=company, ?type=new-company) are changed to these. */
+const COMPANY_PATH = /^\/company(\/new)?\/?$/i;
+try {
+  const u = new URL(location.href), t = u.searchParams.get('type') || '';
+  if (SIGNUP_PATH.test(u.pathname) && /^(vendor|(new-)?company|wholesale)$/i.test(t)) { u.searchParams.delete('type'); history.replaceState(null, '', (/^new-/i.test(t) ? '/company/new' : '/company') + u.search + u.hash); }
+} catch (e) {}
 const ORDERS_PATH = /^\/my-orders\/?$/i;
 const PRODUCT_PATH = /^\/products(?:\/([^/]*))?\/?$/i;
 const pathSlug = () => { const m = location.pathname.match(PRODUCT_PATH), s = m && String(m[1] || '').toLowerCase(); return s && Object.hasOwn(productsConfig, s) ? s : ''; };
-const pathView = () => SIGNUP_PATH.test(location.pathname) ? 'new' : pathSlug() ? 'product' : ORDERS_PATH.test(location.pathname) && readSession() ? 'account' : ISSUES_PATH.test(location.pathname) ? 'issues' : 'home';
+const pathView = () => SIGNUP_PATH.test(location.pathname) || COMPANY_PATH.test(location.pathname) ? 'new' : pathSlug() ? 'product' : ORDERS_PATH.test(location.pathname) && readSession() ? 'account' : ISSUES_PATH.test(location.pathname) ? 'issues' : 'home';
 const VIEW_PATH = { new: '/signup', account: '/my-orders', home: '/' };
 
 /** A refreshed account keeps every row that didn't change as the same object, so only changed rows are drawn again. */
@@ -338,10 +344,10 @@ function App() {
   const firstNav = useRef(true);
   const unknownProduct = useRef(PRODUCT_PATH.test(location.pathname) && !pathSlug());   // no such page: show all products
   useEffect(() => {
-    const want = view === 'product' ? '/products/' + slug : view === 'issues' ? '/issues' + (issue ? '/' + issue : '') : VIEW_PATH[view] || '/';
+    const want = view === 'product' ? '/products/' + slug : view === 'issues' ? '/issues' + (issue ? '/' + issue : '') : view === 'new' && COMPANY_PATH.test(location.pathname) ? location.pathname : VIEW_PATH[view] || '/';
     if (location.pathname !== want) {
       const first = firstNav.current && (/^\/login\/?$/i.test(location.pathname) || ORDERS_PATH.test(location.pathname));
-      if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + (view === 'new' ? location.search : location.search.replace(/([?&])type=(?:new-)?company(&|$)/, (m, a, b) => b ? a : '')));   // ?type=company belongs to /signup only
+      if (!first) history[firstNav.current ? 'replaceState' : 'pushState'](null, '', want + location.search);
     }
     firstNav.current = false;
   }, [view, slug, issue]);
@@ -1508,14 +1514,14 @@ function AvatarGrid({ gender, value, onPick }) {
 }
 
 const ACCOUNT_TYPES = [{ value: 'user', label: 'New User' }, { value: 'company', label: 'Company' }];
-/** Company tab: register a new company, or order for one that already has a CID. /signup?type=company = order (links shared before 4.22), ?type=new-company = register. */
+/** Company tab: register a new company, or order for one that already has a CID (COMPANY_PATH). */
 const CO_MODES = [{ value: 'new', label: 'New company' }, { value: 'order', label: 'Registered company' }];
-const startMode = () => { try { return /^(vendor|company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'order' : 'new'; } catch (e) { return 'new'; } };
-const startType = () => { try { return /^(vendor|(new-)?company|wholesale)$/i.test(new URLSearchParams(location.search).get('type') || '') ? 'company' : 'user'; } catch (e) { return 'user'; } };
+const startMode = () => /^\/company\/?$/i.test(location.pathname) ? 'order' : 'new';
+const startType = () => COMPANY_PATH.test(location.pathname) ? 'company' : 'user';
 function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onDone, onBrowse, onContinue }) {
   const [type, setTypeRaw] = useState(startType);
   const [mode, setModeRaw] = useState(startMode);
-  const setType = (t, md = mode) => { setTypeRaw(t); setModeRaw(md); try { const u = new URL(location.href); if (t === 'company') u.searchParams.set('type', md === 'new' ? 'new-company' : 'company'); else u.searchParams.delete('type'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {} };
+  const setType = (t, md = mode) => { setTypeRaw(t); setModeRaw(md); history.replaceState(null, '', (t !== 'company' ? '/signup' : md === 'new' ? '/company/new' : '/company') + location.search + location.hash); };
   const [gender, setGender] = useState('');
   const [occupation, setOccupation] = useState('');
   const [avatar, setAvatar] = useState('');
@@ -1535,7 +1541,6 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
     const data = Object.fromEntries(new FormData(e.target));
     if (!gender) { setErr('Select your gender.'); return; }
     if (pass.length < 8) { setErr('Choose a password with at least 8 characters.'); document.getElementById('regPw').focus(); return; }
-    const badAt = addrProblem(data.address, data.city, data.postalCode); if (badAt) { setErr(badAt); return; }
     data.gender = gender; data.avatar = avatar;
     setErr(''); setExisting(false); setBusy(true);
     try {
@@ -1591,10 +1596,6 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
               {pickAv && <AvatarGrid gender={gender} value={avatar} onPick={setAvatar} />}</div>}
             <div className="field"><label>Messenger <span className="muted">(optional)</span></label><input name="messenger" autoComplete="off" placeholder="Facebook profile link or username" /></div>
           </fieldset>
-          <fieldset className="fs"><legend>Billing address <span className="muted">(optional)</span></legend>
-            <AddressFields auto name={k => ({ name: k })} />
-            <div className="muted small">Only ChatGPT and Claude need it. You can also add it when you order.</div>
-          </fieldset>
           <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
           <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Complete Registration</Button>
           <Msg err={err} />
@@ -1604,43 +1605,46 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
     </main>);
 }
 
-/** A billing address may be left out, but not half filled (same rule as optAddress_ in Code.gs). '' = fine */
-const addrProblem = (a, c, z, at = '') => { [a, c, z] = [a, c, z].map(x => String(x || '').trim()); if (!a && !c && !z) return '';
-  return a.length < 5 ? at + 'Enter the full billing address, or leave all three address boxes empty.' : c.length < 2 ? at + 'Enter the city of the billing address.' : /^\d{4}$/.test(z) ? '' : at + 'Postal code must be 4 digits (e.g. 4100).'; };
+/** Billing address of a ChatGPT or Claude order (no other product asks for one). '' = fine */
+const addrProblem = (a, c, z, at = '') => { [a, c, z] = [a, c, z].map(x => String(x || '').trim());
+  return a.length < 5 ? at + 'Enter the full billing address.' : c.length < 2 ? at + 'Enter the city of the billing address.' : /^\d{4}$/.test(z) ? '' : at + 'Postal code must be 4 digits (e.g. 4100).'; };
 /** Street, city, postal code. name(key) gives each input its name or its value and onChange. */
-const AddressFields = ({ id = 'ad', name, auto }) => <>
-  <div className="field"><label htmlFor={id + 'A'}>Address</label><input id={id + 'A'} {...name('address')} autoComplete={auto ? 'street-address' : 'off'} placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+const AddressFields = ({ id, name, label = 'Billing address', req = true }) => <>
+  <div className="field"><label htmlFor={id + 'A'}>{label}{req && <span className="req"> *</span>}</label><input id={id + 'A'} {...name('address')} autoComplete="off" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
   <div className="grid g2">
-    <div className="field"><label htmlFor={id + 'C'}>City</label><input id={id + 'C'} {...name('city')} autoComplete={auto ? 'address-level2' : 'off'} placeholder="e.g. Chattogram" /></div>
-    <div className="field"><label htmlFor={id + 'P'}>Postal code</label><input id={id + 'P'} {...name('postalCode')} inputMode="numeric" maxLength={4} autoComplete={auto ? 'postal-code' : 'off'} placeholder="e.g. 4100" /></div>
+    <div className="field"><label htmlFor={id + 'C'}>City{req && <span className="req"> *</span>}</label><input id={id + 'C'} {...name('city')} autoComplete="off" placeholder="e.g. Chattogram" /></div>
+    <div className="field"><label htmlFor={id + 'P'}>Postal code{req && <span className="req"> *</span>}</label><input id={id + 'P'} {...name('pc')} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="e.g. 4100" /></div>
   </div></>;
+/** At company sign-up the address may be left out, but not half filled (optAddress_ in Code.gs) */
+const optAddrProblem = (x, at = '') => x.address.trim() || x.city.trim() || x.pc.trim() ? addrProblem(x.address, x.city, x.pc, at) && addrProblem(x.address, x.city, x.pc, at).replace(/billing address\.$/, 'billing address, or leave all three address boxes empty.') : '';
+const CO_BILL = [['same', 'Same Company Billing Address'], ['own', 'Individual Billing Address']];   // the user's words
+const pcOnly = (k, v) => k === 'pc' ? v.replace(/\D/g, '').slice(0, 4) : v;
 /** Register a company: details only. Products come after, on the screen that shows its CID. */
 function CompanyRegister({ onSaved, onLogin }) {
-  const blank = () => ({ id: Math.random().toString(36).slice(2), email: '', address: '', city: '', postalCode: '' });
-  const [f, setF] = useState({ name: '', repName: '', whatsapp: '' }), [pass, setPass] = useState('');
-  const [role, setRole] = useState(''), [roleText, setRoleText] = useState('');
-  const [bill, setBill] = useState('same'), [shared, setShared] = useState(blank), [accs, setAccs] = useState(() => [blank()]);
+  const blank = () => ({ id: Math.random().toString(36).slice(2), email: '', address: '', city: '', pc: '' });
+  const [bill, setBill] = useState('same'), [shared, setShared] = useState(blank);
+  const [f, setF] = useState({ name: '', repName: '', whatsapp: '', jobRole: '' }), [pass, setPass] = useState('');
+  const [accs, setAccs] = useState(() => [blank()]);
   const [err, setErr] = useState(''), [existing, setExisting] = useState(false), [busyNow, setBusy] = useState(false);
   const on = k => ({ value: f[k], onChange: e => { setF(s => ({ ...s, [k]: e.target.value })); setErr(''); } });
   const setAcc = (id, k, v) => { setAccs(s => s.map(a => a.id === id ? { ...a, [k]: v } : a)); setErr(''); };
-  const digits = (k, v) => k === 'postalCode' ? v.replace(/\D/g, '').slice(0, 4) : v;
   const add = () => { const a = blank(); setAccs(s => s.concat(a)); setTimeout(() => { const x = document.getElementById('crE' + a.id); if (x) x.focus(); }, 30); };
-  const pickBill = v => { setBill(v); if (v === 'own') setAccs(s => s.map(a => a.address || a.city || a.postalCode ? a : { ...a, address: shared.address, city: shared.city, postalCode: shared.postalCode })); };
   const submit = async e => {
     e.preventDefault(); if (busyNow) return;
-    const jobRole = role === 'Other' ? roleText.trim() : role, mails = accs.map(a => a.email.trim().toLowerCase());
-    const bad = jobRole.length < 2 ? (role === 'Other' ? 'Type your job role.' : 'Choose your job role.')
+    const jobRole = f.jobRole.trim().replace(/\s+/g, ' '), mails = accs.map(a => a.email.trim().toLowerCase());
+    const bad = jobRole.length < 2 ? 'Type the representative\'s designation.'
       : pass.length < 8 ? 'Choose a password with at least 8 characters.'
       : mails.some((x, i) => mails.indexOf(x) < i) ? 'The same email is entered twice.'
-      : bill === 'same' ? addrProblem(shared.address, shared.city, shared.postalCode) : accs.map((a, i) => addrProblem(a.address, a.city, a.postalCode, `Account ${i + 1}: `)).find(Boolean) || '';
+      : bill === 'same' ? optAddrProblem(shared) : accs.map((a, i) => optAddrProblem(a, `Account ${i + 1}: `)).find(Boolean) || '';
     if (bad) { setErr(bad); return; }
     setErr(''); setExisting(false); setBusy(true);
     try {
-      const ad = a => ({ address: a.address, city: a.city, postalCode: a.postalCode });
+      const ad = a => ({ address: a.address, city: a.city, postalCode: a.pc });
       const r = await run('registerCustomer', { type: 'Company', name: f.name, repName: f.repName, whatsapp: f.whatsapp, email: mails[0], password: pass, jobRole, billingMode: bill, billing: ad(shared),
         accounts: accs.map((a, i) => ({ email: mails[i], ...(bill === 'own' ? ad(a) : {}) })) });
       if (r.existing) { setExisting(true); return; }
-      onSaved(r, { role, roleText });
+      const known = JOB_ROLE_OPTIONS.find(o => o.value !== 'Other' && o.value.toLowerCase() === jobRole.toLowerCase());   // the order page asks for the same thing: filled in there
+      onSaved(r, known ? { role: known.value, roleText: '' } : { role: 'Other', roleText: jobRole });
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (<>
@@ -1653,24 +1657,18 @@ function CompanyRegister({ onSaved, onLogin }) {
           <div className="field"><label htmlFor="crR">Representative name <span className="req">*</span></label><input id="crR" required autoComplete="name" placeholder="e.g. Tahasin Kabir" {...on('repName')} /></div>
           <div className="field"><label htmlFor="crW">Representative WhatsApp <span className="req">*</span></label><input id="crW" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" {...on('whatsapp')} /></div>
         </div>
+        <div className="field"><label htmlFor="crD">Representative designation <span className="req">*</span></label><input id="crD" required maxLength={60} autoComplete="organization-title" placeholder="e.g. Manager, People Team" {...on('jobRole')} /></div>
         <PwField id="crPw" name="password" label="Password" req value={pass} onChange={v => { setPass(v); setErr(''); }} auto="new-password" hint={PW_RULE + ' You log in with it and your phone number or CID.'} />
-      </fieldset>
-      <fieldset className="fs" disabled={busyNow}><legend id="crRoleL"><span>Your job role <span className="req">*</span></span></legend>
-        <div className="occ occ-2 occ-bare" role="radiogroup" aria-labelledby="crRoleL" aria-required="true">
-          {JOB_ROLE_OPTIONS.map(o => <RadioCard key={o.value} name="crRole" o={o} on={role === o.value} onPick={v => { setRole(v); setErr(''); }} required />)}</div>
-        {role === 'Other' && <div className="field"><label htmlFor="crRT">Type your job role <span className="req">*</span></label>
-          <input id="crRT" value={roleText} onChange={e => { setRoleText(e.target.value); setErr(''); }} maxLength={60} autoComplete="organization-title" placeholder="e.g. Marketing Manager" /></div>}
       </fieldset>
       <fieldset className="fs" disabled={busyNow}><legend>Accounts</legend>
         <div className="muted small">One email per account. Each one gets its own Sub-CID.</div>
-        <div className="field"><label>Billing address <span className="muted">(optional, only ChatGPT and Claude need it)</span></label>
-          <Pick2 label="Billing address" value={bill} onChange={pickBill} options={[['same', 'Same Billing Address'], ['own', 'Individual Billing Address']]} /></div>
-        {bill === 'same' && <div className="co-acct cr-acct"><AddressFields id="crS" name={k => ({ value: shared[k], onChange: e => { const v = digits(k, e.target.value); setShared(s => ({ ...s, [k]: v })); setErr(''); } })} /></div>}
-        {accs.map((a, i) => <div className="co-acct cr-acct" key={a.id}>
-          <div className="field"><label htmlFor={'crE' + a.id}>Account {i + 1} email <span className="req">*</span></label>
+        <div className="field"><label>Company Billing Address <span className="muted">(optional, only ChatGPT and Claude need it — used as the company's official billing address)</span></label>
+          <Pick2 label="Company Billing Address" value={bill} onChange={v => { setBill(v); setErr(''); }} options={CO_BILL} /></div>
+        {bill === 'same' && <div className="co-acct cr-acct"><AddressFields id="crS" label="Company Billing Address" req={false} name={k => ({ value: shared[k], onChange: e => { const v = pcOnly(k, e.target.value); setShared(x => ({ ...x, [k]: v })); setErr(''); } })} /></div>}
+        {accs.map((a, i) => <div className="co-acct cr-acct" key={a.id}><div className="field"><label htmlFor={'crE' + a.id}>Account {i + 1} email <span className="req">*</span></label>
             <div className="co-em"><input id={'crE' + a.id} type="email" required autoComplete="off" value={a.email} onChange={e => setAcc(a.id, 'email', e.target.value)} placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} />
               {accs.length > 1 && <button type="button" className="co-em-x" onClick={() => setAccs(s => s.filter(x => x.id !== a.id))} aria-label={'Remove account ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>}</div></div>
-          {bill === 'own' && <AddressFields id={'crA' + a.id} name={k => ({ value: a[k], onChange: e => setAcc(a.id, k, digits(k, e.target.value)) })} />}</div>)}
+          {bill === 'own' && <AddressFields id={'crA' + a.id} req={false} name={k => ({ value: a[k], onChange: e => setAcc(a.id, k, pcOnly(k, e.target.value)) })} />}</div>)}
         {accs.length < 50 && <button type="button" className="co-add" onClick={add}><Ico d={I.plus} size={16} sw={2} />Add account</button>}
       </fieldset>
       <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
@@ -1756,6 +1754,7 @@ function CompanyForm({ onIssue, start }) {
   const newRow = () => ({ id: Math.random().toString(36).slice(2), v: '', address: '', city: '', pc: '' });
   const [rows, setRows] = useState(() => [newRow()]);   // email boxes; only the first `qty` are shown and sent, the rest come back when the quantity goes up again
   const [want, setWant] = useState(1);
+  const [bill, setBill] = useState('same'), [shared, setShared] = useState(newRow), [other, setOther] = useState(false);   // ChatGPT / Claude: one billing address for the whole order, or one per email
   const prods = co ? co.products : [];
   const prod = prods.find(p => p.key === prodKey) || prods[0];
   const plan = prod && (prod.plans.find(p => p.key === planKey) || prod.plans[0]);
@@ -1768,6 +1767,7 @@ function CompanyForm({ onIssue, start }) {
   const setRow = (id, v, k = 'v') => setRows(r => r.map(x => x.id === id ? { ...x, [k]: v } : x));
   const addRow = () => { if (shown.length >= MAX_SEATS) return; if (shown.length >= count) setWant(count + 1); setRows(r => r.slice(0, count).concat(newRow())); setTimeout(() => { const l = document.querySelectorAll('.co-em input'); l.length && l[l.length - 1].focus(); }, 30); };
   const delRow = id => setRows(r => r.length > 1 ? r.filter(x => x.id !== id) : [newRow()]);
+  const useSaved = !!(co && co.savedAddress) && !other;   // the company already has its billing address: used as it is, never shown here (anyone with the CID can open this page)
   const sub = plan ? plan.price * count : 0;
   const fee = method === 'MFS' ? round2(sub * MFS_FEE) : 0, total = round2(sub + fee);
   const unit = plan && plan.perSeat ? 'seat' : 'account';
@@ -1779,13 +1779,13 @@ function CompanyForm({ onIssue, start }) {
     e.preventDefault();
     if (co) return;
     const v = qRef.current.value.trim();
-    if (!v) { setFindErr('Enter your company CID or phone number.'); qRef.current.focus(); return; }
+    if (!v) { setFindErr('Enter your company CID, phone number or email.'); qRef.current.focus(); return; }
     const n = ++findSeq.current;
     setFindErr(''); setFinding(true);
     try {
       const c = await run('lookupCompany', v);
       if (n !== findSeq.current) return;   // the number was edited while we were looking
-      if (c.cid !== lastCid.current) { setRows([newRow()]); setWant(1); setMethod(''); setPay(''); setProdKey('claude'); setPlanKey('pro'); }   // another company: start clean on Claude · Pro
+      if (c.cid !== lastCid.current) { setRows([newRow()]); setShared(newRow()); setBill('same'); setOther(false); setWant(1); setMethod(''); setPay(''); setProdKey('claude'); setPlanKey('pro'); }   // another company: start clean on Claude · Pro
       lastCid.current = c.cid; setCo(c);
     } catch (x) { if (n === findSeq.current) { setFindErr(errMsg(x)); qRef.current.focus(); } }
     finally { if (n === findSeq.current) setFinding(false); }
@@ -1797,22 +1797,23 @@ function CompanyForm({ onIssue, start }) {
     if (jobRole.length < 2) { setErr('Type your job role in step 2.'); roleRef.current && roleRef.current.focus(); return; }
     if (!plan || plan.ask) { setErr('Choose a plan with a fixed price.'); return; }
     const filled = shown.filter(x => x.v.trim()), emails = filled.map(x => x.v.trim().toLowerCase());   // empty boxes = emails to come
-    if (shown.some(x => !x.v.trim() && (x.address.trim() || x.city.trim() || x.pc.trim()))) { setErr('An address is filled in without its email. Add the email, or clear the address to send both later.'); return; }
+    if (prod.address && bill === 'own' && shown.some(x => !x.v.trim() && (x.address.trim() || x.city.trim() || x.pc.trim()))) { setErr('An address is filled in without its email. Add the email, or clear the address to send both later.'); return; }
     const wrong = emails.find(x => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)); if (wrong) { setErr(`${wrong} is not a valid email.`); return; }
     if (new Set(emails).size < emails.length) { setErr('The same email is entered twice.'); return; }
-    if (prod.address) for (const x of filled) {
-      const em = x.v.trim();
-      if (x.address.trim().length < 5) { setErr(`Enter the billing address for ${em}.`); return; }
-      if (x.city.trim().length < 2) { setErr(`Enter the city for ${em}.`); return; }
-      if (!/^\d{4}$/.test(x.pc.trim())) { setErr(`Postal code for ${em} must be 4 digits (e.g. 4100).`); return; }
+    if (prod.address) {
+      const bad = bill === 'same' ? !useSaved && addrProblem(shared.address, shared.city, shared.pc)
+        : !filled.length ? 'Add at least one email with its billing address, or choose Same Company Billing Address.'
+        : filled.map(x => addrProblem(x.address, x.city, x.pc, x.v.trim() + ': ')).find(Boolean) || '';
+      if (bad) { setErr(bad); return; }
     }
     if (!method) { setErr('Choose a payment method: Bank or MFS.'); return; }
     if (!pay) { setErr('Choose the payment status: Paid or Unpaid.'); return; }
     setErr(''); setSent(null); setBusy(true);
     try {
-      const accounts = filled.map(x => prod.address ? { email: x.v.trim().toLowerCase(), address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() } : { email: x.v.trim().toLowerCase() });
-      const r = await run('submitCompanyRequest', { company: co.cid, jobRole, product: prod.key, plan: plan.key, qty: count, accounts, method, paymentStatus: pay });
-      setCo(c => c && ({ ...c, history: (r.entries || []).map(x => ({ ...x, fresh: true })).concat(c.history) }));
+      const at = x => ({ address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() });
+      const accounts = filled.map(x => ({ email: x.v.trim().toLowerCase(), ...(prod.address && !(bill === 'same' && useSaved) ? at(bill === 'same' ? shared : x) : {}) }));
+      const r = await run('submitCompanyRequest', { company: co.cid, jobRole, product: prod.key, plan: plan.key, qty: count, accounts, ...(prod.address && bill === 'same' ? useSaved ? { billingSaved: true } : { billing: at(shared) } : {}), method, paymentStatus: pay });
+      setCo(c => c && ({ ...c, savedAddress: c.savedAddress || !!r.savedAddress, history: (r.entries || []).map(x => ({ ...x, fresh: true })).concat(c.history) }));
       setSent(r); setMethod(''); setPay(''); setRows(Array.from({ length: Math.min(minN, SLOTS) }, newRow)); setWant(minN);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
@@ -1824,12 +1825,12 @@ function CompanyForm({ onIssue, start }) {
       <div className="co-main">
         <form className="vform" onSubmit={find}>
           <fieldset className="fs"><legend><span className="vstep">1</span>Company lookup</legend>
-            <div className="field"><label htmlFor="coQ">Company CID or Phone Number <span className="req">*</span></label>
-              <div className="co-find"><input id="coQ" ref={qRef} defaultValue={start ? start.cid : ''} autoComplete="off" placeholder="e.g. CID-2603D or 017XXXXXXXX" disabled={busyNow}
+            <div className="field"><label htmlFor="coQ">Company CID, Phone Number or Email <span className="req">*</span></label>
+              <div className="co-find"><input id="coQ" ref={qRef} defaultValue={start ? start.cid : ''} autoComplete="off" placeholder="CID-2603D, 017… or email" disabled={busyNow}
                   aria-invalid={!!findErr} aria-describedby={findErr ? 'coErr' : undefined} onChange={() => { if (co || findErr || finding) unverify(); }} />
                 {co ? <Button key="change" type="button" size="lg" disabled={busyNow} onClick={change}>Change</Button>
                   : <Button key="find" type="submit" size="lg" loading={finding}>Find</Button>}</div>
-              <div className="muted small">CID- in any case, or 01…, 8801… and +8801… phone numbers.</div></div>
+              <div className="muted small">Your CID, a phone number (01…, 8801… or +8801…), or any email saved for your company.</div></div>
             {findErr && <div className="msg err" id="coErr" role="alert">{findErr}</div>}
             {co && <div className="co-card" role="status">
               <div><b>{co.name}</b><div className="muted small"><span className="mono">{co.cid}</span>{co.phone ? ' · ' + co.phone : ''}</div></div>
@@ -1858,23 +1859,22 @@ function CompanyForm({ onIssue, start }) {
             <CoDetails prod={prod} plan={plan} count={count} fee={fee} total={total} cid={co.cid} />
             {!plan.ask && <div className="seatrow co-qty"><div><div className="flabel">Quantity</div><div className="muted small">{count} × {money(plan.price)}{plan.perSeat ? ` · seats, min. ${minN}` : ''}</div></div>
               <QtyStepper min={minN} value={count} onChange={setQty} disabled={busyNow} /></div>}
+            {!plan.ask && prod.address && <div className="field"><label>Company Billing Address <span className="muted">({prod.name} needs it on the invoice)</span></label>
+              <Pick2 label="Company Billing Address" value={bill} onChange={v => { setBill(v); setErr(''); }} options={CO_BILL} />
+              {bill === 'same' && co.savedAddress && <div className="muted small co-saved">{useSaved ? 'The address saved for your company is used. ' : ''}<button type="button" className="linkbtn" onClick={() => { setOther(v => !v); setErr(''); }}>{useSaved ? 'Use another address for this order' : 'Use the saved address'}</button></div>}
+              {bill === 'same' && !useSaved && <div className="co-acct cr-acct co-same"><AddressFields id="coS" label="Company Billing Address" name={k => ({ value: shared[k], onChange: e => { const v = pcOnly(k, e.target.value); setShared(x => ({ ...x, [k]: v })); setErr(''); } })} /></div>}</div>}
             {!plan.ask && <div className="field"><label htmlFor={'cEm' + rows[0].id}>{plan && plan.perSeat ? 'Seat emails' : 'Account emails'} <span className="muted">(optional)</span></label>
-              <div className={'co-ems' + (prod.address ? ' with-addr' : '')}>{shown.map((x, i) => <div className="co-acct" key={x.id}>
+              <div className={'co-ems' + (prod.address && bill === 'own' ? ' with-addr' : '')}>{shown.map((x, i) => <div className="co-acct" key={x.id}>
                 <div className="co-em">
                   <span className="co-em-n">{i + 1}</span>
                   <input id={'cEm' + x.id} type="email" value={x.v} onChange={e => setRow(x.id, e.target.value)} autoComplete="off" placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} aria-label={'Email ' + (i + 1)} />
                   <button type="button" className="co-em-x" onClick={() => delRow(x.id)} disabled={rows.length < 2 && !x.v} aria-label={'Remove email ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>
                 </div>
-                {prod.address && (i === 0 || x.v || x.address || x.city || x.pc) && <div className="co-addr">
-                  <div className="field"><label htmlFor={'cA' + x.id}>Billing address <span className="req">*</span></label>
-                    <input id={'cA' + x.id} value={x.address} onChange={e => setRow(x.id, e.target.value, 'address')} autoComplete="off" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
-                  <div className="grid g2">
-                    <div className="field"><label htmlFor={'cC' + x.id}>City <span className="req">*</span></label><input id={'cC' + x.id} value={x.city} onChange={e => setRow(x.id, e.target.value, 'city')} autoComplete="off" placeholder="e.g. Chattogram" /></div>
-                    <div className="field"><label htmlFor={'cP' + x.id}>Postal code <span className="req">*</span></label><input id={'cP' + x.id} value={x.pc} onChange={e => setRow(x.id, e.target.value.replace(/\D/g, '').slice(0, 4), 'pc')} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="e.g. 4100" /></div>
-                  </div></div>}
+                {prod.address && bill === 'own' && (i === 0 || x.v || x.address || x.city || x.pc) && <div className="co-addr">
+                  <AddressFields id={'cA' + x.id} name={k => ({ value: x[k], onChange: e => { setRow(x.id, pcOnly(k, e.target.value), k); setErr(''); } })} /></div>}
               </div>)}</div>
               <button type="button" className="co-add" onClick={addRow}><Ico d={I.plus} size={16} sw={2} />Add email</button>
-              <div className="muted small">{shown.filter(x => x.v.trim()).length} of {count} added. You can send the remaining emails later.{prod.address ? ' Each email needs its own billing address.' : ''}</div></div>}
+              <div className="muted small">{shown.filter(x => x.v.trim()).length} of {count} added. You can send the remaining emails later.{prod.address && bill === 'own' ? ' Each email needs its own billing address.' : ''}</div></div>}
           </fieldset>
           {!plan.ask && <><fieldset className="fs" disabled={busyNow}><legend><span className="vstep">4</span>Payment</legend>
             <div className="grid g2">

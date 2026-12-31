@@ -1610,13 +1610,13 @@
         <div class="row">${contactBtns(c, 'Hi ' + c.name + ', ')}${c.email ? `<button class="btn ghost sm" id="cvMail">Email</button>` : ''}${c.whatsapp ? (issChatsOf(c.whatsapp).length ? issChatsOf(c.whatsapp) : [null]).map((x, i) => `<button class="btn ghost sm cv-chat" data-cvchat="${x ? esc(x.id) : ''}">${ICON_CHAT}Personal chat${i ? ' ' + (i + 1) : ''}${x && x.unreadN ? `<span class="badge b-Unpaid" title="${x.unreadN} unread">${x.unreadN}</span>` : ''}</button>`).join('') : ''}<button class="btn ghost sm" id="cvPwLink">Send password link</button><button class="btn ghost sm" id="cvEdit">Edit customer</button><button class="btn ghost sm" id="cvReq">+ Request</button><button class="btn sm" id="cvInv">Create invoice</button><button class="btn ghost sm icon-only cv-x" data-close aria-label="Close" data-tip="Close (Esc)">${ICON_XS}</button></div></div>
       <div class="item" style="margin-top:14px"><b>${isCo ? 'Company details' : 'Customer details'}</b>
         <div class="grid g3" style="margin-top:10px">
-          ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) + f('Job role', esc(c.jobRole)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
+          ${isCo ? f('Company name', esc(c.name)) + f('Representative', esc(c.repName)) + f('Designation', esc(c.jobRole)) : f('Full name', esc(c.name)) + f('Gender', esc(c.gender)) + f('Occupation', esc(c.occupation))}
           ${f('Type', esc(c.type || 'Individual'))}
           ${f('WhatsApp', c.whatsapp ? `<span class="cp">+${esc(String(c.whatsapp).replace(/^\+/, ''))}${copyBtn('0' + String(c.whatsapp).slice(-10), 'number')}</span>` : '')}
           ${f('Messenger', msgrUrl(c.messenger) ? `<span class="cp"><a href="${esc(msgrUrl(c.messenger))}" target="_blank" rel="noopener">${esc(msgrHandle(c.messenger))}</a>${copyIcon(msgrUrl(c.messenger), 'Messenger link')}</span>` : '')}
           ${f('Email', c.email ? `<span class="cp">${esc(c.email)}${copyBtn(c.email, 'email')}</span>` : '')}
           ${f('Plan wanted', esc(c.product))}
-          ${f('Billing address', esc(addr))}
+          ${f(isCo ? 'Company Billing Address' : 'Billing address', esc(addr))}
           ${f('Last order', esc(dLong(c.lastPurchase) || c.lastPurchase))}
           ${f('Password', '<span id="cvPw">…</span>')}
           ${c.notes ? f('Notes', esc(c.notes)) : ''}
@@ -1745,10 +1745,10 @@
     const adKey = a => [a.address, a.city, a.postalCode].map(x => String(x || '').trim()).join('|'), hasAd = a => adKey(a) !== '||';
     const adOf = a => ({ address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' });
     let mode = new Set(accounts.filter(hasAd).map(adKey)).size > 1 ? 'own' : 'same';
-    const shared = mode === 'same' ? adOf(accounts.find(hasAd) || {}) : adOf({});
+    const shared = mode === 'same' ? adOf(accounts.find(hasAd) || { address: noNeed(c.address), city: noNeed(c.city), postalCode: noNeed(c.postalCode) }) : adOf({});
     accounts.forEach(a => { a.own = mode === 'own' && hasAd(a); });
-    const addrOpt = isNew || !prodStr, star = addrOpt ? '' : ' *';   // no product yet: a billing address is welcome, not required
-    const addrFields = (at, a) => `<div class="field"><label>Billing Address${star || ' <span class="muted">(optional)</span>'}</label><input data-${at}="address" value="${esc(a.address)}" placeholder="House 12, Road 3, Agrabad" aria-label="Billing address"></div>
+    const star = !isNew && isCo && needAddr(prodStr) ? ' *' : '';
+    const addrFields = (at, a) => `<div class="field"><label>${at === 'sh' ? 'Company Billing Address' : 'Billing Address'}${star}</label><input data-${at}="address" value="${esc(a.address)}" placeholder="e.g. House 12, Road 3, Agrabad" aria-label="${at === 'sh' ? 'Company billing address' : 'Billing address'}"></div>
         <div class="grid g2"><div class="field"><label>City${star}</label><input data-${at}="city" value="${esc(a.city)}" placeholder="Chattogram" aria-label="City"></div>
           <div class="field"><label>Postal Code${star}</label><input data-${at}="postalCode" value="${esc(a.postalCode)}" placeholder="4100" inputmode="numeric" maxlength="4" aria-label="Postal code"></div></div>`;
     const m = modal(`<h3>${isNew ? 'Add customer' : 'Edit ' + esc(c.cid)}</h3>
@@ -1766,7 +1766,7 @@
             <div class="field"><label>Email *</label><input name="email" type="email" value="${esc(isCo ? '' : c.email)}" placeholder="tahasinkabir@gmail.com"></div>
           </div>
           <div id="addrWrap" class="hidden item">
-            <div class="muted" style="font-size:12px;margin-bottom:8px">${isNew ? 'Optional now. ' : ''}Billing address is needed for ChatGPT / Claude only.</div>
+            <div class="muted" style="font-size:12px;margin-bottom:8px">Billing address is needed for ChatGPT / Claude only.</div>
             <div class="field"><label>Billing address</label><input name="address" value="${esc(isCo ? '' : noNeed(c.address))}" placeholder="House 12, Road 3, Agrabad"></div>
             <div class="grid g2">
               <div class="field"><label>City</label><input name="city" value="${esc(isCo ? '' : noNeed(c.city))}" placeholder="Chattogram"></div>
@@ -1793,12 +1793,13 @@
             <div class="field"><label>Representative name *</label><input name="repName" value="${esc(c.repName)}" placeholder="Tahasin Kabir"></div>
             <div class="field"><label>Representative WhatsApp <span class="muted">(optional)</span></label><input name="repPhone" value="${esc(isCo ? c.whatsapp : '')}" placeholder="01766968514" inputmode="tel"></div>
           </div>
-          ${radioCards('jobRole', 'Representative job role', JOB_ROLE_OPTIONS, !c.jobRole || JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? c.jobRole : 'Other', 'occ-2')}
-          <div class="field" id="jobOtherWrap"><label for="jobOther">Type the job role</label><input name="jobRoleOther" id="jobOther" maxlength="60" value="${esc(JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? '' : c.jobRole)}" placeholder="e.g. Marketing Manager"></div>
+          ${radioCards('jobRole', 'Representative designation', JOB_ROLE_OPTIONS, !c.jobRole || JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? c.jobRole : 'Other', 'occ-2')}
+          <div class="field" id="jobOtherWrap"><label for="jobOther">Type the designation</label><input name="jobRoleOther" id="jobOther" maxlength="60" value="${esc(JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? '' : c.jobRole)}" placeholder="e.g. Manager, People Team"></div>
           <div class="row between" style="margin:4px 0 8px"><label style="margin:0" id="accL">Accounts <span class="muted">· one per email</span></label>
             <span class="muted" style="font-size:12px">Main CID <b class="mono">${esc(mainCid)}</b>${isNew ? ' (assigned on save)' : ''}</span></div>
           <div id="coBilling">
-            <div class="seg seg-2 co-mode" id="coMode" role="group" aria-label="Billing address"><button type="button" data-bm="same">Same Billing Address</button><button type="button" data-bm="own">Individual Billing Address</button></div>
+            <label>Company Billing Address <span class="muted">(optional, only ChatGPT and Claude need it — used as the company's official billing address)</span></label>
+            <div class="seg seg-2 co-mode" id="coMode" role="group" aria-label="Company Billing Address"><button type="button" data-bm="same">Same Company Billing Address</button><button type="button" data-bm="own">Individual Billing Address</button></div>
             <div class="acc-card" id="coShared"><div class="muted co-note">Used for every account below.</div>${addrFields('sh', shared)}</div>
           </div>
           <div id="accList"></div>
@@ -1826,7 +1827,8 @@
         <div id="custMsg"></div>
       </form>`);
     const coPlan = () => $('#coPlan', m).value, coIsCustom = () => coPlan() === '__custom';
-    const coShowAddr = () => coIsCustom() ? billingOn : !coPlan() || needAddr(coPlan());
+    const hadAddr = !isNew && !!noNeed(c.address);   // individuals: a billing address belongs to ChatGPT / Claude orders, so it shows for those plans or when one is saved
+    const coShowAddr = () => coIsCustom() ? billingOn : true;
     const readAccounts = () => {
       $$('#accList [data-ai]', m).forEach(card => { const a = accounts[+card.dataset.ai];
         $$('[data-ak]', card).forEach(i => { if (i.dataset.ak !== 'email' && a[i.dataset.ak] !== i.value) a.own = true; a[i.dataset.ak] = i.value; }); });
@@ -1920,7 +1922,7 @@
       $('#indWrap', m).classList.toggle('hidden', type !== 'Individual');
       $('#indPlan', m).classList.toggle('hidden', isNew || type !== 'Individual');
       $('#coWrap', m).classList.toggle('hidden', type !== 'Company');
-      $('#addrWrap', m).classList.toggle('hidden', !!$('#cProd', m).value && !needAddr($('#cProd', m).value));
+      $('#addrWrap', m).classList.toggle('hidden', !($('#cProd', m).value ? needAddr($('#cProd', m).value) : hadAddr));
       $('#coCustom', m).classList.toggle('hidden', !coIsCustom());
       $('#indMs', m).classList.toggle('hidden', type !== 'Individual');
       $('#contactNote', m).textContent = type === 'Company' ? 'WhatsApp button appears only if a WhatsApp contact is saved here.' : 'WhatsApp and Messenger buttons appear only for the contacts you save here.';
@@ -2062,7 +2064,8 @@
   const joinBill = it => [it.billStreet, it.billCity, it.billPostal].map(x => String(x || '').trim()).filter(Boolean).join(', ');
   function fillBilling(it, cid){
     if (it.billStreet || it.billCity || it.billPostal) return;
-    const c = cid ? findCust(cid) : null, ok = x => { x = String(x || '').trim(); return x && !/^no need$/i.test(x) ? x : ''; };
+    const co = cid ? findCust(cid) : null, em = String((it.emails || [])[0] || '').toLowerCase();
+    const c = co && co.type === 'Company' && em && accountsOf(co).find(a => a.address && String(a.email).toLowerCase() === em) || co, ok = x => { x = String(x || '').trim(); return x && !/^no need$/i.test(x) ? x : ''; };
     if (c) { it.billStreet = ok(c.address); it.billCity = ok(c.city); it.billPostal = ok(c.postalCode); }
     else if (it.billingAddress) it.billStreet = it.billingAddress;
     it.billingAddress = joinBill(it);

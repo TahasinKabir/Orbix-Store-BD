@@ -689,7 +689,8 @@
     /* Company portal: 2 columns ~62/38, flat cards, 1px hairlines; stacks on phones */
     .copage{max-width:1120px}
     .card .co-modes{display:flex;width:fit-content;max-width:100%;margin-top:-8px;--lg-tab-width:170px} @media(max-width:560px){.card .co-modes{--lg-tab-width:calc((100vw - 112px) / 2)}}
-    .cr-acct{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px} .cr-acct .field:last-child,.cr-acct>.grid:last-child .field:last-child{margin-bottom:0} @media(min-width:561px){.cr-acct>.grid:last-child .field{margin-bottom:0}} .vform .cr-acct~.co-add{margin-bottom:12px}
+    @media(max-width:560px){.vform .gpick button{height:auto;min-height:46px;padding:8px 6px;font-size:14px;line-height:1.3}}
+    .co-same{margin:10px 0 0} .co-saved{margin-top:8px} .cr-acct{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px} .cr-acct .field:last-child,.cr-acct>.grid:last-child .field:last-child{margin-bottom:0} @media(min-width:561px){.cr-acct>.grid:last-child .field{margin-bottom:0}} .vform .cr-acct~.co-add{margin-bottom:12px}
     /* Registration → next step: 160 ms out, 160 ms in, opacity and transform only */
     .reg-out{opacity:0;transform:translateY(-6px) scale(.99);transition:opacity .16s ease-in,transform .16s ease-in;pointer-events:none}
     .reg-in{animation:regIn .16s cubic-bezier(.16,1,.3,1) both} @keyframes regIn{from{opacity:0;transform:translateY(8px) scale(.99)}}

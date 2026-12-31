@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.29';
+const SERVER_VERSION = '4.30';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -479,7 +479,7 @@ function optAddress_(f, at) {
 /** Store sign-up of a company: account only, products come after. form = { name, repName, whatsapp, jobRole, billingMode, billing, accounts: [{ email, address… }] }.
  *  A phone or email already in use gets the same short answer as a personal sign-up and nothing else, so it says nothing about a saved company. */
 function registerCompany_(form) {
-  const role = jobRole_(form.jobRole) || fail_('Choose your job role.');
+  const role = jobRole_(form.jobRole) || fail_("Type the representative's designation.");
   const list = Array.from(form.accounts || []).map(function (a) { return a || {}; });
   if (list.length > 50) throw new Error('Up to 50 accounts at sign-up. Add the rest with your orders.');
   const co = companyOrder_({ type: 'Company', accounts: list, billingMode: form.billingMode, billing: form.billing }, '', null);
@@ -950,7 +950,7 @@ function companyOrder_(form, productName, existing) {
   if (custom && clean_(String(productName).replace(/^Custom\s*—\s*/, '')).length < 2) throw new Error('Write the custom plan name.');
   const url = String(form.customUrl || '').trim();
   if (custom && url && !/^https?:\/\//i.test(url)) throw new Error('Custom plan URL must start with http:// or https://');
-  const withAddress = custom ? !!form.billingOn : needsAddress_(productName), optional = !custom && !productName;   // no product picked yet: an address may be given, but isn't asked for
+  const withAddress = custom ? !!form.billingOn : needsAddress_(productName), optional = !custom && !withAddress;   // other products, or none picked yet: the company's billing address may be given, but isn't needed
   // 'same' = one address for every account; otherwise each account carries its own
   const same = form.billingMode === 'same', shared = form.billing || {};
   const seen = {};
@@ -1102,7 +1102,7 @@ function adminCreateInvoice(token, b) {
     // Billing address saved on the line (Claude / GPT…); falls back to the customer's saved address
     const billParts = [it.billStreet, it.billCity, it.billPostal].map(clean_).filter(String);
     let billingAddress = billParts.length ? billParts.join(', ') : clean_(it.billingAddress);
-    if (!billingAddress && needsAddress_(service)) {
+    if (!billingAddress && (needsAddress_(service) || String(customer.type) === 'Company')) {   // a company's billing address is on every invoice made for it
       const ca = [customer.address, customer.city, customer.postalCode].map(clean_).filter(function (x) { return x && x !== cfg_().ADDRESS_NOT_NEEDED; }).join(', ');
       if (ca.length >= 5) billingAddress = ca;
     }
@@ -2923,9 +2923,23 @@ function vendorEmail_(res, v) {
  * (product Claude, invoiceRequired false: no invoice is made or emailed) and the email is added to the company's
  * account cards with the next Sub-CID, so it shows in Customers too.
  */
+/** Any email of the company finds it: the contact email or one of its accounts. Same view and same login rule as a CID or phone search.
+ *  An email of a personal account gets the plain "not found", so this search says nothing about it. */
+function companyByEmail_(email) {
+  if (!EMAIL_RX_.test(email)) throw new Error('Enter a valid email address.');
+  const hits = readRows_(SHEETS.CUSTOMERS).filter(function (c) {
+    return String(c.type) === 'Company' && (String(c.email || '') + ',' + String(c.emails || '') + ',' + companyAccounts_(c).map(function (a) { return a.email; }).join(',')).toLowerCase().split(/[\s,;]+/).indexOf(email) >= 0;
+  });
+  if (!hits.length) throw new Error('No company found with that email. Check it or ask us on WhatsApp.');
+  const mine = hits.filter(sessionOpens_), main = hits.filter(function (c) { return String(c.email || '').trim().toLowerCase() === email; });
+  const c = mine[0] || (hits.length === 1 ? hits[0] : main.length === 1 ? main[0] : null);
+  if (!c) throw new Error('That email is used by more than one company. Enter your company CID or phone number.');
+  return guardCustomer_(c);
+}
 function findCompany_(input) {
   const raw = clean_(input);
-  if (!raw || /^CID-?$/i.test(raw)) throw new Error('Enter your company CID or phone number.');
+  if (!raw || /^CID-?$/i.test(raw)) throw new Error('Enter your company CID, phone number or email.');
+  if (raw.indexOf('@') >= 0) return companyByEmail_(raw.toLowerCase());
   const isPhone = !/^cid/i.test(raw) && raw.replace(/\D/g, '').length >= 10;
   let c;
   try { c = findCustomerForLookup_(raw, isPhone ? 'phone' : 'cid'); }
@@ -2952,9 +2966,14 @@ function companyHistory_(c) {
   });
   return reqs;
 }
+/** The company's billing address on file, or null. The Company page is public, so it only hears that there is one. */
+function savedAddress_(c) {
+  const none = cfg_().ADDRESS_NOT_NEEDED, a = clean_(c.address), city = clean_(c.city), pc = clean_(c.postalCode);
+  return a.length >= 5 && a !== none && city.length >= 2 && city !== none && /^\d{4}$/.test(pc) ? { address: a, city: city, postalCode: pc } : null;
+}
 function companyView_(c) {
   const d = normalizePhone_(c.whatsapp);
-  return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', history: companyHistory_(c),
+  return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', savedAddress: !!savedAddress_(c), history: companyHistory_(c),
     products: companyProducts_(c).map(function (p) {   // costs stay server-side
       return { key: p.key, name: p.name, category: p.category || '', image: p.image || '', address: p.address,
         plans: p.plans.map(function (pl) {
@@ -3004,17 +3023,24 @@ function submitCompanyRequest(f) {
   const plan = prod.plans.filter(function (pl) { return pl.key === String(f.plan || ''); })[0] || fail_('Choose a plan for ' + prod.name + '.');
   if (plan.ask) throw new Error(prod.name + ' · ' + plan.label + ' has no fixed price. Ask us on WhatsApp for a quote.');
   if (plan.perSeat && n < plan.minSeats) throw new Error(plan.name + ' needs at least ' + plan.minSeats + ' seats.');
-  const needAddr = prod.address;
+  const needAddr = prod.address, saved = needAddr && f.billingSaved ? savedAddress_(c0) || fail_('Enter the billing address. ' + prod.name + ' needs it on the invoice.') : null;
   // Claude / ChatGPT: every email carries its own billing address, city and postal code.
   const accts = emails.map(function (e) {
-    const a = addrOf[e] || {};
+    const a = saved || addrOf[e] || {};
     if (!needAddr) return { email: e };
     if (String(a.address || '').length < 5) throw new Error('Enter the billing address for ' + e + '.');
     if (String(a.city || '').length < 2) throw new Error('Enter the city for ' + e + '.');
     if (!/^\d{4}$/.test(String(a.postalCode || ''))) throw new Error('Postal code for ' + e + ' must be 4 digits (e.g. 4100).');
     return { email: e, address: a.address, city: a.city, postalCode: a.postalCode };
   });
-  const at0 = needAddr && accts[0] || {}, address = at0.address || '', city = at0.city || '', pc = at0.postalCode || '';
+  // Claude / ChatGPT always need a billing address, also when the emails come later.
+  const b0 = saved || f.billing || {}, bill = { address: clean_(b0.address), city: clean_(b0.city), postalCode: clean_(b0.postalCode) };
+  if (needAddr && !accts.length) {
+    if (bill.address.length < 5) throw new Error('Enter the billing address. ' + prod.name + ' needs it on the invoice.');
+    if (bill.city.length < 2) throw new Error('Enter the city of the billing address.');
+    if (!/^\d{4}$/.test(bill.postalCode)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
+  }
+  const at0 = needAddr && (accts[0] || bill) || {}, address = at0.address || '', city = at0.city || '', pc = at0.postalCode || '';
   const method = ['Bank', 'MFS'].indexOf(String(f.method)) >= 0 ? String(f.method) : fail_('Choose a payment method: Bank or MFS.');
   const pay = ['Paid', 'Unpaid'].indexOf(String(f.paymentStatus)) >= 0 ? String(f.paymentStatus) : fail_('Choose the payment status: Paid or Unpaid.');
   const known = {}; companyHistory_(c0).forEach(function (x) { if (x.product === prod.name || (!x.product && prod.key === 'claude')) known[String(x.email).toLowerCase()] = 1; });
@@ -3036,15 +3062,18 @@ function submitCompanyRequest(f) {
       method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false',
       accountsJson: needAddr && accts.length ? JSON.stringify(accts) : '', channel: 'Website', jobRole: role, qty: n });
+    // First address given for the whole company: it becomes the company's billing address
+    const own = !savedAddress_(c) && needAddr && f.billing && savedAddress_(bill) ? bill : null;
+    if (own) { updateRow_(SHEETS.CUSTOMERS, c.cid, own); Object.assign(c, own); }
     linkAccounts_(c, accts);
-    return { requestId: id, orderId: orderId, name: c.name, cid: c.cid };
+    return { savedAddress: !!savedAddress_(c), requestId: id, orderId: orderId, name: c.name, cid: c.cid };
   });
   const label = planText.toLowerCase().indexOf(prod.name.toLowerCase()) === 0 ? planText : prod.name + ' · ' + planText;
   log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · ' + label + ' · ' + money_(q.total) + ' · ' + res.name + ' (' + res.cid + ') · ' + (email || 'emails to come') + ' · ' + method + ' · ' + pay + ' · No invoice · Ordered by ' + role);
   vendorEmail_(res, { jobRole: role, email: label + ' · ' + res.name + ' (' + res.cid + ') · ' + (needAddr ? accts.map(function (a) { return a.email + ' (' + [a.address, a.city, a.postalCode].join(', ') + ')'; }).join('; ') || 'emails to come' : email || 'emails to come'),
     address: address || '-', city: city || '-', postalCode: pc || '-', method: method, paymentStatus: pay });
   const entry = function (e) { return { email: e, product: prod.name, plan: planText, label: label, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId }; };
-  return { requestId: res.requestId, orderId: res.orderId, invoiceRequired: false, product: prod.name,
+  return { savedAddress: res.savedAddress, requestId: res.requestId, orderId: res.orderId, invoiceRequired: false, product: prod.name,
     plan: planText, label: label, total: q.total, count: n, entries: emails.map(entry), entry: emails.length ? entry(emails[0]) : null };
 }
 
@@ -3558,6 +3587,8 @@ function linkAccounts_(c, list) {
   const acc = companyAccounts_(c).map(function (a) { return { email: a.email, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; });
   const mails = String(c.emails || '').split(/[\s,;]+/).filter(String), has = {}; acc.forEach(function (a) { has[String(a.email).toLowerCase()] = 1; });
   list.forEach(function (a) {
+    // Registered without an address (it is asked for with the first ChatGPT / Claude order): keep the one this order gave
+    if (has[a.email] && a.address) acc.forEach(function (x) { if (String(x.email).toLowerCase() === a.email && !x.address) { x.address = a.address; x.city = a.city; x.postalCode = a.postalCode; } });
     if (!has[a.email]) { has[a.email] = 1; acc.push(a.address ? { email: a.email, address: a.address, city: a.city, postalCode: a.postalCode } : Object.assign({ email: a.email }, base)); }
     if (mails.indexOf(a.email) < 0) mails.push(a.email);
   });
