@@ -683,7 +683,7 @@ function ProductPicker({ id, labelId, items, value, onPick }) {
 /** Plan dropdown: name and length on the left, price lined up on the right */
 const planText = pl => ({ name: pl.key === 'ask' ? 'Company quote' : pl.type || pl.name,
   sub: [pl.months ? durText(pl.months) : '', pl.perSeat ? `min ${pl.minSeats || 2} seats` : ''].filter(Boolean).join(' · '),
-  price: pl.ask ? 'On request' : money(pl.price) + (pl.perSeat ? ' / seat' : '') });
+  price: pl.asked ? 'Requested' : pl.ask ? 'On request' : money(pl.price) + (pl.perSeat ? ' / seat' : '') });
 function PlanPicker({ id, labelId, plans, value, onPick }) {
   const { open, setOpen, close, box, btn } = useDrop();
   const [act, setAct] = useState(0);
@@ -1814,7 +1814,7 @@ const coAccountType = pl => { if (pl.perSeat) return 'Team (one seat per email)'
   const m = /full account|single screen|shared profile|two-person|personal|shared|individual|family|student|duo|team|tv\b/i.exec(pl.type || pl.name || '');
   return m ? (m[0].toLowerCase() === 'tv' ? 'TV' : m[0].replace(/\b[a-z]/g, c => c.toUpperCase())) : 'One account per email'; };
 /** Summary of the chosen product and plan, under the two dropdowns */
-function CoDetails({ prod, plan, count, fee, total, cid }) {
+function CoDetails({ prod, plan, count, fee, total, cid, onAsk, asking, askErr }) {
   const unit = plan.perSeat ? 'seat' : 'account', name = plan.type || plan.name;
   return (<section className="co-det" aria-label="Product details">
     <div className="cd-top"><ProductLogo name={prod.name} image={prod.image} />
@@ -1827,7 +1827,13 @@ function CoDetails({ prod, plan, count, fee, total, cid }) {
       <div><dt>{plan.ask ? 'Price' : `Price per ${unit}`}</dt><dd>{plan.ask ? 'On request' : money(plan.price)}</dd></div>
     </dl>
     <PlanFeats pl={plan} />
-    {plan.ask ? <div className="cd-ask"><p className="muted small">This plan has no fixed price. Ask us for a company quote.</p>
+    {plan.asked ? <div className="cd-ask" role="status"><p><b>Price requested</b></p><p className="muted small">We set your company's price for this plan. After that you see it here and order at it any time, with no need to ask again.</p>
+        <AskLink about={planAbout(prod, plan)} cid={cid} className="btn line">Ask on WhatsApp</AskLink></div>
+      : plan.canAsk ? <div className="cd-ask"><p className="muted small">This plan has no price yet. Request one for {count} {unit}{count > 1 ? 's' : ''}. The price we set stays the same for your company until we update it.</p>
+        <div className="cd-acts"><Button type="button" variant="filled" loading={asking} onClick={onAsk}>Request price</Button>
+          <AskLink about={planAbout(prod, plan)} cid={cid} className="btn line">Ask on WhatsApp</AskLink></div>
+        <Msg err={askErr} /></div>
+      : plan.ask ? <div className="cd-ask"><p className="muted small">This plan has no fixed price. Ask us for a company quote.</p>
         <AskLink about={plan.key === 'ask' ? prod.name : planAbout(prod, plan)} cid={cid} className="btn ask-primary">Ask on WhatsApp</AskLink></div>
       : <div className="cd-total" aria-live="polite"><span className="muted small">{count} {unit}{count > 1 ? 's' : ''} × {money(plan.price)}{fee > 0 ? ` + ${money(fee)} MFS fee (1.85%)` : ''}</span>
         <span className="cd-sum"><span className="muted small">Total</span><b>{money(total)}</b></span></div>}
@@ -1835,6 +1841,7 @@ function CoDetails({ prod, plan, count, fee, total, cid }) {
 }
 /** start = { cid, role } right after registering: the company is looked up by itself and the job role is filled in */
 function CompanyForm({ onIssue, start }) {
+  const [asking, setAsking] = useState(false), [askErr, setAskErr] = useState('');
   const qRef = useRef(null), roleRef = useRef(null), findSeq = useRef(0), lastCid = useRef('');
   const [co, setCo] = useState(null);
   const [findErr, setFindErr] = useState(''); const [finding, setFinding] = useState(false);
@@ -1888,6 +1895,15 @@ function CompanyForm({ onIssue, start }) {
       lastCid.current = c.cid; setCo(c);
     } catch (x) { if (n === findSeq.current) { setFindErr(errMsg(x)); qRef.current.focus(); } }
     finally { if (n === findSeq.current) setFinding(false); }
+  };
+  const askPrice = async () => {
+    const jobRole = role === 'Other' ? roleText.trim() : role; setAskErr('');
+    if (jobRole.length < 2) { setAskErr('Type your job role in step 2.'); roleRef.current && roleRef.current.focus(); return; }
+    setAsking(true);
+    try {
+      await run('requestCompanyPrice', { company: co.cid, product: prod.key, plan: plan.key, qty: count, jobRole });
+      setCo(c => c && ({ ...c, products: c.products.map(p => p.key !== prod.key ? p : { ...p, plans: p.plans.map(x => x.key === plan.key ? { ...x, asked: true } : x) }) }));
+    } catch (x) { setAskErr(errMsg(x)); } finally { setAsking(false); }
   };
   const submit = async e => {
     e.preventDefault();
@@ -1947,10 +1963,10 @@ function CompanyForm({ onIssue, start }) {
               <div className="field"><label id="coPlanL" htmlFor="coPlan">Plan <span className="req">*</span></label>
                 <PlanPicker id="coPlan" labelId="coPlanL" plans={prod.plans} value={plan ? plan.key : ''} onPick={pickPlan} /></div>
             </div>
-            {!plan.ask && <div className="seatrow co-qty"><div><div className="flabel">Quantity</div><div className="muted small">{plan.perSeat ? `How many seats you want, min. ${minN}` : 'How many accounts you want'}</div></div>
+            {(!plan.ask || (plan.canAsk && !plan.asked)) && <div className="seatrow co-qty"><div><div className="flabel">Quantity</div><div className="muted small">{plan.perSeat ? `How many seats you want, min. ${minN}` : 'How many accounts you want'}</div></div>
               <QtyStepper min={minN} value={count} onChange={setQty} disabled={busyNow} /></div>}
-            <div className="muted small co-sub">{plan.companyPrice ? (prod.plans.every(p => p.companyPrice || p.ask) ? `${prod.name} plans at company-only prices.` : 'This plan is at your company price.') : `${prod.name} ${prod.plans.some(p => p.companyPrice) ? 'plan at our store price.' : 'plans at our store prices.'}`}</div>
-            <CoDetails prod={prod} plan={plan} count={count} fee={fee} total={total} cid={co.cid} />
+            {!plan.ask && <div className="muted small co-sub">{plan.companyPrice ? (prod.plans.every(p => p.companyPrice || p.ask) ? `${prod.name} plans at company-only prices.` : 'This plan is at your company price.') : `${prod.name} ${prod.plans.some(p => p.companyPrice) ? 'plan at our store price.' : 'plans at our store prices.'}`}</div>}
+            <CoDetails prod={prod} plan={plan} count={count} fee={fee} total={total} cid={co.cid} onAsk={askPrice} asking={asking} askErr={askErr} />
           </fieldset>
           {!plan.ask && <fieldset className="fs" disabled={busyNow}><legend><span className="vstep">4</span>Account details</legend>
             <CompanyPurchase v={buy} onChange={v => { setBuy(v); setErr(''); }} qty={count} min={minN} onQty={setQty} needAddr={prod.address} product={prod.name} saved={co.savedAddress} billing={co.billing} disabled={busyNow} />

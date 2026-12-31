@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.33';
+const SERVER_VERSION = '4.34';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -188,11 +188,11 @@ const SHEETS = {
     headers: ['CID', 'Name', 'Phone / WhatsApp', 'Email', 'Product Wanted', 'Address', 'City', 'Postal Code', 'Payment Method',
               'Registered At', 'Status', 'Notes', 'Gender', 'Type', 'Representative', 'All Emails', 'Facebook / Messenger',
               'Accounts (JSON)', 'Custom Plan URL', 'Custom Plan Price', 'Costing Bill', 'Selling Bill', 'Bill Profit', 'Occupation', 'Avatar',
-              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo', 'Refer ID', 'Job Role', 'Added By'],
+              'Company Selling Price', 'Company Costing Price', 'Company Plan Prices (JSON)', 'Demo', 'Refer ID', 'Job Role', 'Added By', 'Price Requests (JSON)'],
     keys:    ['cid', 'name', 'whatsapp', 'email', 'product', 'address', 'city', 'postalCode', 'paymentMethod',
               'registeredAt', 'status', 'notes', 'gender', 'type', 'repName', 'emails', 'messenger',
               'accountsJson', 'customUrl', 'customPrice', 'costBill', 'sellBill', 'billProfit', 'occupation', 'avatar',
-              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo', 'referId', 'jobRole', 'addedBy'],   // jobRole = the company representative's; each order keeps its own. addedBy = 'admin': typed in on the admin panel, never auto-deleted
+              'coSellPrice', 'coCostPrice', 'coPricesJson', 'isDemo', 'referId', 'jobRole', 'addedBy', 'priceAsksJson'],   // priceAsksJson = plans without a price this company asked a price for; jobRole = the company representative's; each order keeps its own. addedBy = 'admin': typed in on the admin panel, never auto-deleted
     textCols: [1, 3, 8],
   },
   BILLS: {
@@ -1046,6 +1046,7 @@ function adminSaveCustomer(token, form) {
     if (co.withAddress && first) { data.address = first.address; data.city = first.city; data.postalCode = first.postalCode; }
     Object.assign(data, { customUrl: co.customUrl, customPrice: co.customPrice, costBill: co.costBill, sellBill: co.sellBill, billProfit: co.billProfit,
       coSellPrice: co.coSellPrice, coCostPrice: co.coCostPrice, coPricesJson: co.coPricesJson });
+    if (existing && existing.priceAsksJson) data.priceAsksJson = JSON.stringify(openAsks_(priceAsks_(existing), JSON.parse(co.coPricesJson)));   // a price typed in here answers the request too
   }
   data.product = productName;
   if (data.type !== 'Company') data.jobRole = ''; else if (form.jobRole !== undefined) data.jobRole = jobRole_(form.jobRole);
@@ -2987,19 +2988,75 @@ function savedAddress_(c) {
   return a.length >= 5 && a !== none && city.length >= 2 && city !== none && /^\d{4}$/.test(pc) ? { address: a, city: city, postalCode: pc } : null;
 }
 function companyView_(c) {
-  const d = normalizePhone_(c.whatsapp);
+  const d = normalizePhone_(c.whatsapp), asked = priceAsks_(c).map(function (x) { return x.id; });
   return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', savedAddress: !!savedAddress_(c), history: companyHistory_(c),
     billing: sessionOpens_(c) ? savedAddress_(c) : null,   // the address itself only for someone logged in to this company
     products: companyProducts_(c).map(function (p) {   // costs stay server-side
       return { key: p.key, name: p.name, category: p.category || '', image: p.image || '', address: p.address,
         plans: p.plans.map(function (pl) {
           const o = { key: pl.key, name: pl.name, type: pl.type || '', months: pl.months || 1, price: pl.ask ? 0 : pl.price, perSeat: pl.perSeat, minSeats: pl.minSeats };
-          if (pl.ask) o.ask = true;
+          if (pl.ask) { o.ask = true; if (pl.id) o.canAsk = true; if (asked.indexOf(pl.id) >= 0) o.asked = true; }
           if (pl.companyPrice) o.companyPrice = true;
           if (pl.features && pl.features.length) o.features = Array.from(pl.features).map(String);
           return o;
         }) };
     }) };
+}
+/* ---------- Prices on request ----------
+ * A plan without a price: the company asks once, the admin sets the price, and it is saved with the company's own prices (coPricesJson). It stays
+ * the same until an admin changes it, and orders keep the price they were placed at. findCompany_ opens an account with a password only for
+ * someone logged in to it, so its prices are as safe as its other details. */
+function priceAsks_(c) { try { const a = JSON.parse((c && c.priceAsksJson) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+/** Without the ones that have a price by now */
+function openAsks_(asks, own) { return asks.filter(function (x) { return !(own[x.id] && num_(own[x.id].sell) > 0); }); }
+/** Public: f = { company, product, plan, qty, jobRole } → { asked: true }. One open request per plan; asking again updates the quantity. */
+function requestCompanyPrice(f) {
+  f = f || {};
+  const c0 = findCompany_(f.company), role = jobRole_(f.jobRole) || fail_('Choose your job role first.');
+  const prod = companyProducts_(c0).filter(function (x) { return x.key === String(f.product || ''); })[0] || fail_('Choose a product.');
+  const plan = prod.plans.filter(function (pl) { return pl.key === String(f.plan || ''); })[0] || fail_('Choose a plan for ' + prod.name + '.');
+  if (!plan.ask) throw new Error('This plan has a price now. Reload the page to order it.');
+  if (!plan.id) throw new Error('Ask us on WhatsApp for this one.');
+  const n = Math.round(num_(f.qty)) || 1;
+  if (n < 1 || n > CONFIG.STORE_MAX_SEATS) throw new Error('Quantity must be 1 to ' + CONFIG.STORE_MAX_SEATS + '.');
+  const label = plan.label.toLowerCase().indexOf(prod.name.toLowerCase()) === 0 ? plan.label : prod.name + ' · ' + plan.label;
+  const again = withLock_(function () {
+    ensureHeaders_(SHEETS.CUSTOMERS);
+    const c = findBy_(SHEETS.CUSTOMERS, 'cid', c0.cid), all = priceAsks_(c), old = all.filter(function (x) { return x.id === plan.id; })[0];
+    const ask = { id: plan.id, product: prod.name, plan: plan.name, label: label, qty: n, role: role, at: old ? old.at : new Date().toISOString() };
+    updateRow_(SHEETS.CUSTOMERS, c.cid, { priceAsksJson: JSON.stringify(all.filter(function (x) { return x !== old; }).concat([ask])) });
+    return !!old;
+  });
+  if (!again) {
+    log_(c0.cid, 'PRICE_REQUEST', label + ' × ' + n + ' · ' + c0.name + ' (' + c0.cid + ') · ' + role);
+    try {
+      const to = notifyEmail_();
+      if (to) MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot', subject: '🏢 Price request: ' + label + ' × ' + n,
+        htmlBody: wrapEmail_('<h3 style="margin-top:0">A company asks for a price</h3>' + table_([['Company', c0.name + ' (' + c0.cid + ')'], ['Plan', label], ['Quantity', n], ['Asked by (job role)', role]]) + '<p>Set the price in Admin → Order Updates.</p>') });
+    } catch (e) { log_('system', 'EMAIL_FAIL', 'Price request email not sent: ' + e.message); }
+  }
+  return { asked: true };
+}
+/** Admin: answer a price request. x = { id, sell, cost } saves the company's price for that plan; { id, dismiss: true } only removes the request. */
+function adminAnswerPrice(token, cid, x) {
+  const admin = requireAdmin_(token); x = x || {};
+  return withLock_(function () {
+    ensureHeaders_(SHEETS.CUSTOMERS);
+    const c = findBy_(SHEETS.CUSTOMERS, 'cid', normCid_(cid)) || fail_('Company not found.');
+    if (String(c.type) !== 'Company') throw new Error('Only companies have their own prices.');
+    const id = String(x.id || ''), asks = priceAsks_(c), ask = asks.filter(function (y) { return y.id === id; })[0] || fail_('This request is already answered.');
+    const upd = { priceAsksJson: JSON.stringify(asks.filter(function (y) { return y !== ask; })) };
+    if (!x.dismiss) {
+      const sell = round2_(num_(x.sell)), cost = x.cost === '' || x.cost == null ? '' : round2_(num_(x.cost)), own = companyOwn_(c);
+      if (!(sell > 0)) throw new Error('Enter the selling price.');
+      if (cost !== '' && cost < 0) throw new Error('Cost price cannot be negative.');
+      own[id] = Object.assign({}, own[id], { sell: sell, cost: cost, product: ask.product, plan: ask.plan });
+      upd.coPricesJson = JSON.stringify(own);
+    }
+    updateRow_(SHEETS.CUSTOMERS, c.cid, upd);
+    log_(admin, x.dismiss ? 'PRICE_DISMISS' : 'PRICE_SET', c.cid + ' · ' + ask.label);   // no amounts here
+    return { cid: c.cid, label: ask.label };
+  });
 }
 /** Public: look a company up by CID or phone (Company tab on /signup) */
 function lookupCompany(input) {
@@ -3037,7 +3094,7 @@ function submitCompanyRequest(f) {
   const prods = companyProducts_(c0);
   const prod = prods.filter(function (x) { return x.key === String(f.product || 'claude'); })[0] || fail_('Choose a product.');
   const plan = prod.plans.filter(function (pl) { return pl.key === String(f.plan || ''); })[0] || fail_('Choose a plan for ' + prod.name + '.');
-  if (plan.ask) throw new Error(prod.name + ' · ' + plan.label + ' has no fixed price. Ask us on WhatsApp for a quote.');
+  if (plan.ask) throw new Error(prod.name + ' · ' + plan.label + ' has no fixed price. Request a price first.');
   if (plan.perSeat && n < plan.minSeats) throw new Error(plan.name + ' needs at least ' + plan.minSeats + ' seats.');
   const needAddr = prod.address, saved = needAddr && f.billingSaved ? savedAddress_(c0) || fail_('Enter the billing address. ' + prod.name + ' needs it on the invoice.') : null;
   // Claude / ChatGPT: every email carries its own billing address, city and postal code.
@@ -3128,7 +3185,7 @@ function companyCatalog_() {
 /**
  * Products a company can order: Claude first (company plans, plus any other Claude plan added to this company), then every other
  * product. The company's own price replaces the default. A plan with no price is listed with ask: true; it is quoted on WhatsApp
- * and can't be submitted.
+ * and can't be submitted. The company can ask for a price (requestCompanyPrice); the price the admin sets stays until it is changed there.
  */
 function companyProducts_(c) {
   const own = companyOwn_(c), cat = companyCatalog_(), out = [], cl = [];

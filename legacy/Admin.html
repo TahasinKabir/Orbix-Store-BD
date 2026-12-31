@@ -175,7 +175,7 @@
      FRESH holds that data for the load() right after. It is used only if no other change ran alongside or since. */
   const DASH_FNS = new Set(['adminCreateRequest', 'adminSaveCustomer', 'adminCreateInvoice', 'adminRecordPayment', 'adminUpdateInvoice', 'adminDeleteInvoice',
     'adminUpdateSubDates', 'adminSetSubStatus', 'adminSendReminder', 'adminReleaseReadyMail', 'adminDeleteReadyMail', 'adminSaveReadyMail', 'adminRenewReadyMail',
-    'adminAssignReadyMail', 'adminSetReviewStatus', 'adminDeleteReview', 'adminSetCouponStatus', 'adminDeleteCoupon', 'adminSaveCoupon', 'adminUpdateRequestPrice', 'adminUpdateRequestItems',
+    'adminAssignReadyMail', 'adminSetReviewStatus', 'adminDeleteReview', 'adminSetCouponStatus', 'adminDeleteCoupon', 'adminSaveCoupon', 'adminUpdateRequestPrice', 'adminUpdateRequestItems', 'adminAnswerPrice',
     'adminUpdateRequest', 'adminDeleteRequest', 'adminSaveProduct', 'adminDeleteProduct', 'adminAddExpense', 'adminDeleteExpense', 'adminSeedDemo', 'adminClearDemo']);
   const READ_FNS = new Set(['adminDashboard', 'adminGetTeam', 'adminMonthlyReport', 'adminRenewalDraft']);
   let FRESH = null, SAVES = 0, SAVING = 0;
@@ -359,6 +359,7 @@
   const NF_KIND = {
     NEW_ORDER:  { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: () => 'New customer order' },
     COMPANY_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Company Claude request' }, UPDATE_REQUEST: { tab: 'requests' },
+    PRICE_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Company asks for a price' }, PRICE_SET: { tab: 'customers' }, PRICE_DISMISS: { tab: 'requests' },
     VENDOR_REQUEST: { ico: NF_ICO.order, cls: 'order', tab: 'requests', t: () => 'Vendor / wholesale request' },
     REQUEST:    { ico: NF_ICO.order, cls: 'order', tab: 'requests',  t: a => /^CID-/i.test(a.actor) ? 'New order request' : 'Request added by ' + a.actor },
     EMAIL_FAIL: { ico: NF_ICO.warn, cls: 'warn',  tab: 'settings',  t: () => 'Order email not sent' },
@@ -377,7 +378,7 @@
   const NF_VERB = { ADD_CUSTOMER: 'added a customer', UPDATE_CUSTOMER: 'edited a customer', CREATE_INVOICE: 'created an invoice',
     UPDATE_INVOICE: 'edited an invoice', DELETE_INVOICE: 'deleted an invoice', PAYMENT: 'recorded a payment', EMAIL_INVOICE: 'emailed an invoice',
     SUB_STATUS: 'changed a subscription', ADD_PRODUCT: 'added a product', UPDATE_PRODUCT: 'edited a product', DELETE_PRODUCT: 'deleted a product', ADD_COUPON: 'added a coupon', UPDATE_COUPON: 'edited a coupon', DELETE_COUPON: 'deleted a coupon',
-    DELETE_REQUEST: 'removed a request', ADD_READY_MAIL: 'added a ready mail', UPDATE_READY_MAIL: 'updated a ready mail',
+    PRICE_SET: 'set a company price', PRICE_DISMISS: 'removed a price request', DELETE_REQUEST: 'removed a request', ADD_READY_MAIL: 'added a ready mail', UPDATE_READY_MAIL: 'updated a ready mail',
     ASSIGN_READY_MAIL: 'assigned a ready mail', RENEW_READY_MAIL: 'renewed a ready mail', DELETE_READY_MAIL: 'deleted a ready mail',
     REVIEW_STATUS: 'updated a review', DELETE_REVIEW: 'deleted a review', ADD_EXPENSE: 'added an expense', DELETE_EXPENSE: 'deleted an expense', UPDATE_SETTINGS: 'changed settings', UPDATE_CONTACT: 'changed contact settings',
     UPDATE_POLICY: 'edited the policy', ADD_ADMIN: 'added an admin', UPDATE_ADMIN: 'edited an admin', REMOVE_ADMIN: 'removed an admin',
@@ -709,7 +710,7 @@
   }
   function renderAll(){
     $('#foot').innerHTML = footerLine();
-    const nNew = D.requests.filter(r => r.status === 'Processing').length;
+    const nNew = D.requests.filter(r => r.status === 'Processing').length + priceAsks().length;
     $('#reqCount').innerHTML = nNew ? `<span class="badge b-Unpaid">${nNew}</span>` : '';
     tabInd(true);
     /* Smooth frames: draw the tab on screen now, the hidden tabs one at a time while the browser is idle.
@@ -3759,6 +3760,7 @@
     if ($('#reqRows') && tabEl._prods === sig) return renderReqRows(true);   // refresh: same toolbar, only rows and counts
     tabEl._prods = sig;
     tabEl.innerHTML = `
+      <div id="reqAsks"></div>
       <div class="card">
         <div class="row between" style="margin-bottom:10px">
           <h3 style="margin:0">Order Updates</h3>
@@ -3802,7 +3804,36 @@
     $('#newReq').onclick = () => requestModal();
     renderReqRows();
   }
+  /* Price requests: plans without a price that a company asked for (customers.priceAsksJson). The saved price becomes the company's own. */
+  const ASK_DONE = [];   // answered in this visit, kept on screen so the admin can tell the company
+  function priceAsks(){ const out = [];
+    D.customers.forEach(c => { if (!c.priceAsksJson) return; let a = []; try { a = JSON.parse(c.priceAsksJson) || []; } catch (e) {} a.forEach(x => out.push({ c, x })); });
+    return out.sort((a, b) => String(b.x.at).localeCompare(String(a.x.at))); }
+  function drawAsks(){
+    const el = $('#reqAsks'), list = priceAsks(), sig = JSON.stringify([list.map(y => [y.c.cid, y.c.name, y.x]), ASK_DONE]);
+    if (!el || el._sig === sig) return;   // a refresh never clears a price being typed
+    const typed = {}; $$('[data-ask]', el).forEach(r => { typed[r.dataset.ask] = $$('input', r).map(i => i.value); });
+    el._sig = sig;
+    el.innerHTML = !list.length && !ASK_DONE.length ? '' : `<div class="card ask-card"><h3>Price requests${list.length ? ` <span class="badge b-Unpaid">${list.length}</span>` : ''}</h3>
+      <p class="muted ask-note">The price you set stays fixed for that company until you change it in Customers → Edit → Products & Pricing. Orders already placed keep their price.</p>
+      ${ASK_DONE.map((d, i) => `<div class="ask-row ask-ok"><div class="ask-who"><b>${esc(d.name)}</b><div class="muted">${esc(d.label)}: ${money(d.sell)} each, saved</div></div>
+        <div class="ask-acts">${d.wa ? `<a class="btn sm" target="_blank" rel="noopener" href="${waUrl(d.wa, `Hi ${d.name}, your company price for ${d.label} is ready: ${money(d.sell)} each. You can order it now on ${location.origin}/company`)}">Tell them on WhatsApp</a>` : ''}<button type="button" class="btn ghost sm" data-askhide="${i}">Hide</button></div></div>`).join('')}
+      ${list.map(({ c, x }) => { const k = c.cid + ' ' + x.id; return `<form class="ask-row" data-ask="${esc(k)}"><div class="ask-who"><b>${esc(c.name)}</b> <span class="mono muted">${esc(c.cid)}</span><div>${esc(x.label)} × ${esc(x.qty)}</div><div class="muted">${esc(x.role)} · ${esc(nfAgo(x.at))}</div></div>
+        <div class="field"><label>Selling price each *</label><input type="number" min="0" step="0.01" inputmode="decimal" placeholder="${esc(CFG.currency)}" aria-label="Selling price for ${esc(x.label)}"></div>
+        <div class="field"><label>Cost price each</label><input type="number" min="0" step="0.01" inputmode="decimal" placeholder="Admin only" aria-label="Cost price for ${esc(x.label)}, admin only"></div>
+        <div class="ask-acts"><button type="submit" class="btn sm">Set price</button><button type="button" class="btn ghost sm" data-askno title="Remove this request" aria-label="Remove this request">✕</button></div></form>`; }).join('')}</div>`;
+    $$('[data-ask]', el).forEach((row, i) => {
+      const { c, x } = list[i], inp = $$('input', row), send = (b, o) => busy(b, () => api('adminAnswerPrice', c.cid, { id: x.id, ...o }).then(async () => {
+        if (!o.dismiss) ASK_DONE.unshift({ name: c.name, label: x.label, sell: Number(o.sell), wa: c.whatsapp });
+        toast(o.dismiss ? 'Request removed' : 'Price saved for ' + c.name); await load(); drawAsks(); }, e => toast(e.message, true)));
+      (typed[row.dataset.ask] || []).forEach((v, k) => { inp[k].value = v; });
+      row.onsubmit = e => { e.preventDefault(); if (!(Number(inp[0].value) > 0)) { toast('Enter the selling price', true); inp[0].focus(); return; } send($('[type=submit]', row), { sell: inp[0].value, cost: inp[1].value }); };
+      $('[data-askno]', row).onclick = e => { if (confirm('Remove this price request from ' + c.name + '?')) send(e.currentTarget, { dismiss: true }); };
+    });
+    $$('[data-askhide]', el).forEach(b => b.onclick = () => { ASK_DONE.splice(+b.dataset.askhide, 1); drawAsks(); });
+  }
   function renderReqRows(refresh){
+    drawAsks();
     const q = REQ_Q.trim().toLowerCase(), qs = squash(REQ_Q);
     const inDates = dateTest(REQ_D);
     const list = D.requests.filter(r =>

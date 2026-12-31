@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS customers (
   refer_id text NOT NULL DEFAULT '',
   job_role text NOT NULL DEFAULT '',
   added_by text NOT NULL DEFAULT '',
+  price_asks_json text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS cid text NOT NULL DEFAULT '';
@@ -66,6 +67,7 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_demo text NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS refer_id text NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS job_role text NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS added_by text NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS price_asks_json text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS invoices (
   invoice_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
