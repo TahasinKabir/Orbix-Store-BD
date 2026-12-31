@@ -1298,6 +1298,83 @@
     draw();
     return { get, qty: n => { if (n !== qty) { qty = n; draw(); } }, set: v => { list = v.slice(); draw(); } };
   }
+  /* ---------- Company purchase type: Individual Accounts (email, optional password, own address each) or Team Plan (one Company Billing Address, member emails).
+     Same rules as the store; purchase_ in Code.gs checks them. Passwords go to the server once and are read back one at a time (/api/admin-accounts). ---------- */
+  const isCo = cid => { const c = cid && findCust(cid); return !!c && c.type === 'Company'; };
+  const needsAddr = name => fieldsFor({ service: name }).requiresBillingAddress;
+  const BUY = { Individual: ['Individual Accounts', 'Separate individual accounts purchased under the company'], Team: ['Team Plan', 'Shared team workspace / multi-seat plan'] };
+  /** Starting value: rows = [{ email, address, city, postalCode }], bill = the order's main address, else the company's own */
+  const buyStart = (type, rows, cid, bill) => { const c = findCust(cid) || {}, okv = x => /^no need$/i.test(String(x || '').trim()) ? '' : String(x || ''), b = bill && bill.address ? bill : c;
+    return { type, rows: (rows || []).map(a => ({ email: a.email || '', password: '', address: okv(a.address), city: okv(a.city), postalCode: okv(a.postalCode) })), bill: { address: okv(b.address), city: okv(b.city), postalCode: okv(b.postalCode) } }; };
+  const buyGet = (v, qty) => ({ purchaseType: v.type, accounts: v.rows.slice(0, qty).filter(r => r.email.trim() || r.password || r.address.trim()).map(r => v.type === 'Team' ? { email: r.email.trim() }
+    : Object.assign({ email: r.email.trim(), address: r.address, city: r.city, postalCode: r.postalCode }, r.password ? { password: r.password } : {})), billing: v.type === 'Team' ? v.bill : undefined });
+  /** o = { v, qty, min, need() = this product needs an address, setQty(n), onChange(), saved = emails with a password already, soft = emails may come later } */
+  function buyEditor(el, o){
+    const v = o.v; let qty = o.qty, n = 0;
+    const box = (k, i, label, ph, extra = '', cls = '') => `<div class="field ${cls}"><label>${label}</label><input data-b="${k}" data-i="${i}" value="${esc(i < 0 ? v.bill[k] : v.rows[i][k])}" placeholder="${esc(ph)}" autocomplete="off" ${extra}></div>`;
+    const addr = (i, label) => `<div class="buy-ad">${box('address', i, label + ' *', 'House, road, area')}${box('city', i, 'City *', 'Dhaka')}${box('postalCode', i, 'Postal code *', '1205', 'inputmode="numeric" maxlength="4"')}</div>`;
+    const star = o.soft ? '' : ' *', x = i => `<button type="button" class="buy-x" data-bx="${i}" aria-label="Remove ${v.type === 'Team' ? 'member' : 'account'} ${i + 1}" title="Remove">×</button>`;
+    const draw = () => {
+      while (v.rows.length < qty) v.rows.push({ email: '', password: '', address: '', city: '', postalCode: '' });
+      const solo = v.type === 'Individual', need = o.need(), id = 'b' + (++n), saved = o.saved || [];
+      el.innerHTML = `<div class="buy"><div class="seg seg-2 buy-seg" role="radiogroup" aria-label="Purchase type">${Object.keys(BUY).map(k => `<button type="button" role="radio" aria-checked="${v.type === k}" data-bt="${k}" class="${v.type === k ? 'on' : ''}">${BUY[k][0]}</button>`).join('')}</div>
+        <div class="muted buy-hint">${BUY[v.type][1]}</div>
+        ${!solo && need ? `<div class="buy-card">${addr(-1, 'Company Billing Address')}<div class="muted buy-hint" style="margin:0">The main billing address for the whole order. It is under Bill to on the invoice.</div></div>` : ''}
+        ${!solo ? `<label>Member emails${star}</label>` : ''}
+        ${v.rows.slice(0, qty).map((r, i) => solo ? `<div class="buy-card"><div class="row between buy-top"><b>Account ${i + 1}</b>${x(i)}</div>
+            <div class="grid g2">${box('email', i, 'Email Address' + star, 'account' + (i + 1) + '@email.com', 'type="email"')}
+              <div class="field"><label>Password <span class="muted">(optional)</span></label><div class="buy-pw"><input data-b="password" data-i="${i}" type="password" value="${esc(r.password)}" autocomplete="new-password" maxlength="200" placeholder="${r.email && saved.includes(r.email.toLowerCase()) ? 'Saved. Type to change it' : ''}"><button type="button" data-beye aria-label="Show password" title="Show password">${ICON_EYE}</button></div></div></div>
+            ${need ? addr(i, 'Billing Address') : ''}</div>`
+          : `<div class="buy-m"><span>${i + 1}</span><input type="email" data-b="email" data-i="${i}" value="${esc(r.email)}" placeholder="member${i + 1}@email.com" autocomplete="off" aria-label="Member ${i + 1} email">${x(i)}</div>`).join('')}
+        <button type="button" class="btn ghost sm" data-badd ${qty >= MAX_QTY ? 'disabled' : ''}>+ ${solo ? 'Add Account' : 'Add Email'}</button></div>`;
+      $$('[data-bt]', el).forEach(b => b.onclick = () => { if (v.type === b.dataset.bt) return; segPick(b); v.type = b.dataset.bt; const my = n; setTimeout(() => { if (my === n) { draw(); ch(); } }, 180); });   // the pill slides first
+      $$('[data-b]', el).forEach(inp => inp.oninput = () => { const k = inp.dataset.b, i = +inp.dataset.i; if (k === 'postalCode') inp.value = inp.value.replace(/\D/g, '').slice(0, 4); (i < 0 ? v.bill : v.rows[i])[k] = inp.value; ch(); });
+      $$('[data-beye]', el).forEach(b => b.onclick = () => { const i = b.previousElementSibling, on = i.type === 'password'; i.type = on ? 'text' : 'password'; b.innerHTML = on ? ICON_EYE_OFF : ICON_EYE; b.title = on ? 'Hide password' : 'Show password'; b.setAttribute('aria-label', b.title); });
+      $$('[data-bx]', el).forEach(b => b.onclick = () => { v.rows.splice(+b.dataset.bx, 1); if (qty > (o.min ? o.min() : 1)) o.setQty(qty - 1); draw(); ch(); });
+      $('[data-badd]', el).onclick = () => { o.setQty(qty + 1); draw(); ch(); const l = $$('[data-b="email"]', el).pop(); if (l) l.focus(); };
+    };
+    const ch = () => o.onChange && o.onChange();
+    draw();
+    return { get: () => buyGet(v, qty), qty: k => { if (k !== qty) { qty = k; draw(); } }, draw, type: t => { v.type = t; draw(); }, saved: s => { o.saved = s; if (!el.contains(document.activeElement)) draw(); } };
+  }
+  /** Account passwords of one order. op: list, show, set, remove */
+  const acctPw = async (op, orderId, x) => { const r = await fetch('/api/admin-accounts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': TOKEN }, cache: 'no-store', body: JSON.stringify(Object.assign({ op, orderId }, x)) }), d = await r.json();
+    if (!d.ok) { if (d.error === 'SESSION_EXPIRED') { logout(); throw new Error('Session expired. Please log in again.'); } throw new Error(d.error); } return d; };
+  /** Fills every [data-apw] box in an order window: dots with show and copy when a password is saved, else "Add password" */
+  async function bindAcctPw(m, r, then){
+    const boxes = $$('[data-apw]', m); if (!boxes.length && !then) return; if (!r.orderId) return;
+    let items; try { items = (await acctPw('list', r.orderId)).items; } catch (e) { boxes.forEach(b => { b.textContent = 'Password: could not load'; }); return; }
+    if (then) then(items.map(x => x.email));
+    boxes.forEach(el => { const email = el.dataset.apw, line = Number(el.dataset.line) || 0, at = { line, email };
+      const fail = e => toast(errMsg(e));
+      const draw = has => {
+        el.innerHTML = has ? `<span class="muted">Password</span> <span class="mono" data-v>••••••••</span><button type="button" class="copy-btn" data-s title="Show password" aria-label="Show password">${ICON_EYE}</button><button type="button" class="copy-btn" data-c title="Copy password" aria-label="Copy password">${COPY_SVG}</button><button type="button" class="linkish" data-e>Change</button><button type="button" class="linkish" data-r>Remove</button>`
+          : `<button type="button" class="linkish" data-e>+ Add password</button>`;
+        let open = ''; const s = $('[data-s]', el), val = $('[data-v]', el);
+        const hide = () => { open = ''; if (!val.isConnected) return; val.textContent = '••••••••'; s.innerHTML = ICON_EYE; s.title = 'Show password'; s.setAttribute('aria-label', s.title); };
+        if (has) {
+          s.onclick = () => { if (open) return hide(); s.disabled = true; acctPw('show', r.orderId, at).then(d => { open = d.password; val.textContent = open; s.innerHTML = ICON_EYE_OFF; s.title = 'Hide password'; s.setAttribute('aria-label', s.title); setTimeout(hide, 30000); }, fail).finally(() => { s.disabled = false; }); };
+          $('[data-c]', el).onclick = () => (open ? Promise.resolve(open) : acctPw('show', r.orderId, at).then(d => d.password)).then(t => navigator.clipboard.writeText(t).then(() => toast('Password copied'), () => toast('Could not copy. Show the password and copy it by hand.')), fail);
+          $('[data-r]', el).onclick = () => { if (confirm('Remove the saved password of ' + email + '?')) acctPw('remove', r.orderId, at).then(() => { toast('Password removed'); draw(false); }, fail); };
+        }
+        $('[data-e]', el).onclick = () => {
+          el.innerHTML = `<input type="password" autocomplete="new-password" maxlength="200" placeholder="Password of this account" aria-label="Password of ${esc(email)}"><button type="button" class="btn sm" data-ok>Save</button><button type="button" class="linkish" data-no>Cancel</button>`;
+          const i = $('input', el); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-ok]', el).click(); } };
+          $('[data-no]', el).onclick = () => draw(has);
+          $('[data-ok]', el).onclick = e => i.value && busy(e.currentTarget, () => acctPw('set', r.orderId, Object.assign({ password: i.value }, at)).then(() => { toast('Password saved'); draw(true); }, fail)); };
+      };
+      draw(items.some(x => x.email === email && x.line === line)); });
+  }
+  /** Accounts of a company order, one block each. Team Plan: its one address first, no address or password per email. */
+  function acctBlock(r){
+    const list = reqAccts(r), team = r.purchaseType === 'Team', at = a => [a.address, a.city, a.postalCode].filter(Boolean).join(', '), main = vendorAddr(r);
+    const mixed = list.some(a => a.type), solo = a => a.type ? a.type === 'Individual' : !team, need = needsAddr(r.product || 'Claude');
+    const full = (t, l) => `<span class="cp" title="Click to copy the full address">${esc(t)}${copyBtn(t, l)}</span>`;
+    return `${r.purchaseType && !mixed ? `<div class="sumrow"><span>Purchase type</span><span><b>${BUY[r.purchaseType][0]}</b></span></div>` : ''}
+      ${team && !mixed && (main || need) ? `<div class="sumrow"><span>Main Company Billing Address</span><span>${main ? full(main, 'address') : '<span class="muted">Not given yet</span>'}</span></div>` : ''}
+      ${!list.length ? '<div class="sumrow"><span>Account emails</span><span class="muted">None yet</span></div>' : `<div class="acc-list"><div class="muted" style="font-size:12px;margin:8px 0 4px">${team && !mixed ? 'Members' : 'Accounts'} (${list.length})</div>${list.map((a, i) => `<div class="acc-li"><span class="acc-n">${i + 1}</span><div class="acc-b"><span class="cp" style="word-break:break-all"><b>${esc(a.email)}</b>${copyBtn(a.email, 'account email')}</span>${mixed ? ` <span class="muted">· item ${(a.line || 0) + 1}, ${BUY[a.type][0]}</span>` : ''}
+        ${at(a) && (!team || mixed) ? `<div class="muted">${full(at(a), 'address')}</div>` : ''}${solo(a) ? `<div class="apw" data-apw="${esc(String(a.email).toLowerCase())}" data-line="${a.line || 0}"></div>` : ''}</div></div>`).join('')}</div>`}`;
+  }
   /** An order's quantity: its own column, else read from the plan name (orders before 4.21) */
   const reqQty = lineQty;
   function requestModal(cid){
@@ -1329,7 +1406,8 @@
           <div class="field"><label>Costing price (${esc(CFG.currency)}) <span class="muted">· each, private</span></label><input name="cost" id="rqCost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></div>
         </div>
         <div class="muted" id="rqAuto" style="font-size:12px;margin:-4px 0 12px"></div>
-        <div class="field"><label>Account emails <span class="muted">(optional)</span></label><div id="rqEmails"></div></div>
+        <div class="field" id="rqMailWrap"><label>Account emails <span class="muted">(optional)</span></label><div id="rqEmails"></div></div>
+        <div class="field hidden" id="rqBuyWrap"><label>Account details</label><div id="rqBuy"></div></div>
         <div class="field"><label>Payment method</label>
           <div class="seg seg-2" id="rqPay">${methods.map((x, i) => `<button type="button" data-pm="${esc(x.name)}" class="${i === 0 ? 'on' : ''}">${pmLogo(x.name)}${esc(pmLabel(x.name))}${Number(x.fee) ? ` <small>+${esc(x.fee)}%</small>` : ' <small>no fee</small>'}</button>`).join('')}</div></div>
         <div class="field"><label>Order source</label>${chSeg('rqCh', 'WhatsApp')}</div>
@@ -1350,6 +1428,7 @@
       const v = plan();
       $('#rqDurWrap', m).classList.toggle('hidden', !isOther());
       const seatPl = !isOther() && v && v.perSeat, mn = seatPl ? planMin(v) : 1;
+      if (rqBuy) { if (!!seatPl !== rqTeam) rqBuy.type(seatPl ? 'Team' : 'Individual'); else rqBuy.draw(); } rqTeam = !!seatPl;
       rqQty.min(mn); $('#rqSeatHint', m).textContent = seatPl ? `Seats, min. ${mn}` : 'Accounts or seats';
       if (!isOther() && v && v.isCustomPrice) { setDur(planMonths(v)); $('#rqSell', m).value = ''; $('#rqCost', m).value = r2(Number(v.cost) || 0);
         $('#rqAuto', m).innerHTML = `${esc(v.name)} has no fixed price (Ask for price). Type the agreed selling price.`; sum(); return; }
@@ -1389,15 +1468,21 @@
         <div class="sumrow total"><span>Customer pays</span><span>${money(q.pays)}</span></div>`;
     };
     const rqMails = emailList($('#rqEmails', m), { qty: 1 });
-    const rqQty = qtyStepper($('#rqQty', m), { value: 1, onChange: n => { rqMails.qty(n); sum(); } });
-    const rqPick = custPicker($('#rqCust', m), { name: 'cid', cid: cid || '' });
+    const rqQty = qtyStepper($('#rqQty', m), { value: 1, onChange: n => { rqMails.qty(n); if (rqBuy) rqBuy.qty(n); sum(); } });
+    let rqBuy = null, rqCid = '', rqTeam = false;
+    /** Company customer: the purchase type box takes the place of the plain email list */
+    const buyBox = id => { const co = isCo(id); $('#rqMailWrap', m).classList.toggle('hidden', co); $('#rqBuyWrap', m).classList.toggle('hidden', !co);
+      if (id === rqCid) return; rqCid = id; $('#rqBuy', m).innerHTML = '';
+      rqBuy = co ? buyEditor($('#rqBuy', m), { v: buyStart(rqTeam ? 'Team' : 'Individual', [], id), qty: rqQty.get(), min: () => { const p = !isOther() && plan(); return p ? planMin(p) : 1; }, need: () => needsAddr(isOther() ? $('[name=customName]', m).value : (prod() || {}).name), setQty: n => rqQty.set(n) }) : null; };
+    const rqPick = custPicker($('#rqCust', m), { name: 'cid', cid: cid || '', onChange: id => buyBox(id) });
     const rqProdPick = prodPicker($('#rqProdPick', m), { products: prods, value: () => (prod() || {}).name || '', other: isOther,
       onPick: v => { const p = v === '__other' ? null : prods.find(x => x.name === v), s = $('#rqProd', m); s.value = p ? p.productId : '__other'; rqProdPick.redraw(); s.dispatchEvent(new Event('change')); } });
     $('#rqProd', m).onchange = fillPlans; $('#rqPlan', m).onchange = autoFill;
     $('#rqSell', m).oninput = sum; $('#rqCost', m).oninput = sum;
     $$('#rqDur [data-d]', m).forEach(b => b.onclick = () => { months = +b.dataset.d; $$('#rqDur [data-d]', m).forEach(x => x.classList.toggle('on', x === b)); autoFill(); });
     $$('#rqPay [data-pm]', m).forEach(b => b.onclick = () => { method = b.dataset.pm; $$('#rqPay [data-pm]', m).forEach(x => x.classList.toggle('on', x === b)); sum(); });
-    fillPlans();
+    fillPlans(); if (cid) buyBox(cid);
+    $('[name=customName]', m).onchange = () => { if (rqBuy) rqBuy.draw(); };
     $('#rqForm', m).onsubmit = async e => {
       e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
       const q = quote();
@@ -1405,7 +1490,7 @@
       if (q.sell <= 0) return $('#rqMsg', m).innerHTML = '<div class="msg err">Enter a selling price.</div>';
       f.months = months; f.method = method; f.channel = channel; f.price = q.sell; f.cost = $('#rqCost', m).value === '' ? '' : q.cost;
       if (f.productId === '__other') f.plan = f.customPlan;
-      f.qty = q.n; f.emails = rqMails.get();
+      f.qty = q.n; if (rqBuy) Object.assign(f, rqBuy.get()); else f.emails = rqMails.get();
       try { const r = await busy(e.submitter, () => api('adminCreateRequest', f)); m.remove(); toast(r.requestId + ' created'); await load(); go('requests'); }
       catch (err) { $('#rqMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }
     };
@@ -2163,6 +2248,7 @@
       const was = !!INV.cid; INV.cid = cid; showCust();
       if (cid) INV.items.forEach(it => { if (itemChosen(it) && fieldsFor(it).requiresBillingAddress) fillBilling(it, cid); });
       $('#iLocked').classList.toggle('hidden', !!cid); $('#iLines').classList.toggle('hidden', !cid);
+      if (cid && was) { renderItems(); recalc(); }   // a company and a person have different account fields
       if (cid && !was) { renderItems(true); $('#iLines').classList.add('ol-in'); }
     } });
     $('#addItem').onclick = () => { INV.items.push(blankItem()); renderItems(); recalc();
@@ -2441,6 +2527,9 @@
       const base = INV.items[0] || blankItem();
       const it = Object.assign({}, base), u = [unitOf(base, 'price'), unitOf(base, 'cost')], n = Math.max(emails.length, planMin(linePlan(it)));
       it.emails = emails.slice(); it.qty = n; it.price = u[0] === '' ? '' : r2c(u[0] * n); it.cost = u[1] === '' ? '' : r2c(u[1] * n);
+      if (it.buy) { const had = it.buy.rows.filter(r => r.email.trim()), key = e => String(e).trim().toLowerCase(), cards = accountsOf(findCust(INV.cid));   // rows already filled in stay as typed
+        const fresh = buyStart(it.buy.type, emails.map(e => Object.assign({}, cards.find(a => key(a.email) === key(e)), { email: e })), INV.cid);
+        fresh.rows = fresh.rows.map(r => had.find(h => key(h.email) === key(r.email)) || r); fresh.bill = it.buy.bill; it.buy = fresh; }
       INV.items[0] = it; renderItems(); recalc(); toast('Quantity ' + n + ' with every company email');
     };
   }
@@ -2552,7 +2641,7 @@
       const durs = f.durations.slice();
       if (it.dur !== 'custom' && Number(it.dur) && !durs.includes(Number(it.dur))) durs.push(Number(it.dur)), durs.sort((a, b) => a - b);
       const showCustom = f.customDays || it.dur === 'custom';
-      const more = f.accountEmail || it.showMore || it.emails.length || it.details;
+      const co = isCo(INV.cid), more = f.accountEmail || it.showMore || it.emails.length || it.details;
       const head = `<div class="ol-head"><span class="ol-n">${i + 1}</span>
           <span class="ol-sum"><b>${esc(it.service || (it.other ? 'Other product' : 'New item'))}</b>${it.plan ? `<span class="muted"> · ${esc(it.plan)}</span>` : ''}${f.requiresBillingAddress ? '<span class="ol-flag">Billing details</span>' : ''}</span>
           <span class="ol-lp" data-lp></span>
@@ -2587,12 +2676,13 @@
             ${lp && lp.isCustomPrice ? '<div class="muted ol-hint-sm">Ask-for-price plan: type the agreed price.</div>' : ''}</div>
         </div>
         <div class="field"><label>Quantity</label><div class="ol-seat"><div data-qty="${i}"></div><span class="muted" data-qline></span></div></div>
-        ${f.requiresBillingAddress ? `<div class="ol-bill">
+        ${co ? `<div class="field"><label>Account details</label><div data-buy="${i}"></div></div>
+        <div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (optional)</span></label><textarea data-k="details" style="min-height:44px" placeholder="Workspace, seat, notes…">${esc(it.details)}</textarea></div>` : ''}${!co && f.requiresBillingAddress ? `<div class="ol-bill">
           <div class="field"><label>Billing address *</label><input data-k="billStreet" value="${esc(it.billStreet)}" placeholder="House, road, area" autocomplete="off"></div>
           <div class="field"><label>City *</label><input data-k="billCity" value="${esc(it.billCity)}" placeholder="Dhaka" autocomplete="off"></div>
           <div class="field"><label>Postal code *</label><input data-k="billPostal" value="${esc(it.billPostal)}" placeholder="1205" inputmode="numeric" autocomplete="off"></div></div>
 ` : ''}
-        ${f.accountEmail ? `<div class="field"><label>Account emails <span class="muted">(optional)</span></label><div data-emails="${i}"></div></div>
+        ${co ? '' : f.accountEmail ? `<div class="field"><label>Account emails <span class="muted">(optional)</span></label><div data-emails="${i}"></div></div>
         <div class="field" style="margin-bottom:0"><label>Plan details <span class="muted">· your remarks (optional)</span></label>
             <textarea data-k="details" style="min-height:44px" placeholder="Workspace, seat, login notes…">${esc(it.details)}</textarea></div>`
         : `<button type="button" class="ol-more-btn" data-more="${i}" aria-expanded="${more ? 'true' : 'false'}">${more ? '− Hide' : '+ Add'} account email &amp; notes</button>
@@ -2608,11 +2698,14 @@
     $$('#items [data-pp]').forEach(w => { const i = +w.dataset.pp, it = INV.items[i];
       prodPicker(w, { value: () => it.service, other: () => !!it.other, onPick: v => chooseProduct(i, v) }); });
     $$('#items [data-qty]').forEach(w => { const it = INV.items[+w.dataset.qty], row = w.closest('[data-i]'), el = $('[data-emails]', row);
-      const mails = el && emailList(el, { value: it.emails, qty: it.qty, onChange: v => { it.emails = v; } });
-      qtyStepper(w, { value: it.qty, min: planMin(linePlan(it)), onChange: n => {
+      const mails = el && emailList(el, { value: it.emails, qty: it.qty, onChange: v => { it.emails = v; } }), bel = $('[data-buy]', row);
+      if (bel && (!it.buy || it.buyCid !== INV.cid)) { if (!it.buy || it.buyCid) { const p = linePlan(it); it.buy = buyStart(p && p.perSeat ? 'Team' : 'Individual', (it.emails || []).map(e => Object.assign({}, accountsOf(findCust(INV.cid)).find(a => String(a.email).toLowerCase() === String(e).toLowerCase()), { email: e })), INV.cid); } it.buyCid = INV.cid; }
+      const buy = bel && buyEditor(bel, { v: it.buy, qty: it.qty, soft: !!INV.requestId, min: () => planMin(linePlan(it)), need: () => fieldsFor(it).requiresBillingAddress, setQty: n => q.set(n) });
+      if (buy && INV.requestId && INV.orderId) acctPw('list', INV.orderId).then(d => buy.saved(d.items.map(x => x.email)), () => {});
+      const q = qtyStepper(w, { value: it.qty, min: planMin(linePlan(it)), onChange: n => {
         const u = k => Number($(`[data-k="${k}"]`, row).value);      // the unit prices as shown stay, the line follows
         it.qty = n; ['price', 'cost'].forEach(k => { it[k] = u(k) ? r2c(u(k) * n) : ''; });
-        if (mails) { mails.qty(n); it.emails = mails.get(); } recalc(); lineProfits(); } }); });
+        if (buy) buy.qty(n); if (mails) { mails.qty(n); it.emails = mails.get(); } recalc(); lineProfits(); } }); });
     $$('#items [data-more]').forEach(b => b.onclick = () => { const it = INV.items[+b.dataset.more];
       it.showMore = !(it.showMore || it.emails.length || it.details); if (!it.showMore) { it.emails = []; it.details = ''; } renderItems(); recalc(); });
     $$('#items [data-dur]').forEach(b => b.onclick = () => {
@@ -2628,7 +2721,7 @@
     $$('#items [data-k]').forEach(inp => inp.oninput = inp.onchange = e => {
       const i = +e.target.closest('[data-i]').dataset.i, k = e.target.dataset.k, it = INV.items[i], v = e.target.value;
       const live = e.type === 'input' && e.target.tagName !== 'SELECT';
-      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; it.plan = v; it.cost = ''; it.price = ''; delete it.seatUnit;
+      if (k === 'plan' && e.target.tagName === 'SELECT') { if (e.type !== 'change') return; { const o = linePlan(it); it.plan = v; const t = linePlan(it); if (it.buy && !!(o && o.perSeat) !== !!(t && t.perSeat)) it.buy.type = t && t.perSeat ? 'Team' : 'Individual'; } it.cost = ''; it.price = ''; delete it.seatUnit;
         const p = productByName(it.service), pl = p && p.plans.find(x => x.name === v);
         if (pl) { it.dur = String(planMonths(pl)); setExpiry(it); }
         autoPrice(it); return renderItems(), recalc(); }
@@ -2664,6 +2757,7 @@
     const it = INV.items[i]; if (!it) return;
     if (v === '__other') { it.other = true; it.service = ''; it.plan = ''; it.price = ''; it.cost = ''; }
     else { it.other = false; it.service = v; const p = productByName(v); it.plan = p && p.plans[0] ? p.plans[0].name : ''; it.cost = ''; it.price = ''; delete it.seatUnit;
+      if (it.buy) it.buy.type = p && p.plans[0] && p.plans[0].perSeat ? 'Team' : 'Individual';
       if (p && p.plans[0]) { it.dur = String(planMonths(p.plans[0])); setExpiry(it); } autoPrice(it); }
     applyProduct(it);
     renderItems(); recalc();
@@ -2724,7 +2818,7 @@
       INV.items.forEach((it, i) => {
         if (!itemChosen(it)) throw new Error('Item ' + (i + 1) + ': select a product.');
         if (!String(it.service).trim()) throw new Error('Item ' + (i + 1) + ': write the product / website name.');
-        if (fieldsFor(it).requiresBillingAddress) {
+        if (!isCo(INV.cid) && fieldsFor(it).requiresBillingAddress) {
           const tag = 'Item ' + (i + 1) + ' (' + it.service + '): ';
           if (String(it.billStreet || '').trim().length < 5) throw new Error(tag + 'enter the billing address.');
           if (!String(it.billCity || '').trim()) throw new Error(tag + 'enter the city.');
@@ -2733,7 +2827,7 @@
         }
       });
       recalc();
-      const r = await busy(btn, () => api('adminCreateInvoice', INV));
+      const r = await busy(btn, () => api('adminCreateInvoice', Object.assign({}, INV, { items: INV.items.map(it => { const { buy, buyCid, ...x } = it; return buy && isCo(INV.cid) && !it.addon ? Object.assign(x, (({ billing, ...g }) => billing ? Object.assign(g, { billing }) : g)(buyGet(buy, it.qty))) : x; }) })));
       INV = null;
       await load();
       go('invoices');
@@ -3636,9 +3730,9 @@
     renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: r.method === 'MFS' ? 'bKash' : 'Bank',
       payStatus: r.paymentStatus === 'Paid' ? 'full' : 'due', notes: '',
       items: (() => {   // one line: the order's quantity with every account email. The first account's address goes on the invoice.
-        const ems = reqAccts(r), a = ems[0] || {}, base = planBase(r.plan), claude = /^claude/i.test(r.product || 'Claude'), months = Number(r.months) || 1;
+        const ems = reqAccts(r), a = (r.purchaseType === 'Team' ? { address: r.billAddress, city: r.billCity, postalCode: r.billPostal } : ems[0]) || {}, base = planBase(r.plan), claude = /^claude/i.test(r.product || 'Claude'), months = Number(r.months) || 1;
         return [{ service: claude ? (/Team/.test(base) ? 'Claude Team' : 'Claude') : (r.product || ''), plan: base || (claude ? 'Claude Account' : ''), qty: Math.max(reqQty(r), ems.length, 1), seatUnit: / · \d+ seats?$/.test(r.plan || ''),
-          dur: String(months), months: months, startDate: today(), expiryDate: addMonths(today(), months), price: Number(r.price) || '', cost: Number(r.cost) || '', details: '', emails: ems.map(x => x.email),
+          dur: String(months), months: months, startDate: today(), expiryDate: addMonths(today(), months), price: Number(r.price) || '', cost: Number(r.cost) || '', details: '', emails: ems.map(x => x.email), buy: buyStart(r.purchaseType || (/ · \d+ seats?$/.test(r.plan || '') ? 'Team' : 'Individual'), ems, r.cid, a),
           billStreet: a.address || r.billAddress || '', billCity: a.city || r.billCity || '', billPostal: a.postalCode || r.billPostal || '' }];
       })() });
     go('newinv');
@@ -3752,12 +3846,7 @@
       <div class="grid g2" style="margin-top:14px">
         <div class="item"><b>Account</b>
           ${isCompanyReq(r) ? row('Company', `<span class="cpv-who">${esc(r.name)} ${copyVal(r.cid, 'CID', 'mono')}</span>`) + (r.jobRole ? row('Ordered by', `<b>${esc(r.jobRole)}</b> <span class="muted">· job role</span>`) : '') + phoneRow(row, reqContact(r).whatsapp) + row('Product', svcName(r.product || 'Claude')) + row('Plan', esc(r.plan && r.plan !== 'Account request' ? r.plan : 'Account')) : ''}
-          ${!reqAccts(r).length ? row('Account emails', '<span class="muted">None yet</span>') : reqAccts(r).length > 1 || r.accountsJson
-            ? `<div class="acc-list"><div class="muted" style="font-size:12px;margin:8px 0 4px">Accounts (${reqAccts(r).length})</div>${reqAccts(r).map((a, i) => {
-                const full = [a.address, a.city, a.postalCode].filter(Boolean).join(', ');
-                return `<div class="acc-li"><span class="acc-n">${i + 1}</span><div><span class="cp" style="word-break:break-all"><b>${esc(a.email)}</b>${copyBtn(a.email, 'account email')}</span>
-                  ${full ? `<div><span class="cp muted" title="Click to copy the full address">${esc(full)}${copyBtn(full, 'address')}</span></div>` : ''}</div></div>`; }).join('')}</div>`
-            : row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)
+          ${isCompanyReq(r) ? acctBlock(r) : row('Account email', `<span class="cp">${esc(r.accountEmail)}${copyBtn(r.accountEmail, 'account email')}</span>`)
               + (r.billAddress ? row('Address', `<span class="cp" title="Click to copy the full address">${esc(r.billAddress)}${copyBtn(addr, 'address')}</span>`)
               + row('City', `<span class="cp">${esc(r.billCity)}${copyBtn(r.billCity, 'city')}</span>`)
               + row('Postal code', `<span class="cp mono">${esc(r.billPostal)}${copyBtn(r.billPostal, 'postal code')}</span>`) : '')}</div>
@@ -3814,18 +3903,21 @@
     };
   }
   /** Quantity and account emails inside the order window. After an invoice they are changed on the invoice. */
-  const itemsBox = r => `<div class="item"><b>Quantity &amp; account emails</b>${r.invoiceId ? ` <span class="muted" style="font-size:12px">· change them on invoice ${esc(r.invoiceId)}</span>
-        <div class="sumrow"><span>Quantity</span><span>${reqQty(r)}</span></div>${reqEmails(r).map((e, i) => `<div class="sumrow"><span>Account ${i + 1} email</span><span class="cp">${esc(e)}${copyBtn(e, 'account email')}</span></div>`).join('')}`
-      : `<div class="q-line" style="border:0;padding-top:0"><div class="field"><label>Quantity</label><div id="itQty"></div></div><div class="field"><label>Account emails <span class="muted">(optional)</span></label><div id="itEm"></div></div></div>
-        <div class="row between" style="margin-top:10px"><span class="muted" id="itSum" style="font-size:12px"></span><button class="btn ghost sm" id="itSave" disabled>Save quantity and emails</button></div>`}</div>`;
+  const itemsBox = r => `<div class="item"><b>Quantity &amp; ${isCo(r.cid) ? 'accounts' : 'account emails'}</b>${r.invoiceId ? ` <span class="muted" style="font-size:12px">· change them on invoice ${esc(r.invoiceId)}</span>
+        <div class="sumrow"><span>Quantity</span><span>${reqQty(r)}</span></div>${isCo(r.cid) ? '' : reqEmails(r).map((e, i) => `<div class="sumrow"><span>Account ${i + 1} email</span><span class="cp">${esc(e)}${copyBtn(e, 'account email')}</span></div>`).join('')}`
+      : `<div class="q-line" style="border:0;padding-top:0"><div class="field"><label>Quantity</label><div id="itQty"></div></div>${isCo(r.cid) ? '</div><div id="itEm"></div>' : '<div class="field"><label>Account emails <span class="muted">(optional)</span></label><div id="itEm"></div></div></div>'}
+        <div class="row between" style="margin-top:10px"><span class="muted" id="itSum" style="font-size:12px"></span><button class="btn ghost sm" id="itSave" disabled>Save quantity and ${isCo(r.cid) ? 'accounts' : 'emails'}</button></div>`}</div>`;
   function bindItemsBox(m, r){
-    if (!$('#itQty', m)) return;
+    if (!$('#itQty', m)) return isCo(r.cid) ? bindAcctPw(m, r) : undefined;
     const was = reqQty(r), ex = addonSum(r), unit = ((Number(r.price) || 0) - ex) / was, on = () => { $('#itSave', m).disabled = false; };
     const note = n => { $('#itSum', m).textContent = unit ? `${n} × ${money(r2c(unit))} = ${money(r2c(unit * n))}` + (n !== was ? '. Totals, cost and profit follow after saving.' : '') : ''; };
-    const mails = emailList($('#itEm', m), { value: reqEmails(r), qty: was, onChange: on });
+    const co = isCo(r.cid), seats = / · \d+ seats?$/.test(r.plan || ''), pl = (productByName(r.product) || { plans: [] }).plans.find(x => x.name === planBase(r.plan));
+    const mails = co ? buyEditor($('#itEm', m), { v: buyStart(r.purchaseType || (seats ? 'Team' : 'Individual'), reqAccts(r), r.cid, { address: r.billAddress, city: r.billCity, postalCode: r.billPostal }), qty: was, soft: true, min: () => pl ? planMin(pl) : seats ? 2 : 1, need: () => needsAddr(r.product || 'Claude'), setQty: n => q.set(n), onChange: on })
+      : emailList($('#itEm', m), { value: reqEmails(r), qty: was, onChange: on });
+    if (co) bindAcctPw(m, r, s => mails.saved(s));
     const q = qtyStepper($('#itQty', m), { value: was, onChange: n => { mails.qty(n); note(n); on(); } }); note(was);
-    $('#itSave', m).onclick = e => busy(e.currentTarget, () => api('adminUpdateRequestItems', r.requestId, { qty: q.get(), emails: mails.get() })
-      .then(async () => { toast('Quantity and emails saved'); await load(); m.remove(); requestView(r.requestId); }, err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
+    $('#itSave', m).onclick = e => busy(e.currentTarget, () => api('adminUpdateRequestItems', r.requestId, co ? Object.assign({ qty: q.get() }, mails.get()) : { qty: q.get(), emails: mails.get() })
+      .then(async () => { toast(co ? 'Accounts saved' : 'Quantity and emails saved'); await load(); m.remove(); requestView(r.requestId); }, err => { $('#rvMsg', m).innerHTML = `<div class="msg err">${esc(errMsg(err))}</div>`; }));
   }
   /** Order source + Live Sales toggle inside the order window */
   function bindLiveBox(m, r){
@@ -3863,7 +3955,7 @@
           ${row('Product', svcName(r.product))}${row('Plan', esc(r.plan))}${extras.map(x => row(esc(x.name), `<b>Yes</b>${x.key === 'readyEmail' ? ` · <a href="#" id="rvMails">${mailFree} available</a>` : ''}`)).join('')}
           ${row('Pays via', methodBadge(r.method))}${r.note ? row('Note', esc(r.note)) : ''}${r.invoiceId ? row('Invoice', `<span class="mono">${esc(r.invoiceId)}</span>`) : ''}${r.orderId ? row('Order ID', oidTag(r.orderId)) : ''}${billAddr ? row('Billing address', `<span class="cp">${esc(billAddr)}${copyBtn(billAddr, 'billing address')}</span>`) : ''}</div>
       </div>
-      ${itemsBox(r)}
+      ${isCo(r.cid) ? `<div class="item"><b>Accounts</b>${acctBlock(r)}</div>` : ''}${itemsBox(r)}
       <div class="item"><b>Price breakdown</b>
         ${row(off || extra ? 'Plan price' : 'Selling price', money(sell - extra))}
         ${off ? row(`${esc(promoLabel(r))}${r.promoType === 'code' ? ` <span class="muted">· from ${esc(custOf(r.promoCid).name === '?' ? r.promoCid : custOf(r.promoCid).name)}</span>` : ''}`, `<span style="color:var(--pos)">− ${money(off)}</span>`) : ''}
@@ -3908,7 +4000,7 @@
       renderNewInvoice({ cid: r.cid, requestId: r.requestId, orderId: r.orderId || '', method: methodOf(r.method) ? normalizePaymentMethod(r.method) : CFG.methods[0].name,
         notes: r.note ? 'Request note: ' + r.note : '',
         promo: r.promoType ? { promoType: r.promoType, promoCode: r.promoCode, promoPct: r.promoPct, promoDiscount: r.promoDiscount, cid: r.cid, price: (Number(r.price) || 0) - addonSum(r) } : null,
-        items: [{ service: r.product, plan: planBase(r.plan), qty: reqQty(r), seatUnit: / · \d+ seats?$/.test(r.plan || ''), emails: reqEmails(r), dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
+        items: [{ service: r.product, plan: planBase(r.plan), qty: reqQty(r), seatUnit: / · \d+ seats?$/.test(r.plan || ''), emails: reqEmails(r), buy: isCo(r.cid) ? buyStart(r.purchaseType || (/ · \d+ seats?$/.test(r.plan || '') ? 'Team' : 'Individual'), reqAccts(r), r.cid, { address: r.billAddress, city: r.billCity, postalCode: r.billPostal }) : undefined, dur, months: +dur, startDate: today(), expiryDate: addMonths(today(), +dur),
                   price: r2c((Number(r.price) || 0) - addonSum(r)), cost: r.cost || '', details: r.note || '', accountEmail: '' },
           ...addonsOf(r).map(x => ({ addon: x.key, service: x.name, plan: '', price: x.price, cost: '' }))] });
       go('newinv');

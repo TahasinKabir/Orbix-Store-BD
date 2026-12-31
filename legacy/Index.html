@@ -773,13 +773,12 @@
     .sfoot .fglobe b{color:var(--text);font-weight:500;font-size:15px}
     .sfoot .fglobe>span>span{font-size:13px;color:var(--muted)}
     @media (max-width:560px){.sfoot .fbot{flex-direction:column-reverse;align-items:flex-start;gap:16px}}
-    /* Company order: one card per email with its own billing address */
-    .co-ems.with-addr{gap:12px}
-    .co-ems.with-addr .co-acct{border:1px solid var(--line);border-radius:14px;padding:12px}
-    .co-acct .co-addr{margin:10px 0 0 30px}
-    .co-acct .co-addr .field{margin-bottom:8px}
-    .co-acct .co-addr .field:last-child{margin-bottom:0}
-    @media (max-width:560px){.co-acct .co-addr{margin-left:0}}
+    /* What a company buys (CompanyPurchase): Individual Accounts = one card each, Team Plan = one address and member emails */
+    .buy .acct-type.buy-type{margin:0 0 8px;--lg-tab-width:170px} @media(max-width:560px){.buy .acct-type.buy-type{--lg-tab-width:calc((100vw - 112px) / 2)}}
+    .buy-box{border:0;padding:0;margin:0;min-width:0} .buy-box .field{margin-bottom:12px} .buy-box .field label{display:block;margin-bottom:6px}
+    .buy-hint{margin:0 0 14px} .buy .co-qty{margin-bottom:14px}
+    .buy-h{font-size:14px} .buy-top{display:flex;align-items:center;justify-content:space-between;min-height:38px;margin-bottom:6px} .buy-main .buy-h{display:block;margin-bottom:4px} .buy-sub{margin:0 0 10px} .buy-pw{margin-top:6px}
+    .buy .buy-main{margin-bottom:14px} .buy .co-em{margin:8px 0 0}
     /* Hero product carousel (middle card in focus, auto-swipe) */
     .hcar-head{margin:52px auto 0;text-align:center}
     .hcar-head h2{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em;font-weight:700;color:var(--text)}

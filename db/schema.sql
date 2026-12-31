@@ -258,6 +258,7 @@ CREATE TABLE IF NOT EXISTS requests (
   verify_fix numeric,
   job_role text NOT NULL DEFAULT '',
   qty numeric,
+  purchase_type text NOT NULL DEFAULT '',
   pos bigint NOT NULL DEFAULT 0
 );
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS request_id text NOT NULL DEFAULT '';
@@ -303,6 +304,7 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS ready_email numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS verify_fix numeric;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS job_role text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS qty numeric;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS purchase_type text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS expenses (
   expense_id text NOT NULL DEFAULT '' PRIMARY KEY,
   date timestamp(0),
@@ -497,5 +499,6 @@ ALTER TABLE customer_sessions ADD COLUMN IF NOT EXISTS password boolean NOT NULL
 CREATE TABLE IF NOT EXISTS customer_passwords (cid text PRIMARY KEY, hash text NOT NULL, set_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS password_links (
   cid text PRIMARY KEY, token_hash text NOT NULL UNIQUE, phone text NOT NULL DEFAULT '', admin_id text NOT NULL DEFAULT '', expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS account_secrets (order_id text NOT NULL, line int NOT NULL DEFAULT 0, email text NOT NULL, sealed text NOT NULL, set_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (order_id, line, email));
 CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value text NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS app_cache (key text PRIMARY KEY, value text NOT NULL, expires_at timestamptz NOT NULL);

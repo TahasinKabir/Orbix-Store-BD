@@ -51,6 +51,7 @@ Existing admin passwords keep working: the password hashes are copied as they ar
 | `ALPHA_SMS_KEY` | optional: API key of Alpha SMS (sms.bd). Login codes are then sent by SMS, up to the daily limit in Settings → Login codes |
 | `OTP_PHONE` | optional: name of the SMS / WhatsApp service to use, when there is more than one (see `lib/otp-senders.js`) |
 | `OTP_SECRET` | optional: key for login codes; without it one is made from `DATABASE_URL` |
+| `ACCOUNT_KEY` | recommended: a long random text that locks the account passwords customers send with company orders. Without it the key is made from `OTP_SECRET` or `DATABASE_URL`, and passwords can no longer be opened after that value changes. Never change it once it is set |
 | `APP_TIMEZONE` | optional, default `Asia/Dhaka` |
 
 3. Click **Deploy**. Open `https://<project>.vercel.app/healthz` — it should say `{"ok":true}`.

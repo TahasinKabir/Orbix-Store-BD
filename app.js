@@ -28,6 +28,7 @@ async function jsonBody(req, limit) {
   return body || {};
 }
 
+const vault = require('./lib/vault');
 const baseUrl = req => process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
 
 /* ------------------------------ pages ------------------------------ */
@@ -242,6 +243,8 @@ app.post(['/api', '/exec'], async (req, res) => {
     const fn = String(body.fn || '');
     if (!ALLOWED.has(fn)) throw new Error('Unknown action "' + fn + '".');
     await ensureSchema();
+    const secrets = vault.take(fn, body.args);   // account passwords leave the request here: Code.gs never sees them
+    const keep = (s, r) => { if (secrets && r && r.orderId) s.vault = { orderId: r.orderId, list: secrets }; return r; };
     if (LIMITED.has(fn)) await limitVisitor(req, 'RVL_');
     if (triesCode(fn, body.args)) await limitVisitor(req, 'RFL_');
     if (fn === 'lookupCompany') await limitVisitor(req, 'CLV_', 30);   // finds by email too: no long guessing
@@ -250,13 +253,13 @@ app.post(['/api', '/exec'], async (req, res) => {
       await getPool().query('DELETE FROM app_cache WHERE key = $1', ['S_' + String(body.args && body.args[0] || '').slice(0, 200)]);
       out = { ok: true, result: true };
     } else if (body.dash === true && fn.startsWith('admin') && !READ_ONLY.has(fn) && Array.isArray(body.args)) {
-      const { result } = await withStore(s => withDash(s, fn, body.args), baseUrl(req));
+      const { result } = await withStore(s => { const r = withDash(s, fn, body.args); keep(s, r.result); return r; }, baseUrl(req));
       out = { ok: true, result: result.result, dash: result.dash };
     } else {
       const session = fn.startsWith('admin') ? null : await otp.session(req);   // what this visitor has proved with a login code or password
       let first = '';   // the password chosen at sign-up, hashed: it is saved in the same step as the new account
       if (fn === 'registerCustomer') first = await otp.signupPassword(body.args && body.args[0]);
-      const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => { s.session = session; const r = call(s, fn, body.args); if (first && r && r.cid && !r.existing) s.newPassword = { cid: r.cid, hash: first }; return r; }, baseUrl(req));
+      const { result } = await (READ_ONLY.has(fn) ? readStore : withStore)(s => { s.session = session; const r = keep(s, call(s, fn, body.args)); if (first && r && r.cid && !r.existing) s.newPassword = { cid: r.cid, hash: first }; return r; }, baseUrl(req));
       if (first && result.cid && !result.existing) await otp.afterSignup(req, res, result.cid);
       out = { ok: true, result };
     }
@@ -278,6 +281,9 @@ async function lockedFor(req, cid) {
   if (mode !== 'all' && !(rows.length && (rows[0].locked || (mode === 'demo' && numbers.includes(otp.phoneOf(rows[0].whatsapp)))))) return false;
   return !rows.length || !otp.opens(await otp.session(req), rows[0]);
 }
+
+/* Account passwords of company orders: read, set or remove one at a time, admins only (lib/vault.js) */
+app.use('/api/admin-accounts', vault.router({ jsonBody, adminSession }));
 
 /* Fingerprint / Face ID sign-in for admins (passkeys) */
 app.use('/api/passkey', (req, res, next) => require('./lib/passkeys').router(req, res, next));   // its library loads on first use, not on every start
@@ -378,7 +384,7 @@ app.get('/api/live-sales', async (req, res) => {
  * GET /api/admin-notifications  →  {"ok":true,"items":[{id,time,actor,action,details}]}   newest 60 plus the newest 100 chat messages, fetched only when v changes
  * Both need header "X-Admin-Token: <session token>". They are small lock-free queries (no full data load, unlike /api).
  */
-const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL', 'LIVE_APPROVE', 'LIVE_HIDE', 'ORDER_SOURCE', 'RENEWAL_INVOICE', 'RENEWAL_AUTO_DELETE', 'PASSWORD_LINK'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
+const NOTIFY_SKIP = ['LOGIN', 'REGISTER', 'CHANGE_PASSWORD', 'UPDATE_PROFILE', 'EMAIL_FAIL', 'LIVE_APPROVE', 'LIVE_HIDE', 'ORDER_SOURCE', 'RENEWAL_INVOICE', 'RENEWAL_AUTO_DELETE', 'PASSWORD_LINK', 'ACCOUNT_PASSWORD_VIEW', 'ACCOUNT_PASSWORD_SET', 'ACCOUNT_PASSWORD_REMOVE'];   // REGISTER is covered by its NEW_ORDER line; EMAIL_FAIL hidden at the user's request (still in the activity log)
 async function adminSession(req, res) {
   const token = String(req.get('x-admin-token') || '').trim().slice(0, 200);
   res.set('Cache-Control', 'no-store');

@@ -10,7 +10,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HI, HI_STAR } from './heroicons.js';
-import { AccountEmails, emailsOf, MAX_SEATS, orderSum, PlanOptions, priceOf, QtyStepper, SLOTS } from './plan-options.jsx';
+import { AccountEmails, emailsOf, MAX_SEATS, orderSum, PlanOptions, priceOf, QtyStepper } from './plan-options.jsx';
 import { ProductCard } from './product-card.jsx';
 import { PlanSheet } from './plan-sheet.jsx';
 import { ProductPage } from './product-page.jsx';
@@ -1272,6 +1272,7 @@ function LoginModal({ start, open, onOpenChange, onLogin, onEnter, onDone, onReg
     </Modal>);
 }
 
+const needsAddress = name => (CFG.addressProducts || []).some(k => String(name || '').toLowerCase().includes(String(k).toLowerCase()));
 const ORDER_BY = { cid: LOOKUP_BY.cid, phone: LOOKUP_BY.phone };
 function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister, onLogin, onLogout }) {
   const { p, plan } = order;
@@ -1281,9 +1282,11 @@ function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister
   const who = ORDER_BY[by];
   const me = acc && acc.customer;
   const hasAddr = me && me.address && me.address !== 'No need' && String(me.address).length >= 5;
-  const needAddr = (CFG.addressProducts || []).some(k => String(p.name || '').toLowerCase().includes(String(k).toLowerCase())) && !hasAddr;
+  const needAddr = !(me && me.company) && needsAddress(p.name) && !hasAddr;
   const [method, setMethod] = useState(normalizePaymentMethod(acc && acc.customer.paymentMethod) || (CFG.methods[0] && CFG.methods[0].name) || '');
   const [note, setNote] = useState('');
+  const coBuy = !!(me && me.company), coAddr = coBuy && needsAddress(p.name), coBill = hasAddr && me.city && /^\d{4}$/.test(me.postalCode || '') ? { address: me.address, city: me.city, postalCode: me.postalCode } : null;
+  const [buy, setBuy] = useState(() => newBuy(plan.perSeat ? 'Team' : 'Individual', coBill));   // a company picks Individual Accounts or Team Plan
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   /* One discount per order: a coupon, someone's Refer ID (first website order) or this customer's own referral reward.
@@ -1321,12 +1324,13 @@ function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister
     if (!c) { setErr(who.empty); return; }
     if (useReward && code.trim()) { setCodeErr(`Tap Apply to use ${code.trim()} instead of your reward, or clear this box.`); return; }
     if (low) { setErr(`${promo.code} needs an order of at least ${money(promo.minOrder)}. Raise the quantity or clear the code.`); return; }
-    const emails = emailsOf(o && o.emails, seats), twice = emails.find((x, i) => emails.indexOf(x) < i);
+    const badBuy = coBuy && buyProblem(buy, seats, coAddr, !!coBill, coBill); if (badBuy) { setErr(badBuy); return; }
+    const emails = coBuy ? [] : emailsOf(o && o.emails, seats), twice = emails.find((x, i) => emails.indexOf(x) < i);
     if (twice) { setErr(`${twice} is entered twice.`); return; }
     const f = Object.fromEntries(new FormData(e.target));
     setErr(''); setBusy(true);
     try {
-      const r = await run('requestProduct', { emails, [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, qty: seats, addons: addons.map(x => x.key), method, note,
+      const r = await run('requestProduct', { ...(coBuy ? buyPayload(buy, seats, coAddr, !!coBill, coBill) : { emails }), [byNow === 'cid' ? 'cid' : 'phone']: c, productId: p.productId, plan: plan.name, months: plan.months, qty: seats, addons: addons.map(x => x.key), method, note,
         promoCode: useReward ? '' : code.trim(), useReward,
         address: f.address || '', city: f.city || '', postalCode: f.postalCode || '' });
       setDone({ ...r, cid: r.cid || c }); onOpts(p.productId, null);
@@ -1347,7 +1351,8 @@ function OrderModal({ order, o, onOpts, cid, acc, onProfile, onClose, onRegister
           <div className="muted"><span className={'ptype ' + planType(plan)}>{planOnPage(p, plan) || planType(plan)}</span> {durText(plan.months)}</div></div>
           <div className="oprice">{money(sum)}</div></div>
         <PlanOptions p={p} plan={plan} o={o} onChange={x => onOpts(p.productId, x)} />
-        <AccountEmails qty={seats} seat={plan.perSeat} value={o && o.emails} onChange={emails => onOpts(p.productId, { emails })} />
+        {coBuy ? <fieldset className="buy-box"><legend className="flabel">Account details</legend><CompanyPurchase v={buy} onChange={v => { setBuy(v); setErr(''); }} qty={seats} min={minSeats(plan)} onQty={n => onOpts(p.productId, { seats: n })} needAddr={coAddr} product={p.name} saved={!!coBill} billing={coBill} disabled={busyNow} /></fieldset>
+        : <AccountEmails qty={seats} seat={plan.perSeat} value={o && o.emails} onChange={emails => onOpts(p.productId, { emails })} />}
         {me ? <div className="whobox">
           <div className="whobox-h"><span className="flabel">Ordering as</span>
             <a href="#" className="small" onClick={e => { e.preventDefault(); onLogout(); }}>Not you? Log out</a></div>
@@ -1609,20 +1614,16 @@ function Register({ catalog, preset, onIssue, onBack, onMyOrders, onProfile, onD
 const addrProblem = (a, c, z, at = '') => { [a, c, z] = [a, c, z].map(x => String(x || '').trim());
   return a.length < 5 ? at + 'Enter the full billing address.' : c.length < 2 ? at + 'Enter the city of the billing address.' : /^\d{4}$/.test(z) ? '' : at + 'Postal code must be 4 digits (e.g. 4100).'; };
 /** Street, city, postal code. name(key) gives each input its name or its value and onChange. */
-const AddressFields = ({ id, name, label = 'Billing address', req = true }) => <>
-  <div className="field"><label htmlFor={id + 'A'}>{label}{req && <span className="req"> *</span>}</label><input id={id + 'A'} {...name('address')} autoComplete="off" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
+const AddressFields = ({ id, name, label = 'Billing address' }) => <>
+  <div className="field"><label htmlFor={id + 'A'}>{label}<span className="req"> *</span></label><input id={id + 'A'} {...name('address')} autoComplete="off" placeholder="e.g. House 12, Road 3, Agrabad" /></div>
   <div className="grid g2">
-    <div className="field"><label htmlFor={id + 'C'}>City{req && <span className="req"> *</span>}</label><input id={id + 'C'} {...name('city')} autoComplete="off" placeholder="e.g. Chattogram" /></div>
-    <div className="field"><label htmlFor={id + 'P'}>Postal code{req && <span className="req"> *</span>}</label><input id={id + 'P'} {...name('pc')} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="e.g. 4100" /></div>
+    <div className="field"><label htmlFor={id + 'C'}>City<span className="req"> *</span></label><input id={id + 'C'} {...name('city')} autoComplete="off" placeholder="e.g. Chattogram" /></div>
+    <div className="field"><label htmlFor={id + 'P'}>Postal code<span className="req"> *</span></label><input id={id + 'P'} {...name('pc')} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="e.g. 4100" /></div>
   </div></>;
-/** At company sign-up the address may be left out, but not half filled (optAddress_ in Code.gs) */
-const optAddrProblem = (x, at = '') => x.address.trim() || x.city.trim() || x.pc.trim() ? addrProblem(x.address, x.city, x.pc, at) && addrProblem(x.address, x.city, x.pc, at).replace(/billing address\.$/, 'billing address, or leave all three address boxes empty.') : '';
-const CO_BILL = [['same', 'Same Company Billing Address'], ['own', 'Individual Billing Address']];   // the user's words
 const pcOnly = (k, v) => k === 'pc' ? v.replace(/\D/g, '').slice(0, 4) : v;
 /** Register a company: details only. Products come after, on the screen that shows its CID. */
 function CompanyRegister({ onSaved, onLogin }) {
-  const blank = () => ({ id: Math.random().toString(36).slice(2), email: '', address: '', city: '', pc: '' });
-  const [bill, setBill] = useState('same'), [shared, setShared] = useState(blank);
+  const blank = () => ({ id: Math.random().toString(36).slice(2), email: '' });
   const [f, setF] = useState({ name: '', repName: '', whatsapp: '', jobRole: '' }), [pass, setPass] = useState('');
   const [accs, setAccs] = useState(() => [blank()]);
   const [err, setErr] = useState(''), [existing, setExisting] = useState(false), [busyNow, setBusy] = useState(false);
@@ -1634,14 +1635,11 @@ function CompanyRegister({ onSaved, onLogin }) {
     const jobRole = f.jobRole.trim().replace(/\s+/g, ' '), mails = accs.map(a => a.email.trim().toLowerCase());
     const bad = jobRole.length < 2 ? 'Type the representative\'s designation.'
       : pass.length < 8 ? 'Choose a password with at least 8 characters.'
-      : mails.some((x, i) => mails.indexOf(x) < i) ? 'The same email is entered twice.'
-      : bill === 'same' ? optAddrProblem(shared) : accs.map((a, i) => optAddrProblem(a, `Account ${i + 1}: `)).find(Boolean) || '';
+      : mails.some((x, i) => mails.indexOf(x) < i) ? 'The same email is entered twice.' : '';   // the billing address is asked for with the first order that needs one
     if (bad) { setErr(bad); return; }
     setErr(''); setExisting(false); setBusy(true);
     try {
-      const ad = a => ({ address: a.address, city: a.city, postalCode: a.pc });
-      const r = await run('registerCustomer', { type: 'Company', name: f.name, repName: f.repName, whatsapp: f.whatsapp, email: mails[0], password: pass, jobRole, billingMode: bill, billing: ad(shared),
-        accounts: accs.map((a, i) => ({ email: mails[i], ...(bill === 'own' ? ad(a) : {}) })) });
+      const r = await run('registerCustomer', { type: 'Company', name: f.name, repName: f.repName, whatsapp: f.whatsapp, email: mails[0], password: pass, jobRole, accounts: mails.map(email => ({ email })) });
       if (r.existing) { setExisting(true); return; }
       const known = JOB_ROLE_OPTIONS.find(o => o.value !== 'Other' && o.value.toLowerCase() === jobRole.toLowerCase());   // the order page asks for the same thing: filled in there
       onSaved(r, known ? { role: known.value, roleText: '' } : { role: 'Other', roleText: jobRole });
@@ -1662,13 +1660,9 @@ function CompanyRegister({ onSaved, onLogin }) {
       </fieldset>
       <fieldset className="fs" disabled={busyNow}><legend>Accounts</legend>
         <div className="muted small">One email per account. Each one gets its own Sub-CID.</div>
-        <div className="field"><label>Company Billing Address <span className="muted">(optional, only ChatGPT and Claude need it — used as the company's official billing address)</span></label>
-          <Pick2 label="Company Billing Address" value={bill} onChange={v => { setBill(v); setErr(''); }} options={CO_BILL} /></div>
-        {bill === 'same' && <div className="co-acct cr-acct"><AddressFields id="crS" label="Company Billing Address" req={false} name={k => ({ value: shared[k], onChange: e => { const v = pcOnly(k, e.target.value); setShared(x => ({ ...x, [k]: v })); setErr(''); } })} /></div>}
         {accs.map((a, i) => <div className="co-acct cr-acct" key={a.id}><div className="field"><label htmlFor={'crE' + a.id}>Account {i + 1} email <span className="req">*</span></label>
             <div className="co-em"><input id={'crE' + a.id} type="email" required autoComplete="off" value={a.email} onChange={e => setAcc(a.id, 'email', e.target.value)} placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} />
-              {accs.length > 1 && <button type="button" className="co-em-x" onClick={() => setAccs(s => s.filter(x => x.id !== a.id))} aria-label={'Remove account ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>}</div></div>
-          {bill === 'own' && <AddressFields id={'crA' + a.id} req={false} name={k => ({ value: a[k], onChange: e => setAcc(a.id, k, pcOnly(k, e.target.value)) })} />}</div>)}
+              {accs.length > 1 && <button type="button" className="co-em-x" onClick={() => setAccs(s => s.filter(x => x.id !== a.id))} aria-label={'Remove account ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>}</div></div></div>)}
         {accs.length < 50 && <button type="button" className="co-add" onClick={add}><Ico d={I.plus} size={16} sw={2} />Add account</button>}
       </fieldset>
       <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
@@ -1682,6 +1676,65 @@ function CompanyRegister({ onSaved, onLogin }) {
 function Pick2({ label, value, onChange, options }) {
   return <div className="gpick" role="radiogroup" aria-label={label}>{options.map(([v, t]) =>
     <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{t}</button>)}</div>;
+}
+/* ---------- What a company buys: separate accounts, or one team plan (purchase_ in Code.gs checks the same rules) ----------
+ * v = { type: 'Individual' | 'Team', rows: [{ id, email, pw, address, city, pc }], bill: { address, city, pc }, other }. Rows past the quantity stay
+ * hidden and come back when it goes up. Passwords are only in this state until the order is sent. */
+const BUY_TYPES = [{ value: 'Individual', label: 'Individual Accounts' }, { value: 'Team', label: 'Team Plan' }];
+const BUY_TEXT = { Individual: 'Separate individual accounts purchased under your company.', Team: 'One shared team workspace with several seats.' };
+const buyRow = () => ({ id: Math.random().toString(36).slice(2), email: '', pw: '', address: '', city: '', pc: '' });
+const buyBill = b => ({ address: b ? b.address : '', city: b ? b.city : '', pc: b ? b.postalCode : '' });
+const newBuy = (type, billing) => ({ type, rows: [buyRow()], bill: buyBill(billing), other: false });
+/** The rows shown for this quantity. Missing ones get an ID that no kept row has, so typing in one box never moves another. */
+function buyRows(v, qty) {
+  const out = v.rows.slice(0, qty), used = new Set(v.rows.map(x => x.id));
+  for (let k = 0; out.length < qty; k++) if (!used.has('n' + k)) out.push({ ...buyRow(), id: 'n' + k });
+  return out;
+}
+const hidesSaved = (v, saved, billing) => saved && !billing && !v.other;   // an address is on file, but this visitor hasn't logged in to the company: it is used and not shown
+function buyProblem(v, qty, needAddr, saved, billing) {
+  const rows = buyRows(v, qty), mails = rows.map(x => x.email.trim().toLowerCase()), who = v.type === 'Team' ? 'member' : 'account';
+  const empty = mails.findIndex(x => !x); if (empty >= 0) return `Enter the email address of ${who} ${empty + 1}.`;
+  const wrong = mails.find(x => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)); if (wrong) return `${wrong} is not a valid email.`;
+  const twice = mails.find((x, i) => mails.indexOf(x) < i); if (twice) return `${twice} is entered twice.`;
+  if (!needAddr) return '';
+  return v.type === 'Team' ? hidesSaved(v, saved, billing) ? '' : addrProblem(v.bill.address, v.bill.city, v.bill.pc) : rows.map(x => addrProblem(x.address, x.city, x.pc, x.email.trim() + ': ')).find(Boolean) || '';
+}
+function buyPayload(v, qty, needAddr, saved, billing) {
+  const at = x => ({ address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() }), solo = v.type === 'Individual';
+  return { purchaseType: v.type, accounts: buyRows(v, qty).map(x => ({ email: x.email.trim().toLowerCase(), ...(solo && x.pw ? { password: x.pw } : {}), ...(solo && needAddr ? at(x) : {}) })),
+    ...(!solo && needAddr && !hidesSaved(v, saved, billing) ? { billing: at(v.bill) } : {}) };
+}
+function CompanyPurchase({ v, onChange, qty, min = 1, onQty, needAddr, product, saved, billing, disabled, children }) {
+  const rows = buyRows(v, qty), solo = v.type === 'Individual', hide = hidesSaved(v, saved, billing);
+  const row = (id, k, x) => onChange({ ...v, rows: rows.concat(v.rows.slice(qty)).map(r => r.id === id ? { ...r, [k]: pcOnly(k, x) } : r) });
+  const add = () => { onQty(qty + 1); setTimeout(() => { const l = document.querySelectorAll('.buy-mail'); if (l.length) l[l.length - 1].focus(); }, 60); };
+  const drop = id => { onChange({ ...v, rows: rows.filter(r => r.id !== id).concat(v.rows.slice(qty)) }); if (qty > min) onQty(qty - 1); };
+  return (<div className="buy">
+    <SegmentedControl className="acct-type buy-type" aria-label="Purchase type" value={v.type} onValueChange={type => onChange({ ...v, type })} size="md" items={BUY_TYPES} />
+    <p className="muted small buy-hint">{BUY_TEXT[v.type]}</p>
+    {children}
+    {!solo && needAddr && <div className="co-acct cr-acct buy-main">
+      <b className="buy-h">Company Billing Address</b>
+      {hide ? <div className="muted small">The address saved for your company is used. <button type="button" className="linkbtn" onClick={() => onChange({ ...v, other: true })}>Use another address for this order</button></div>
+        : <><p className="muted small buy-sub">The main billing address for the whole order.{saved && !billing && <> <button type="button" className="linkbtn" onClick={() => onChange({ ...v, other: false })}>Use the saved address</button></>}</p>
+          <AddressFields id="buyB" label="Company Billing Address" name={k => ({ value: v.bill[k], disabled, onChange: e => onChange({ ...v, bill: { ...v.bill, [k]: pcOnly(k, e.target.value) } }) })} /></>}
+    </div>}
+    {!solo && <div className="flabel">Member emails <span className="req">*</span></div>}
+    {rows.map((x, i) => solo ? <section className="co-acct cr-acct buy-card" key={x.id} aria-label={'Account ' + (i + 1)}>
+        <div className="buy-top"><b className="buy-h">Account {i + 1}</b>{(qty > 1 || x.email || x.pw) && <button type="button" className="co-em-x" onClick={() => drop(x.id)} aria-label={'Remove account ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>}</div>
+        <div className="field"><label htmlFor={'bE' + x.id}>Email Address <span className="req">*</span></label>
+          <input id={'bE' + x.id} className="buy-mail" type="email" value={x.email} disabled={disabled} onChange={e => row(x.id, 'email', e.target.value)} autoComplete="off" placeholder="e.g. name@company.com" /></div>
+        <div className="field"><label htmlFor={'bP' + x.id}>Password <span className="muted">(optional)</span></label>
+          <PwInput id={'bP' + x.id} value={x.pw} onChange={p => row(x.id, 'pw', p)} auto="new-password" />
+          {i === 0 && <div className="muted small buy-pw">The login of this {product} account, if you already have one. It is stored encrypted, only our team can open it, and it is never on an invoice.</div>}</div>
+        {needAddr && <AddressFields id={'bA' + x.id} label="Billing Address" name={k => ({ value: x[k], disabled, onChange: e => row(x.id, k, e.target.value) })} />}
+      </section>
+      : <div className="co-em" key={x.id}><span className="co-em-n">{i + 1}</span>
+        <input id={'bE' + x.id} className="buy-mail" type="email" required value={x.email} disabled={disabled} onChange={e => row(x.id, 'email', e.target.value)} autoComplete="off" placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} aria-label={'Member ' + (i + 1) + ' email address, required'} />
+        <button type="button" className="co-em-x" onClick={() => drop(x.id)} disabled={qty <= min && !x.email} aria-label={'Remove member ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button></div>)}
+    {qty < MAX_SEATS && <button type="button" className="co-add" disabled={disabled} onClick={add}><Ico d={I.plus} size={16} sw={2} />{solo ? 'Add Account' : 'Add Email'}</button>}
+  </div>);
 }
 /* Company portal helpers (building mark, dates).
  * No invoice is made for company orders; the server files it as Company · Claude under the company's CID. */
@@ -1751,23 +1804,17 @@ function CompanyForm({ onIssue, start }) {
   const [err, setErr] = useState(''); const [busyNow, setBusy] = useState(false); const [sent, setSent] = useState(null);
   const [role, setRole] = useState(start ? start.role.role : ''); const [roleText, setRoleText] = useState(start ? start.role.roleText : '');   // job role of the person ordering; roleText = typed for Other
   const [prodKey, setProdKey] = useState('claude'); const [planKey, setPlanKey] = useState('pro');
-  const newRow = () => ({ id: Math.random().toString(36).slice(2), v: '', address: '', city: '', pc: '' });
-  const [rows, setRows] = useState(() => [newRow()]);   // email boxes; only the first `qty` are shown and sent, the rest come back when the quantity goes up again
-  const [want, setWant] = useState(1);
-  const [bill, setBill] = useState('same'), [shared, setShared] = useState(newRow), [other, setOther] = useState(false);   // ChatGPT / Claude: one billing address for the whole order, or one per email
+  const [want, setWant] = useState(1), [buy, setBuy] = useState(() => newBuy('Individual'));
   const prods = co ? co.products : [];
   const prod = prods.find(p => p.key === prodKey) || prods[0];
   const plan = prod && (prod.plans.find(p => p.key === planKey) || prod.plans[0]);
   const minN = plan && plan.perSeat ? plan.minSeats || 2 : 1;
-  const count = Math.max(want, minN), shown = rows.slice(0, count);
-  const setQty = n => { setWant(n); setErr(''); setRows(r => { const need = Math.min(n, SLOTS); return r.length >= need ? r : r.concat(Array.from({ length: need - r.length }, newRow)); }); };
+  const count = Math.max(want, minN);
+  const setQty = n => { setWant(n); setErr(''); };
+  const kindOf = p => { const team = !!(p && p.perSeat); if (team !== !!(plan && plan.perSeat)) setBuy(b => ({ ...b, type: team ? 'Team' : 'Individual' })); };   // a seat plan starts on Team Plan, the others on Individual Accounts; both can be switched
   const fitRows = p => { const need = p && p.perSeat ? p.minSeats || 2 : 1; if (want < need) setQty(need); };
-  const pickProd = k => { const p = prods.find(x => x.key === k) || prods[0]; setProdKey(p.key); const pl = p.plans.find(x => !x.ask) || p.plans[0]; setErr(''); setSent(null); setPlanKey(pl ? pl.key : ''); fitRows(pl); };
-  const pickPlan = k => { setPlanKey(k); fitRows(prod.plans.find(x => x.key === k)); };
-  const setRow = (id, v, k = 'v') => setRows(r => r.map(x => x.id === id ? { ...x, [k]: v } : x));
-  const addRow = () => { if (shown.length >= MAX_SEATS) return; if (shown.length >= count) setWant(count + 1); setRows(r => r.slice(0, count).concat(newRow())); setTimeout(() => { const l = document.querySelectorAll('.co-em input'); l.length && l[l.length - 1].focus(); }, 30); };
-  const delRow = id => setRows(r => r.length > 1 ? r.filter(x => x.id !== id) : [newRow()]);
-  const useSaved = !!(co && co.savedAddress) && !other;   // the company already has its billing address: used as it is, never shown here (anyone with the CID can open this page)
+  const pickProd = k => { const p = prods.find(x => x.key === k) || prods[0]; setProdKey(p.key); const pl = p.plans.find(x => !x.ask) || p.plans[0]; setErr(''); setSent(null); setPlanKey(pl ? pl.key : ''); fitRows(pl); kindOf(pl); };
+  const pickPlan = k => { const p = prod.plans.find(x => x.key === k); setPlanKey(k); fitRows(p); kindOf(p); };
   const sub = plan ? plan.price * count : 0;
   const fee = method === 'MFS' ? round2(sub * MFS_FEE) : 0, total = round2(sub + fee);
   const unit = plan && plan.perSeat ? 'seat' : 'account';
@@ -1785,7 +1832,7 @@ function CompanyForm({ onIssue, start }) {
     try {
       const c = await run('lookupCompany', v);
       if (n !== findSeq.current) return;   // the number was edited while we were looking
-      if (c.cid !== lastCid.current) { setRows([newRow()]); setShared(newRow()); setBill('same'); setOther(false); setWant(1); setMethod(''); setPay(''); setProdKey('claude'); setPlanKey('pro'); }   // another company: start clean on Claude · Pro
+      if (c.cid !== lastCid.current) { setBuy(newBuy('Individual', c.billing)); setWant(1); setMethod(''); setPay(''); setProdKey('claude'); setPlanKey('pro'); }   // another company: start clean on Claude · Pro
       lastCid.current = c.cid; setCo(c);
     } catch (x) { if (n === findSeq.current) { setFindErr(errMsg(x)); qRef.current.focus(); } }
     finally { if (n === findSeq.current) setFinding(false); }
@@ -1796,25 +1843,14 @@ function CompanyForm({ onIssue, start }) {
     const jobRole = role === 'Other' ? roleText.trim() : role;
     if (jobRole.length < 2) { setErr('Type your job role in step 2.'); roleRef.current && roleRef.current.focus(); return; }
     if (!plan || plan.ask) { setErr('Choose a plan with a fixed price.'); return; }
-    const filled = shown.filter(x => x.v.trim()), emails = filled.map(x => x.v.trim().toLowerCase());   // empty boxes = emails to come
-    if (prod.address && bill === 'own' && shown.some(x => !x.v.trim() && (x.address.trim() || x.city.trim() || x.pc.trim()))) { setErr('An address is filled in without its email. Add the email, or clear the address to send both later.'); return; }
-    const wrong = emails.find(x => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)); if (wrong) { setErr(`${wrong} is not a valid email.`); return; }
-    if (new Set(emails).size < emails.length) { setErr('The same email is entered twice.'); return; }
-    if (prod.address) {
-      const bad = bill === 'same' ? !useSaved && addrProblem(shared.address, shared.city, shared.pc)
-        : !filled.length ? 'Add at least one email with its billing address, or choose Same Company Billing Address.'
-        : filled.map(x => addrProblem(x.address, x.city, x.pc, x.v.trim() + ': ')).find(Boolean) || '';
-      if (bad) { setErr(bad); return; }
-    }
+    const bad = buyProblem(buy, count, prod.address, co.savedAddress, co.billing); if (bad) { setErr(bad); return; }
     if (!method) { setErr('Choose a payment method: Bank or MFS.'); return; }
     if (!pay) { setErr('Choose the payment status: Paid or Unpaid.'); return; }
     setErr(''); setSent(null); setBusy(true);
     try {
-      const at = x => ({ address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() });
-      const accounts = filled.map(x => ({ email: x.v.trim().toLowerCase(), ...(prod.address && !(bill === 'same' && useSaved) ? at(bill === 'same' ? shared : x) : {}) }));
-      const r = await run('submitCompanyRequest', { company: co.cid, jobRole, product: prod.key, plan: plan.key, qty: count, accounts, ...(prod.address && bill === 'same' ? useSaved ? { billingSaved: true } : { billing: at(shared) } : {}), method, paymentStatus: pay });
+      const r = await run('submitCompanyRequest', { company: co.cid, jobRole, product: prod.key, plan: plan.key, qty: count, ...buyPayload(buy, count, prod.address, co.savedAddress, co.billing), method, paymentStatus: pay });
       setCo(c => c && ({ ...c, savedAddress: c.savedAddress || !!r.savedAddress, history: (r.entries || []).map(x => ({ ...x, fresh: true })).concat(c.history) }));
-      setSent(r); setMethod(''); setPay(''); setRows(Array.from({ length: Math.min(minN, SLOTS) }, newRow)); setWant(minN);
+      setSent(r); setMethod(''); setPay(''); setBuy(b => ({ ...newBuy(b.type), bill: b.bill, other: b.other })); setWant(minN);
     } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
   };
   return (<>
@@ -1848,7 +1884,7 @@ function CompanyForm({ onIssue, start }) {
         </form>}
         {co && !role && <p className="muted small co-hint">Choose your job role to see products and payment.</p>}
         {co && role && <form className="vform co-reveal" onSubmit={submit}>
-          <fieldset className="fs" disabled={busyNow}><legend><span className="vstep">3</span>New account</legend>
+          <fieldset className="fs" disabled={busyNow}><legend><span className="vstep">3</span>Product</legend>
             <div className="grid g2">
               <div className="field"><label id="coProdL" htmlFor="coProd">Product <span className="req">*</span></label>
                 <ProductPicker id="coProd" labelId="coProdL" items={prods} value={prod.key} onPick={pickProd} /></div>
@@ -1857,26 +1893,14 @@ function CompanyForm({ onIssue, start }) {
             </div>
             <div className="muted small co-sub">{plan.companyPrice ? (prod.plans.every(p => p.companyPrice || p.ask) ? `${prod.name} plans at company-only prices.` : 'This plan is at your company price.') : `${prod.name} ${prod.plans.some(p => p.companyPrice) ? 'plan at our store price.' : 'plans at our store prices.'}`}</div>
             <CoDetails prod={prod} plan={plan} count={count} fee={fee} total={total} cid={co.cid} />
-            {!plan.ask && <div className="seatrow co-qty"><div><div className="flabel">Quantity</div><div className="muted small">{count} × {money(plan.price)}{plan.perSeat ? ` · seats, min. ${minN}` : ''}</div></div>
-              <QtyStepper min={minN} value={count} onChange={setQty} disabled={busyNow} /></div>}
-            {!plan.ask && prod.address && <div className="field"><label>Company Billing Address <span className="muted">({prod.name} needs it on the invoice)</span></label>
-              <Pick2 label="Company Billing Address" value={bill} onChange={v => { setBill(v); setErr(''); }} options={CO_BILL} />
-              {bill === 'same' && co.savedAddress && <div className="muted small co-saved">{useSaved ? 'The address saved for your company is used. ' : ''}<button type="button" className="linkbtn" onClick={() => { setOther(v => !v); setErr(''); }}>{useSaved ? 'Use another address for this order' : 'Use the saved address'}</button></div>}
-              {bill === 'same' && !useSaved && <div className="co-acct cr-acct co-same"><AddressFields id="coS" label="Company Billing Address" name={k => ({ value: shared[k], onChange: e => { const v = pcOnly(k, e.target.value); setShared(x => ({ ...x, [k]: v })); setErr(''); } })} /></div>}</div>}
-            {!plan.ask && <div className="field"><label htmlFor={'cEm' + rows[0].id}>{plan && plan.perSeat ? 'Seat emails' : 'Account emails'} <span className="muted">(optional)</span></label>
-              <div className={'co-ems' + (prod.address && bill === 'own' ? ' with-addr' : '')}>{shown.map((x, i) => <div className="co-acct" key={x.id}>
-                <div className="co-em">
-                  <span className="co-em-n">{i + 1}</span>
-                  <input id={'cEm' + x.id} type="email" value={x.v} onChange={e => setRow(x.id, e.target.value)} autoComplete="off" placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} aria-label={'Email ' + (i + 1)} />
-                  <button type="button" className="co-em-x" onClick={() => delRow(x.id)} disabled={rows.length < 2 && !x.v} aria-label={'Remove email ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>
-                </div>
-                {prod.address && bill === 'own' && (i === 0 || x.v || x.address || x.city || x.pc) && <div className="co-addr">
-                  <AddressFields id={'cA' + x.id} name={k => ({ value: x[k], onChange: e => { setRow(x.id, pcOnly(k, e.target.value), k); setErr(''); } })} /></div>}
-              </div>)}</div>
-              <button type="button" className="co-add" onClick={addRow}><Ico d={I.plus} size={16} sw={2} />Add email</button>
-              <div className="muted small">{shown.filter(x => x.v.trim()).length} of {count} added. You can send the remaining emails later.{prod.address && bill === 'own' ? ' Each email needs its own billing address.' : ''}</div></div>}
           </fieldset>
-          {!plan.ask && <><fieldset className="fs" disabled={busyNow}><legend><span className="vstep">4</span>Payment</legend>
+          {!plan.ask && <fieldset className="fs" disabled={busyNow}><legend><span className="vstep">4</span>Account details</legend>
+            <CompanyPurchase v={buy} onChange={v => { setBuy(v); setErr(''); }} qty={count} min={minN} onQty={setQty} needAddr={prod.address} product={prod.name} saved={co.savedAddress} billing={co.billing} disabled={busyNow}>
+              <div className="seatrow co-qty"><div><div className="flabel">Quantity</div><div className="muted small">{count} × {money(plan.price)}{plan.perSeat ? ` · seats, min. ${minN}` : ''}</div></div>
+                <QtyStepper min={minN} value={count} onChange={setQty} disabled={busyNow} /></div>
+            </CompanyPurchase>
+          </fieldset>}
+          {!plan.ask && <><fieldset className="fs" disabled={busyNow}><legend><span className="vstep">5</span>Payment</legend>
             <div className="grid g2">
               <div className="field"><label>Payment method <span className="req">*</span></label>
                 <Pick2 label="Payment method" value={method} onChange={setMethod} options={[['Bank', 'Bank'], ['MFS', 'MFS']]} />

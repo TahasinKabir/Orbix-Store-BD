@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.30';
+const SERVER_VERSION = '4.31';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -234,13 +234,14 @@ const SHEETS = {
               'Payment Charge', 'Charge Cost', 'Customer Pays', 'Net Profit', 'Order ID',
               'Account Type', 'Account Email', 'Address', 'City', 'Postal Code', 'Payment Status', 'Invoice Required', 'Accounts (JSON)',
               'Order Source', 'Live Feed Approved', 'Live Published At', 'Demo',
-              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID', 'Ready-made Email', 'Fix Verification', 'Job Role', 'Quantity'],
+              'Promo Type', 'Promo Code', 'Promo CID', 'Promo %', 'Promo Discount', 'Coupon ID', 'Ready-made Email', 'Fix Verification', 'Job Role', 'Quantity', 'Purchase Type'],
     keys:    ['requestId', 'date', 'cid', 'name', 'whatsapp', 'productId', 'product', 'plan', 'months',
               'price', 'cost', 'method', 'note', 'status', 'invoiceId', 'handledBy',
               'fee', 'feeCost', 'total', 'profit', 'orderId',
               'accountType', 'accountEmail', 'billAddress', 'billCity', 'billPostal', 'paymentStatus', 'invoiceRequired', 'accountsJson',
               'channel', 'liveFeedApproved', 'livePublishedAt', 'isDemo',
-              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId', 'readyEmail', 'verifyFix', 'jobRole', 'qty'],   // readyEmail, verifyFix = what each extra cost (CONFIG.ADDONS), a part of price. The order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
+              'promoType', 'promoCode', 'promoCid', 'promoPct', 'promoDiscount', 'couponId', 'readyEmail', 'verifyFix', 'jobRole', 'qty', 'purchaseType'],   // purchaseType = company orders: Individual or Team (purchaseType_).
+    // readyEmail, verifyFix = what each extra cost (CONFIG.ADDONS), a part of price. The order's one discount: a referral code, a reward or a coupon. price stays the full price; total and profit are after promoDiscount
     textCols: [1, 3, 5, 6, 15],
   },
   EXPENSES: {
@@ -1080,7 +1081,7 @@ function adminCreateInvoice(token, b) {
   const customer = findBy_(SHEETS.CUSTOMERS, 'cid', cid);
   if (!customer) throw new Error('Customer ' + (cid || '') + ' not found.');
 
-  const rate = num_(cfg_().USD_RATE) || 0;
+  const rate = num_(cfg_().USD_RATE) || 0, buys = [];   // buys = the company purchase type of each line that has one
   const items = (b.items || []).map(function (it, i) {
     const service = clean_(it.service);
     const price = num_(it.price);
@@ -1113,7 +1114,9 @@ function adminCreateInvoice(token, b) {
     const qty = lineQty_({ qty: num_(it.qty) || (pv && planMinQty_(pv)) || 1, plan: clean_(it.plan) });
     if (pv && qty < planMinQty_(pv)) throw new Error('Item ' + (i + 1) + ': ' + service + ' needs at least ' + planMinQty_(pv) + ' seats.');
     if (qty > MAX_QTY_) throw new Error('Item ' + (i + 1) + ': quantity can be up to ' + MAX_QTY_ + '.');
-    const emails = lineEmails_(Array.isArray(it.emails) ? it.emails : it.accountEmail, qty, 'Item ' + (i + 1) + ': '), planName = planWithQty_(base, qty, seats);
+    const pu = String(customer.type) === 'Company' ? purchase_(it, { qty: qty, needAddr: needsAddress_(service), saved: savedAddress_(customer), soft: !!vreq, at: 'Item ' + (i + 1) + ': ' }) : null;   // soft: an older order can be billed before all its emails are in
+    if (pu) { buys.push({ line: i, pu: pu }); const own = [pu.row.billAddress, pu.row.billCity, pu.row.billPostal].filter(String).join(', '); if (own) billingAddress = own; }
+    const emails = pu ? pu.emails : lineEmails_(Array.isArray(it.emails) ? it.emails : it.accountEmail, qty, 'Item ' + (i + 1) + ': '), planName = planWithQty_(base, qty, seats);
     return { service: service, plan: planName, qty: qty, months: num_(it.months), days: days, details: clean_(it.details),
              accountEmail: emails[0] || '', emails: emails, billingAddress: billingAddress,
              billStreet: clean_(it.billStreet), billCity: clean_(it.billCity), billPostal: clean_(it.billPostal), price: price, cost: cost, costUsd: costUsd,
@@ -1159,22 +1162,23 @@ function adminCreateInvoice(token, b) {
     });
     if (customer.status === 'Inactive') updateRow_(SHEETS.CUSTOMERS, cid, { status: 'Active' });
     const first = items.filter(function (x) { return !x.addon; })[0], qty = planQtySum_(items), mails = itemEmails_(items);
-    linkAccounts_(customer, asAccounts_(mails));
+    linkAccounts_(customer, buys.reduce(function (a, x) { return a.concat(x.pu.accounts); }, []).concat(asAccounts_(mails)));
+    const buy = buys.length ? purchaseRow_(buys, mails) : {};
     if (b.requestId && findBy_(SHEETS.REQUESTS, 'requestId', b.requestId)) {
       ensureHeaders_(SHEETS.REQUESTS);
-      updateRow_(SHEETS.REQUESTS, b.requestId, Object.assign({ status: 'Done', invoiceId: invoiceId, handledBy: admin, qty: qty }, mails.length ? { accountEmail: mails.join(', ') } : {}));
+      updateRow_(SHEETS.REQUESTS, b.requestId, Object.assign({ status: 'Done', invoiceId: invoiceId, handledBy: admin, qty: qty }, mails.length ? { accountEmail: mails.join(', ') } : {}, buy));
     } else {
       // A manual order (New Order) also gets an Order Updates row, Done and linked to its invoice, so it carries
       // its Order Source (Website / WhatsApp / Facebook) and can be approved for the public Live Sales feed.
       ensureHeaders_(SHEETS.REQUESTS);
-      appendRow_(SHEETS.REQUESTS, { requestId: nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5), orderId: orderId, date: new Date(),
+      appendRow_(SHEETS.REQUESTS, Object.assign({ requestId: nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5), orderId: orderId, date: new Date(),
         cid: cid, name: customer.name, whatsapp: customer.whatsapp || '', productId: '',
         product: items.map(function (x) { return x.service; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' + '),
         plan: items.length > 1 ? items.map(function (x) { return x.plan; }).join(' + ') : first.plan, months: first.months || '',
         price: calc.subtotal - calc.discount, cost: sum_(items, 'cost'), method: calc.method, note: 'Manual order (New Order)', status: 'Done',
         invoiceId: invoiceId, handledBy: admin, fee: calc.fee, feeCost: calc.feeCost, total: calc.total,
         profit: round2_(calc.subtotal - calc.discount - sum_(items, 'cost') + calc.fee - calc.feeCost),
-        channel: orderChannel_(b.channel), liveFeedApproved: '', qty: qty, accountEmail: mails.join(', ') });
+        channel: orderChannel_(b.channel), liveFeedApproved: '', qty: qty, accountEmail: mails.join(', ') }, buy));
     }
     [].concat(b.renewOf || []).forEach(function (subId) {
       if (subId && findBy_(SHEETS.SUBS, 'subId', subId)) updateRow_(SHEETS.SUBS, subId, { status: 'Renewed' });
@@ -1262,6 +1266,7 @@ function adminUpdateInvoice(token, invoiceId, patch) {
       if (req) {
         ensureHeaders_(SHEETS.REQUESTS);
         const main = items.filter(function (x) { return !x.addon; }), r = { accountEmail: mails.join(', ') };
+        if (req.accountsJson && mails.join(', ') !== req.accountEmail) r.accountsJson = accountsFor_(req, mails);
         if (moved) Object.assign(r, { qty: planQtySum_(items), plan: main.length > 1 ? main.map(function (x) { return x.plan; }).join(' + ') : planWithQty_(planBase_(req.plan), lineQty_(main[0]), / · \d+ seats?$/.test(main[0].plan)),
           price: String(req.note).indexOf('Manual order') === 0 ? round2_(calc.subtotal - calc.discount) : calc.subtotal, cost: cost, fee: calc.fee, feeCost: calc.feeCost, total: calc.total, profit: profit,
           promoDiscount: req.promoType ? cut : '' });
@@ -1706,9 +1711,9 @@ function adminCreateRequest(token, r) {
   }
   if (plan.cost < 0) throw new Error('Costing price cannot be negative.');
   if (r.method && !methodByName_(r.method)) throw new Error('Choose Bank or bKash.');
-  const emails = lineEmails_(r.emails, plan.qty);
-  const res = createRequest_(c, p, plan, normalizePaymentMethod_(clean_(r.method)), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin, channel: r.channel, emails: emails });
-  if (emails.length) withLock_(function () { linkAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', c.cid), asAccounts_(emails)); });
+  const pu = String(c.type) === 'Company' ? purchase_(r, { qty: plan.qty, needAddr: needsAddress_(p.name), saved: savedAddress_(c) }) : null, emails = pu ? pu.emails : lineEmails_(r.emails, plan.qty);
+  const res = createRequest_(c, p, plan, normalizePaymentMethod_(clean_(r.method)), (r.note ? r.note + ' · ' : '') + 'Created by ' + admin, { by: admin, channel: r.channel, emails: emails, purchase: pu });
+  if (emails.length) withLock_(function () { linkAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', c.cid), pu ? pu.accounts : asAccounts_(emails)); });
   return res;
 }
 
@@ -2564,10 +2569,13 @@ function requestProduct(r) {
   const cid = c.cid;
   const p = productView_(findBy_(SHEETS.PRODUCTS, 'productId', String(r.productId || '')) || fail_('Product not found.'));
   const plan = pickPlan_(p, r.plan, r.months, { qty: r.qty, maxQty: CONFIG.STORE_MAX_SEATS });
-  const addons = pickAddons_(p, r), emails = lineEmails_(r.emails, plan.qty);
+  const addons = pickAddons_(p, r), pu = String(c.type) === 'Company' ? purchase_(r, { qty: plan.qty, needAddr: needsAddress_(p.name), saved: savedAddress_(c) }) : null;
+  const emails = pu ? pu.emails : lineEmails_(r.emails, plan.qty);
   if (!plan) throw new Error('Select a plan.');
   // ChatGPT / Claude invoices need a billing address: ask for it with the first such order.
-  if (needsAddress_(p.name) && (!c.address || c.address === cfg_().ADDRESS_NOT_NEEDED || String(c.address).length < 5)) {
+  if (pu) {   // a company without a saved address: the main address of its Team Plan becomes it
+    if (pu.type === 'Team' && pu.row.billAddress && !savedAddress_(c)) { updateRow_(SHEETS.CUSTOMERS, cid, { address: pu.row.billAddress, city: pu.row.billCity, postalCode: pu.row.billPostal }); c = findBy_(SHEETS.CUSTOMERS, 'cid', cid); }
+  } else if (needsAddress_(p.name) && (!c.address || c.address === cfg_().ADDRESS_NOT_NEEDED || String(c.address).length < 5)) {
     const a = clean_(r.address), city = clean_(r.city), pc = clean_(r.postalCode);
     if (a.length < 5) throw new Error('Billing address is required for ' + p.name + '.');
     if (!city) throw new Error('City is required.');
@@ -2581,8 +2589,8 @@ function requestProduct(r) {
   const rl = 'REQ_' + cid, n = Number(cache.get(rl) || 0);
   if (n >= 5) throw new Error('Too many requests. Please wait a few minutes or message us on Messenger.');
   cache.put(rl, String(n + 1), 600);
-  const res = createRequest_(c, p, plan, method ? method.name : '', r.note, { promo: promo, addons: addons, emails: emails });
-  if (emails.length) withLock_(function () { linkAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', cid), asAccounts_(emails)); });
+  const res = createRequest_(c, p, plan, method ? method.name : '', r.note, { promo: promo, addons: addons, emails: emails, purchase: pu });
+  if (emails.length) withLock_(function () { linkAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', cid), pu ? pu.accounts : asAccounts_(emails)); });
   // Customers get the request id and what they asked for. Never the profit (or anything derived from cost).
   return { requestId: res.requestId, orderId: res.orderId, product: res.product, plan: res.plan, qty: plan.qty, emails: emails.length, price: res.price, months: res.months, cid: cid,
     promoType: res.promoType, promoCode: res.promoCode, promoPct: res.promoPct, discount: res.discount, addons: res.addons, fee: res.fee, total: res.total };
@@ -2911,7 +2919,7 @@ function vendorEmail_(res, v) {
     if (!to) throw new Error('No admin email is set. Add one in Settings → Contact.');
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Daily email limit reached.');
     MailApp.sendEmail({ to: to, name: CONFIG.BRAND + ' Bot', subject: '🏢 Company request ' + res.orderId + ': ' + v.email,
-      htmlBody: wrapEmail_('<h3 style="margin-top:0">New company account request (no invoice)</h3>' + table_([['Order ID', res.orderId], ['Account email', v.email]].concat(v.jobRole ? [['Ordered by (job role)', v.jobRole]] : [], [
+      htmlBody: wrapEmail_('<h3 style="margin-top:0">New company account request (no invoice)</h3>' + table_([['Order ID', res.orderId], ['Account email', v.email]].concat(v.jobRole ? [['Ordered by (job role)', v.jobRole]] : [], v.type ? [['Purchase type', v.type]] : [], [
         ['Address', v.address], ['City', v.city], ['Postal code', v.postalCode], ['Payment method', v.method], ['Payment status', v.paymentStatus],
         ['Invoice', 'No invoice (vendor / wholesale)']]))) });
   } catch (e) { log_('system', 'EMAIL_FAIL', 'Vendor email for ' + res.requestId + ' not sent: ' + e.message); }
@@ -2974,6 +2982,7 @@ function savedAddress_(c) {
 function companyView_(c) {
   const d = normalizePhone_(c.whatsapp);
   return { cid: c.cid, name: c.name, phone: /^880\d{10}$/.test(d) ? '0' + d.slice(3) : '', savedAddress: !!savedAddress_(c), history: companyHistory_(c),
+    billing: sessionOpens_(c) ? savedAddress_(c) : null,   // the address itself only for someone logged in to this company
     products: companyProducts_(c).map(function (p) {   // costs stay server-side
       return { key: p.key, name: p.name, category: p.category || '', image: p.image || '', address: p.address,
         plans: p.plans.map(function (pl) {
@@ -3025,7 +3034,7 @@ function submitCompanyRequest(f) {
   if (plan.perSeat && n < plan.minSeats) throw new Error(plan.name + ' needs at least ' + plan.minSeats + ' seats.');
   const needAddr = prod.address, saved = needAddr && f.billingSaved ? savedAddress_(c0) || fail_('Enter the billing address. ' + prod.name + ' needs it on the invoice.') : null;
   // Claude / ChatGPT: every email carries its own billing address, city and postal code.
-  const accts = emails.map(function (e) {
+  const accts = purchaseType_(f.purchaseType) ? [] : emails.map(function (e) {   // with a type, purchase_ below checks them
     const a = saved || addrOf[e] || {};
     if (!needAddr) return { email: e };
     if (String(a.address || '').length < 5) throw new Error('Enter the billing address for ' + e + '.');
@@ -3035,11 +3044,13 @@ function submitCompanyRequest(f) {
   });
   // Claude / ChatGPT always need a billing address, also when the emails come later.
   const b0 = saved || f.billing || {}, bill = { address: clean_(b0.address), city: clean_(b0.city), postalCode: clean_(b0.postalCode) };
-  if (needAddr && !accts.length) {
+  if (needAddr && !accts.length && !purchaseType_(f.purchaseType)) {
     if (bill.address.length < 5) throw new Error('Enter the billing address. ' + prod.name + ' needs it on the invoice.');
     if (bill.city.length < 2) throw new Error('Enter the city of the billing address.');
     if (!/^\d{4}$/.test(bill.postalCode)) throw new Error('Postal code must be 4 digits (e.g. 4100).');
   }
+  const pu = purchase_(f, { qty: n, needAddr: needAddr, saved: savedAddress_(c0) });   // null on pages opened before 4.31
+  if (pu) { accts.length = 0; pu.accounts.forEach(function (a) { accts.push(a); }); if (pu.type === 'Team') Object.assign(bill, { address: pu.row.billAddress, city: pu.row.billCity, postalCode: pu.row.billPostal }); }
   const at0 = needAddr && (accts[0] || bill) || {}, address = at0.address || '', city = at0.city || '', pc = at0.postalCode || '';
   const method = ['Bank', 'MFS'].indexOf(String(f.method)) >= 0 ? String(f.method) : fail_('Choose a payment method: Bank or MFS.');
   const pay = ['Paid', 'Unpaid'].indexOf(String(f.paymentStatus)) >= 0 ? String(f.paymentStatus) : fail_('Choose the payment status: Paid or Unpaid.');
@@ -3061,16 +3072,16 @@ function submitCompanyRequest(f) {
       productId: prod.productId || '', product: prod.name, plan: planText, months: plan.months || 1, price: q.price, cost: q.cost,
       method: method, note: '', status: 'Processing', invoiceId: '', handledBy: '', fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       accountType: 'Company', accountEmail: email, billAddress: address, billCity: city, billPostal: pc, paymentStatus: pay, invoiceRequired: 'false',
-      accountsJson: needAddr && accts.length ? JSON.stringify(accts) : '', channel: 'Website', jobRole: role, qty: n });
+      purchaseType: pu ? pu.type : '', accountsJson: pu ? pu.row.accountsJson : needAddr && accts.length ? JSON.stringify(accts) : '', channel: 'Website', jobRole: role, qty: n });
     // First address given for the whole company: it becomes the company's billing address
-    const own = !savedAddress_(c) && needAddr && f.billing && savedAddress_(bill) ? bill : null;
+    const own = !savedAddress_(c) && needAddr && f.billing && (!pu || pu.type === 'Team') && savedAddress_(bill) ? bill : null;
     if (own) { updateRow_(SHEETS.CUSTOMERS, c.cid, own); Object.assign(c, own); }
     linkAccounts_(c, accts);
     return { savedAddress: !!savedAddress_(c), requestId: id, orderId: orderId, name: c.name, cid: c.cid };
   });
   const label = planText.toLowerCase().indexOf(prod.name.toLowerCase()) === 0 ? planText : prod.name + ' · ' + planText;
   log_(c0.cid, 'COMPANY_REQUEST', res.orderId + ' · Company · ' + label + ' · ' + money_(q.total) + ' · ' + res.name + ' (' + res.cid + ') · ' + (email || 'emails to come') + ' · ' + method + ' · ' + pay + ' · No invoice · Ordered by ' + role);
-  vendorEmail_(res, { jobRole: role, email: label + ' · ' + res.name + ' (' + res.cid + ') · ' + (needAddr ? accts.map(function (a) { return a.email + ' (' + [a.address, a.city, a.postalCode].join(', ') + ')'; }).join('; ') || 'emails to come' : email || 'emails to come'),
+  vendorEmail_(res, { jobRole: role, type: pu ? PURCHASE_LABEL_[pu.type] : '', email: label + ' · ' + res.name + ' (' + res.cid + ') · ' + (needAddr ? accts.map(function (a) { return a.email + ' (' + [a.address, a.city, a.postalCode].join(', ') + ')'; }).join('; ') || 'emails to come' : email || 'emails to come'),
     address: address || '-', city: city || '-', postalCode: pc || '-', method: method, paymentStatus: pay });
   const entry = function (e) { return { email: e, product: prod.name, plan: planText, label: label, date: todayStr_(), method: method, paymentStatus: pay, orderId: res.orderId }; };
   return { savedAddress: res.savedAddress, requestId: res.requestId, orderId: res.orderId, invoiceRequired: false, product: prod.name,
@@ -3163,7 +3174,8 @@ function adminUpdateRequestItems(token, id, x) {
       const co = CONFIG.COMPANY_PLANS.filter(function (y) { return y.name === base; })[0], min = pv ? planMinQty_(pv) : co && co.minSeats || 1;
       if (qty < min) throw new Error('Minimum ' + min + ' seats for this plan.');
     }
-    const emails = lineEmails_(x.emails, qty), c = findBy_(SHEETS.CUSTOMERS, 'cid', r.cid), extra = sum_(addonsOf_(r), 'price');
+    const c = findBy_(SHEETS.CUSTOMERS, 'cid', r.cid), pu = c && String(c.type) === 'Company' ? purchase_(x, { qty: qty, needAddr: needsAddress_(r.product || 'Claude'), saved: savedAddress_(c), soft: true }) : null;
+    const emails = pu ? pu.emails : lineEmails_(x.emails, qty), extra = sum_(addonsOf_(r), 'price');
     const price = round2_((num_(r.price) - extra) * qty / was + extra), cost = round2_(num_(r.cost) * qty / was);
     const upd = { qty: qty, plan: planWithQty_(base, qty, seats), accountEmail: emails.join(', '), handledBy: admin };
     if (qty !== was) {
@@ -3171,14 +3183,11 @@ function adminUpdateRequestItems(token, id, x) {
       Object.assign(upd, { promoDiscount: r.promoType ? q.discount : '', price: q.price, cost: q.cost, fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit });
     }
     const near = String(r.accountType) === 'Company' && r.billAddress ? { address: r.billAddress, city: r.billCity, postalCode: r.billPostal } : {};   // the order's own address, for emails added to it
-    linkAccounts_(c, emails.map(function (e) { return Object.assign({ email: e }, near); }));
-    if (r.accountsJson) {                          // each account keeps its own billing address; a new one takes the order's address
-      const had = {}; companyAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', r.cid) || {}).concat(companyAccounts_(r)).forEach(function (a) { had[String(a.email).toLowerCase()] = a; });
-      upd.accountsJson = emails.length ? JSON.stringify(emails.map(function (e) { const a = had[e] || {}; return { email: e, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; })) : '';
-    }
+    linkAccounts_(c, pu ? pu.accounts : emails.map(function (e) { return Object.assign({ email: e }, near); }));
+    if (pu) Object.assign(upd, pu.row); else if (r.accountsJson) upd.accountsJson = accountsFor_(r, emails);
     updateRow_(SHEETS.REQUESTS, r.requestId, upd);
     log_(admin, 'UPDATE_REQUEST', (r.orderId || r.requestId) + ' quantity ' + qty + ', ' + emails.length + ' email(s)');
-    return upd;
+    return Object.assign({ orderId: r.orderId }, upd);
   });
 }
 
@@ -3311,13 +3320,13 @@ function createRequest_(c, p, plan, methodName, note, src) {
     ensureHeaders_(SHEETS.REQUESTS);               // adds the new charge / profit column titles on older sheets
     const id = nextId_(readRows_(SHEETS.REQUESTS), 'requestId', 'REQ-', 5);
     const orderId = nextOrderId_();
-    appendRow_(SHEETS.REQUESTS, { requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp, qty: plan.qty || 1, accountEmail: emails.join(', '),
+    appendRow_(SHEETS.REQUESTS, Object.assign({ requestId: id, orderId: orderId, date: new Date(), cid: c.cid, name: c.name, whatsapp: c.whatsapp, qty: plan.qty || 1, accountEmail: emails.join(', '),
       productId: p.productId, product: p.name, plan: plan.name, months: plan.months, price: price, cost: plan.cost, readyEmail: paid.readyEmail || '', verifyFix: paid.verifyFix || '',
       method: methodName || '', note: clean_(note), status: 'Processing', invoiceId: '', handledBy: '',
       fee: q.fee, feeCost: q.feeCost, total: q.total, profit: q.profit,
       channel: src.by ? orderChannel_(src.channel) : 'Website', liveFeedApproved: '',
       promoType: promo.promoType || '', promoCode: promo.promoCode || '', promoCid: promo.promoCid || '', promoPct: promo.promoPct || '',
-      promoDiscount: promo.promoType ? q.discount : '', couponId: promo.couponId || '' });
+      promoDiscount: promo.promoType ? q.discount : '', couponId: promo.couponId || '' }, src.purchase ? src.purchase.row : null));
     return { requestId: id, orderId: orderId, product: p.name, plan: plan.name, price: price, addons: addons, months: plan.months, discount: q.discount, fee: q.fee, total: q.total, profit: q.profit,
       promoType: promo.promoType || '', promoCode: promo.promoCode || '', promoPct: promo.promoPct || '' };
   });
@@ -3579,6 +3588,47 @@ function lineEmails_(v, qty, at) {
   });
   if (out.length > qty) throw new Error(at + out.length + ' emails for a quantity of ' + qty + '. Raise the quantity or remove an email.');
   return out;
+}
+/* ---------- Company purchase type ----------
+ * Individual = separate accounts, each with its own email, optional password and billing address. Team = one plan for all emails and one main
+ * Company Billing Address. Addresses only for the products that need one (needsAddress_). Passwords never reach this file: lib/vault.js takes them out. */
+const PURCHASE_LABEL_ = { Individual: 'Individual Accounts', Team: 'Team Plan' };
+function purchaseType_(v) { v = String(v || ''); return v === 'Individual' || v === 'Team' ? v : ''; }
+/** f = { purchaseType, accounts: [{ email, address, city, postalCode }], billing: { … } } → the order columns and its accounts, or null without a type.
+ *  o = { qty, needAddr, saved (Team: used when no billing is sent), soft (admin edit: emails and addresses may still be missing), at (start of an error) } */
+function purchase_(f, o) {
+  const type = purchaseType_(f && f.purchaseType); if (!type) return null;
+  const at = o.at || '', given = (Array.isArray(f.accounts) ? Array.from(f.accounts) : []).map(function (a) { return a || {}; });
+  const emails = lineEmails_(given.map(function (a) { return a.email; }).filter(function (e) { return clean_(e); }), o.qty, at), by = {};
+  given.forEach(function (a) { const e = clean_(a.email).toLowerCase(); if (e) by[e] = a; });
+  if (!o.soft && emails.length < o.qty) throw new Error(at + (at ? 'enter' : 'Enter') + ' the email of every ' + (type === 'Team' ? 'member' : 'account') + ' (' + emails.length + ' of ' + o.qty + ' added).');
+  const place = function (a, who) {
+    try { const x = optAddress_(a, who); if (x || o.soft) return x; } catch (e) { throw new Error(at + (who ? e.message : e.message.charAt(0).toUpperCase() + e.message.slice(1)).replace(/, or leave the address.*$/, '.')); }
+    throw new Error(at + 'Enter the billing address' + (who ? ' for ' + who.replace(/: $/, '') : '') + '.');
+  };
+  let main = null, accounts;
+  if (type === 'Team') {
+    if (o.needAddr) main = f.billing ? place(f.billing, '') : o.saved || place({}, '');
+    accounts = emails.map(function (e) { return Object.assign({ email: e }, main); });
+  } else {
+    accounts = emails.map(function (e) { return Object.assign({ email: e }, o.needAddr ? place(by[e], e + ': ') : null); });
+    main = accounts.filter(function (a) { return a.address; })[0] || null;
+  }
+  main = main || {};
+  return { type: type, emails: emails, accounts: accounts, row: { purchaseType: type, accountEmail: emails.join(', '), billAddress: main.address || '', billCity: main.city || '', billPostal: main.postalCode || '',
+    accountsJson: type === 'Individual' && accounts.some(function (a) { return a.address; }) ? JSON.stringify(accounts) : '' } };
+}
+/** Order columns for an order whose lines have a purchase type. Several lines: each account says which line and type it is. */
+function purchaseRow_(buys, mails) {
+  if (buys.length === 1 && buys[0].line === 0) return Object.assign({}, buys[0].pu.row, { accountEmail: mails.join(', ') });
+  const all = []; buys.forEach(function (x) { x.pu.accounts.forEach(function (a) { all.push(Object.assign({ line: x.line, type: x.pu.type }, a)); }); });
+  return Object.assign({}, buys[0].pu.row, { accountEmail: mails.join(', '), accountsJson: all.length ? JSON.stringify(all) : '' });
+}
+/** An order's accounts after its emails changed: known emails keep their billing address, a new one takes the order's own (Team orders keep none) */
+function accountsFor_(r, emails) {
+  if (!r.accountsJson || !emails.length) return '';
+  const had = {}; companyAccounts_(findBy_(SHEETS.CUSTOMERS, 'cid', r.cid) || {}).concat(companyAccounts_(r)).forEach(function (a) { had[String(a.email).toLowerCase()] = a; });
+  return JSON.stringify(emails.map(function (e) { const a = had[e] || {}; return { email: e, address: a.address || '', city: a.city || '', postalCode: a.postalCode || '' }; }));
 }
 /** New account emails of a company join its account cards with the next Sub-CID, and its email list. Others are left alone. */
 function linkAccounts_(c, list) {
