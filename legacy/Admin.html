@@ -1305,25 +1305,26 @@
   const BUY = { Individual: ['Individual Accounts', 'Separate individual accounts purchased under the company'], Team: ['Team Plan', 'Shared team workspace / multi-seat plan'] };
   /** Starting value: rows = [{ email, address, city, postalCode }], bill = the order's main address, else the company's own */
   const buyStart = (type, rows, cid, bill) => { const c = findCust(cid) || {}, okv = x => /^no need$/i.test(String(x || '').trim()) ? '' : String(x || ''), b = bill && bill.address ? bill : c;
-    return { type, rows: (rows || []).map(a => ({ email: a.email || '', password: '', address: okv(a.address), city: okv(a.city), postalCode: okv(a.postalCode) })), bill: { address: okv(b.address), city: okv(b.city), postalCode: okv(b.postalCode) } }; };
-  const buyGet = (v, qty) => ({ purchaseType: v.type, accounts: v.rows.slice(0, qty).filter(r => r.email.trim() || r.password || r.address.trim()).map(r => v.type === 'Team' ? { email: r.email.trim() }
-    : Object.assign({ email: r.email.trim(), address: r.address, city: r.city, postalCode: r.postalCode }, r.password ? { password: r.password } : {})), billing: v.type === 'Team' ? v.bill : undefined });
-  /** o = { v, qty, min, need() = this product needs an address, setQty(n), onChange(), saved = emails with a password already, soft = emails may come later } */
+    return { type, rows: (rows || []).map(a => ({ email: a.email || '', mailPassword: '', password: '', address: okv(a.address), city: okv(a.city), postalCode: okv(a.postalCode) })), bill: { address: okv(b.address), city: okv(b.city), postalCode: okv(b.postalCode) } }; };
+  const buyGet = (v, qty) => ({ purchaseType: v.type, accounts: v.rows.slice(0, qty).filter(r => r.email.trim() || r.password || r.mailPassword || r.address.trim()).map(r => v.type === 'Team' ? { email: r.email.trim() }
+    : Object.assign({ email: r.email.trim(), address: r.address, city: r.city, postalCode: r.postalCode }, r.password ? { password: r.password } : {}, r.mailPassword ? { mailPassword: r.mailPassword } : {})), billing: v.type === 'Team' ? v.bill : undefined });
+  /** o = { v, qty, min, need() = this product needs an address, setQty(n), onChange(), saved = 'kind|email' of the passwords there are already, product() = its name, soft = emails may come later } */
   function buyEditor(el, o){
     const v = o.v; let qty = o.qty, n = 0;
     const box = (k, i, label, ph, extra = '', cls = '') => `<div class="field ${cls}"><label>${label}</label><input data-b="${k}" data-i="${i}" value="${esc(i < 0 ? v.bill[k] : v.rows[i][k])}" placeholder="${esc(ph)}" autocomplete="off" ${extra}></div>`;
     const addr = (i, label) => `<div class="buy-ad">${box('address', i, label + ' *', 'House, road, area')}${box('city', i, 'City *', 'Dhaka')}${box('postalCode', i, 'Postal code *', '1205', 'inputmode="numeric" maxlength="4"')}</div>`;
     const star = o.soft ? '' : ' *', x = i => `<button type="button" class="buy-x" data-bx="${i}" aria-label="Remove ${v.type === 'Team' ? 'member' : 'account'} ${i + 1}" title="Remove">×</button>`;
     const draw = () => {
-      while (v.rows.length < qty) v.rows.push({ email: '', password: '', address: '', city: '', postalCode: '' });
+      while (v.rows.length < qty) v.rows.push({ email: '', mailPassword: '', password: '', address: '', city: '', postalCode: '' });
       const solo = v.type === 'Individual', need = o.need(), id = 'b' + (++n), saved = o.saved || [];
+      const pw = (r, i, k, kind, label) => `<div class="field"><label>${esc(label)} <span class="muted">(optional)</span></label><div class="buy-pw"><input data-b="${k}" data-i="${i}" type="password" value="${esc(r[k])}" autocomplete="new-password" maxlength="200" placeholder="${r.email && saved.includes(kind + '|' + r.email.toLowerCase()) ? 'Saved. Type to change it' : ''}"><button type="button" data-beye aria-label="Show password" title="Show password">${ICON_EYE}</button></div></div>`;
       el.innerHTML = `<div class="buy"><div class="seg seg-2 buy-seg" role="radiogroup" aria-label="Purchase type">${Object.keys(BUY).map(k => `<button type="button" role="radio" aria-checked="${v.type === k}" data-bt="${k}" class="${v.type === k ? 'on' : ''}">${BUY[k][0]}</button>`).join('')}</div>
         <div class="muted buy-hint">${BUY[v.type][1]}</div>
         ${!solo && need ? `<div class="buy-card">${addr(-1, 'Company Billing Address')}<div class="muted buy-hint" style="margin:0">The main billing address for the whole order. It is under Bill to on the invoice.</div></div>` : ''}
         ${!solo ? `<label>Member emails${star}</label>` : ''}
         ${v.rows.slice(0, qty).map((r, i) => solo ? `<div class="buy-card"><div class="row between buy-top"><b>Account ${i + 1}</b>${x(i)}</div>
-            <div class="grid g2">${box('email', i, 'Email Address' + star, 'account' + (i + 1) + '@email.com', 'type="email"')}
-              <div class="field"><label>Password <span class="muted">(optional)</span></label><div class="buy-pw"><input data-b="password" data-i="${i}" type="password" value="${esc(r.password)}" autocomplete="new-password" maxlength="200" placeholder="${r.email && saved.includes(r.email.toLowerCase()) ? 'Saved. Type to change it' : ''}"><button type="button" data-beye aria-label="Show password" title="Show password">${ICON_EYE}</button></div></div></div>
+            ${box('email', i, 'Email Address' + star, 'account' + (i + 1) + '@email.com', 'type="email"')}
+            <div class="grid g2 buy-pws">${pw(r, i, 'mailPassword', 'mail', 'Email password')}${pw(r, i, 'password', 'product', (o.product && o.product() || 'Product') + ' password')}</div>
             ${need ? addr(i, 'Billing Address') : ''}</div>`
           : `<div class="buy-m"><span>${i + 1}</span><input type="email" data-b="email" data-i="${i}" value="${esc(r.email)}" placeholder="member${i + 1}@email.com" autocomplete="off" aria-label="Member ${i + 1} email">${x(i)}</div>`).join('')}
         <button type="button" class="btn ghost sm" data-badd ${qty >= MAX_QTY ? 'disabled' : ''}>+ ${solo ? 'Add Account' : 'Add Email'}</button></div>`;
@@ -1344,26 +1345,26 @@
   async function bindAcctPw(m, r, then){
     const boxes = $$('[data-apw]', m); if (!boxes.length && !then) return; if (!r.orderId) return;
     let items; try { items = (await acctPw('list', r.orderId)).items; } catch (e) { boxes.forEach(b => { b.textContent = 'Password: could not load'; }); return; }
-    if (then) then(items.map(x => x.email));
-    boxes.forEach(el => { const email = el.dataset.apw, line = Number(el.dataset.line) || 0, at = { line, email };
+    if (then) then(items.map(x => x.kind + '|' + x.email));
+    boxes.forEach(el => { const email = el.dataset.apw, line = Number(el.dataset.line) || 0, kind = el.dataset.kind, name = el.dataset.name, at = { line, email, kind };
       const fail = e => toast(errMsg(e));
       const draw = has => {
-        el.innerHTML = has ? `<span class="muted">Password</span> <span class="mono" data-v>••••••••</span><button type="button" class="copy-btn" data-s title="Show password" aria-label="Show password">${ICON_EYE}</button><button type="button" class="copy-btn" data-c title="Copy password" aria-label="Copy password">${COPY_SVG}</button><button type="button" class="linkish" data-e>Change</button><button type="button" class="linkish" data-r>Remove</button>`
-          : `<button type="button" class="linkish" data-e>+ Add password</button>`;
+        el.innerHTML = has ? `<span class="muted">${esc(name)}</span> <span class="mono" data-v>••••••••</span><button type="button" class="copy-btn" data-s title="Show password" aria-label="Show password">${ICON_EYE}</button><button type="button" class="copy-btn" data-c title="Copy password" aria-label="Copy password">${COPY_SVG}</button><button type="button" class="linkish" data-e>Change</button><button type="button" class="linkish" data-r>Remove</button>`
+          : `<button type="button" class="linkish" data-e>+ Add ${esc(name)}</button>`;
         let open = ''; const s = $('[data-s]', el), val = $('[data-v]', el);
         const hide = () => { open = ''; if (!val.isConnected) return; val.textContent = '••••••••'; s.innerHTML = ICON_EYE; s.title = 'Show password'; s.setAttribute('aria-label', s.title); };
         if (has) {
           s.onclick = () => { if (open) return hide(); s.disabled = true; acctPw('show', r.orderId, at).then(d => { open = d.password; val.textContent = open; s.innerHTML = ICON_EYE_OFF; s.title = 'Hide password'; s.setAttribute('aria-label', s.title); setTimeout(hide, 30000); }, fail).finally(() => { s.disabled = false; }); };
           $('[data-c]', el).onclick = () => (open ? Promise.resolve(open) : acctPw('show', r.orderId, at).then(d => d.password)).then(t => navigator.clipboard.writeText(t).then(() => toast('Password copied'), () => toast('Could not copy. Show the password and copy it by hand.')), fail);
-          $('[data-r]', el).onclick = () => { if (confirm('Remove the saved password of ' + email + '?')) acctPw('remove', r.orderId, at).then(() => { toast('Password removed'); draw(false); }, fail); };
+          $('[data-r]', el).onclick = () => { if (confirm('Remove the saved ' + name + ' of ' + email + '?')) acctPw('remove', r.orderId, at).then(() => { toast('Password removed'); draw(false); }, fail); };
         }
         $('[data-e]', el).onclick = () => {
-          el.innerHTML = `<input type="password" autocomplete="new-password" maxlength="200" placeholder="Password of this account" aria-label="Password of ${esc(email)}"><button type="button" class="btn sm" data-ok>Save</button><button type="button" class="linkish" data-no>Cancel</button>`;
+          el.innerHTML = `<input type="password" autocomplete="new-password" maxlength="200" placeholder="${esc(name)}" aria-label="${esc(name)} of ${esc(email)}"><button type="button" class="btn sm" data-ok>Save</button><button type="button" class="linkish" data-no>Cancel</button>`;
           const i = $('input', el); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-ok]', el).click(); } };
           $('[data-no]', el).onclick = () => draw(has);
           $('[data-ok]', el).onclick = e => i.value && busy(e.currentTarget, () => acctPw('set', r.orderId, Object.assign({ password: i.value }, at)).then(() => { toast('Password saved'); draw(true); }, fail)); };
       };
-      draw(items.some(x => x.email === email && x.line === line)); });
+      draw(items.some(x => x.email === email && x.line === line && x.kind === kind)); });
   }
   /** Accounts of a company order, one block each. Team Plan: its one address first, no address or password per email. */
   function acctBlock(r){
@@ -1373,7 +1374,7 @@
     return `${r.purchaseType && !mixed ? `<div class="sumrow"><span>Purchase type</span><span><b>${BUY[r.purchaseType][0]}</b></span></div>` : ''}
       ${team && !mixed && (main || need) ? `<div class="sumrow"><span>Main Company Billing Address</span><span>${main ? full(main, 'address') : '<span class="muted">Not given yet</span>'}</span></div>` : ''}
       ${!list.length ? '<div class="sumrow"><span>Account emails</span><span class="muted">None yet</span></div>' : `<div class="acc-list"><div class="muted" style="font-size:12px;margin:8px 0 4px">${team && !mixed ? 'Members' : 'Accounts'} (${list.length})</div>${list.map((a, i) => `<div class="acc-li"><span class="acc-n">${i + 1}</span><div class="acc-b"><span class="cp" style="word-break:break-all"><b>${esc(a.email)}</b>${copyBtn(a.email, 'account email')}</span>${mixed ? ` <span class="muted">· item ${(a.line || 0) + 1}, ${BUY[a.type][0]}</span>` : ''}
-        ${at(a) && (!team || mixed) ? `<div class="muted">${full(at(a), 'address')}</div>` : ''}${solo(a) ? `<div class="apw" data-apw="${esc(String(a.email).toLowerCase())}" data-line="${a.line || 0}"></div>` : ''}</div></div>`).join('')}</div>`}`;
+        ${at(a) && (!team || mixed) ? `<div class="muted">${full(at(a), 'address')}</div>` : ''}${solo(a) ? [['mail', 'email password'], ['product', (mixed ? 'product' : r.product || 'Claude') + ' password']].map(([k, n]) => `<div class="apw" data-apw="${esc(String(a.email).toLowerCase())}" data-line="${a.line || 0}" data-kind="${k}" data-name="${esc(n)}"></div>`).join('') : ''}</div></div>`).join('')}</div>`}`;
   }
   /** An order's quantity: its own column, else read from the plan name (orders before 4.21) */
   const reqQty = lineQty;
@@ -1469,11 +1470,12 @@
     };
     const rqMails = emailList($('#rqEmails', m), { qty: 1 });
     const rqQty = qtyStepper($('#rqQty', m), { value: 1, onChange: n => { rqMails.qty(n); if (rqBuy) rqBuy.qty(n); sum(); } });
+    const pname = () => isOther() ? $('[name=customName]', m).value.trim() : (prod() || {}).name;
     let rqBuy = null, rqCid = '', rqTeam = false;
     /** Company customer: the purchase type box takes the place of the plain email list */
     const buyBox = id => { const co = isCo(id); $('#rqMailWrap', m).classList.toggle('hidden', co); $('#rqBuyWrap', m).classList.toggle('hidden', !co);
       if (id === rqCid) return; rqCid = id; $('#rqBuy', m).innerHTML = '';
-      rqBuy = co ? buyEditor($('#rqBuy', m), { v: buyStart(rqTeam ? 'Team' : 'Individual', [], id), qty: rqQty.get(), min: () => { const p = !isOther() && plan(); return p ? planMin(p) : 1; }, need: () => needsAddr(isOther() ? $('[name=customName]', m).value : (prod() || {}).name), setQty: n => rqQty.set(n) }) : null; };
+      rqBuy = co ? buyEditor($('#rqBuy', m), { v: buyStart(rqTeam ? 'Team' : 'Individual', [], id), qty: rqQty.get(), min: () => { const p = !isOther() && plan(); return p ? planMin(p) : 1; }, need: () => needsAddr(pname()), product: () => pname(), setQty: n => rqQty.set(n) }) : null; };
     const rqPick = custPicker($('#rqCust', m), { name: 'cid', cid: cid || '', onChange: id => buyBox(id) });
     const rqProdPick = prodPicker($('#rqProdPick', m), { products: prods, value: () => (prod() || {}).name || '', other: isOther,
       onPick: v => { const p = v === '__other' ? null : prods.find(x => x.name === v), s = $('#rqProd', m); s.value = p ? p.productId : '__other'; rqProdPick.redraw(); s.dispatchEvent(new Event('change')); } });
@@ -1711,7 +1713,7 @@
         </div>
         ${isCo ? `<label style="margin-top:6px">Accounts (${accountsOf(c).length})</label>
           <div class="scroll"><table class="tbl"><thead><tr><th>Sub-CID</th><th>Email</th><th>Billing address</th></tr></thead><tbody>
-          ${accountsOf(c).map((a, i) => `<tr><td class="mono nowrap"><div class="cp">${esc(a.subCid || subCidOf(c.cid, c.name, i))}${copyBtn(a.subCid || subCidOf(c.cid, c.name, i), 'Sub-CID')}</div></td>
+          ${accountsOf(c).length ? '' : '<tr><td colspan="3" class="muted">None yet. They come with the first order.</td></tr>'}${accountsOf(c).map((a, i) => `<tr><td class="mono nowrap"><div class="cp">${esc(a.subCid || subCidOf(c.cid, c.name, i))}${copyBtn(a.subCid || subCidOf(c.cid, c.name, i), 'Sub-CID')}</div></td>
             <td><div class="cp">${esc(a.email)}${copyBtn(a.email, 'email')}</div></td><td>${esc([a.address, a.city, a.postalCode].filter(Boolean).join(', ') || '—')}</td></tr>`).join('')}
           </tbody></table></div>` : ''}
       </div>
@@ -1783,7 +1785,7 @@
     return 'CID-' + yy + String(max + 1).padStart(2, '0') + 'JFMAMJJASOND'[mon - 1];
   }
   const accountsOf = c => {
-    try { const a = JSON.parse(c.accountsJson || '[]'); if (Array.isArray(a) && a.length) return a; } catch (e) {}
+    try { const a = JSON.parse(c.accountsJson || '[]'); if (Array.isArray(a) && (a.length || c.accountsJson)) return a; } catch (e) {}   // '[]' = registered with the representative's email only
     const noNeed = v => v === 'No need' ? '' : (v || '');
     const em = String(c.emails || c.email || '').split(/[\s,;]+/).filter(Boolean);
     return (em.length ? em : ['']).map(e => ({ email: e, address: noNeed(c.address), city: noNeed(c.city), postalCode: noNeed(c.postalCode) }));
@@ -1823,7 +1825,7 @@
     const noNeed = v => v === 'No need' ? '' : v;
     const isCo = c.type === 'Company', prodStr = String(c.product || '');
     const coCustom = isCo && /^Custom\b/i.test(prodStr);
-    let accounts = isCo ? accountsOf(c) : [{ email: '', address: '', city: '', postalCode: '' }];
+    let accounts = isCo ? accountsOf(c) : [];
     let billingOn = coCustom && accounts.some(a => a.address);
     const mainCid = c.cid || nextCidPreview();
     /* Billing: Same = `shared` for every account, Individual = each account's own fields. Both keep what was typed when you switch. */
@@ -1878,14 +1880,15 @@
             <div class="field"><label>Representative name *</label><input name="repName" value="${esc(c.repName)}" placeholder="Tahasin Kabir"></div>
             <div class="field"><label>Representative WhatsApp <span class="muted">(optional)</span></label><input name="repPhone" value="${esc(isCo ? c.whatsapp : '')}" placeholder="01766968514" inputmode="tel"></div>
           </div>
+          <div class="field"><label>Representative email *</label><input name="repEmail" type="email" value="${esc(isCo ? c.email : '')}" placeholder="tahasin@company.com" autocomplete="off"></div>
           ${radioCards('jobRole', 'Representative designation', JOB_ROLE_OPTIONS, !c.jobRole || JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? c.jobRole : 'Other', 'occ-2')}
           <div class="field" id="jobOtherWrap"><label for="jobOther">Type the designation</label><input name="jobRoleOther" id="jobOther" maxlength="60" value="${esc(JOB_ROLE_OPTIONS.some(o => o.value === c.jobRole) ? '' : c.jobRole)}" placeholder="e.g. Manager, People Team"></div>
-          <div class="row between" style="margin:4px 0 8px"><label style="margin:0" id="accL">Accounts <span class="muted">· one per email</span></label>
+          <div class="row between" style="margin:4px 0 8px"><label style="margin:0" id="accL">Product accounts <span class="muted">(optional, new ones come with the orders)</span></label>
             <span class="muted" style="font-size:12px">Main CID <b class="mono">${esc(mainCid)}</b>${isNew ? ' (assigned on save)' : ''}</span></div>
           <div id="coBilling">
             <label>Company Billing Address <span class="muted">(optional, only ChatGPT and Claude need it — used as the company's official billing address)</span></label>
             <div class="seg seg-2 co-mode" id="coMode" role="group" aria-label="Company Billing Address"><button type="button" data-bm="same">Same Company Billing Address</button><button type="button" data-bm="own">Individual Billing Address</button></div>
-            <div class="acc-card" id="coShared"><div class="muted co-note">Used for every account below.</div>${addrFields('sh', shared)}</div>
+            <div class="acc-card" id="coShared"><div class="muted co-note">The company's main billing address.</div>${addrFields('sh', shared)}</div>
           </div>
           <div id="accList"></div>
           <button type="button" class="btn ghost sm" id="addAcc" style="margin-bottom:12px">+ Add Account</button>
@@ -1926,7 +1929,7 @@
       $$('#coMode [data-bm]', m).forEach(b => { const on = b.dataset.bm === mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
       $('#accList', m).innerHTML = accounts.map((a, i) => `<div class="acc-card" data-ai="${i}">
         <div class="row between acc-top"><div class="row acc-id"><b>Account ${i + 1}</b><span class="sub-cid"><span class="mono" data-sub title="Sub-CID">${esc(subCidOf(mainCid, co, i))}</span></span></div>
-          ${accounts.length > 1 ? `<button type="button" class="btn ghost sm" data-arm="${i}" title="Remove account" aria-label="Remove account ${i + 1}">✕</button>` : ''}</div>
+          <button type="button" class="btn ghost sm" data-arm="${i}" title="Remove account" aria-label="Remove account ${i + 1}">✕</button></div>
         <div class="field"><label>Email Address *</label><input data-ak="email" type="email" value="${esc(a.email)}" placeholder="staff${i + 1}@company.com" aria-label="Email address of account ${i + 1}"></div>
         ${showAddr && mode === 'own' ? addrFields('ak', a) : ''}
       </div>`).join('');
@@ -2035,7 +2038,7 @@
       if (type === 'Company') {
         readAccounts();
         const custom = coIsCustom();
-        Object.assign(data, { name: f.coName, repName: f.repName, whatsapp: f.repPhone, jobRole: f.jobRole === 'Other' ? f.jobRoleOther.trim() || 'Other' : f.jobRole || '',
+        Object.assign(data, { name: f.coName, repName: f.repName, whatsapp: f.repPhone, repEmail: f.repEmail, jobRole: f.jobRole === 'Other' ? f.jobRoleOther.trim() || 'Other' : f.jobRole || '',
           product: custom ? 'Custom — ' + String(f.customPlan || '').trim() : coPlan(), custom, billingOn: custom ? billingOn : needAddr(coPlan()),
           customUrl: custom ? f.customUrl : '', customPrice: custom ? f.customPrice : '',
           billingMode: mode, billing: adOf(shared), accounts: accounts.map(a => ({ email: a.email, ...(mode === 'same' ? {} : adOf(a)) })),
@@ -2521,7 +2524,7 @@
   function showCust(){
     const c = INV.cid ? findCust(INV.cid) : null;
     $('#iCust').innerHTML = c && c.due > 0 ? `<span style="color:var(--neg)">Previous due ${money(c.due)}</span>` : '';
-    const emails = c && c.type === 'Company' ? String(c.emails || '').split(',').map(x => x.trim()).filter(Boolean) : [];
+    const emails = c && c.type === 'Company' ? accountsOf(c).map(a => a.email).filter(Boolean) : [];   // its product accounts, not the representative's email
     $('#bulkWrap').innerHTML = emails.length > 1 ? `<button class="btn sm" id="bulkBtn">Use all company emails (quantity ${emails.length})</button>` : '';
     if ($('#bulkBtn')) $('#bulkBtn').onclick = () => {
       const base = INV.items[0] || blankItem();
@@ -2700,8 +2703,8 @@
     $$('#items [data-qty]').forEach(w => { const it = INV.items[+w.dataset.qty], row = w.closest('[data-i]'), el = $('[data-emails]', row);
       const mails = el && emailList(el, { value: it.emails, qty: it.qty, onChange: v => { it.emails = v; } }), bel = $('[data-buy]', row);
       if (bel && (!it.buy || it.buyCid !== INV.cid)) { if (!it.buy || it.buyCid) { const p = linePlan(it); it.buy = buyStart(p && p.perSeat ? 'Team' : 'Individual', (it.emails || []).map(e => Object.assign({}, accountsOf(findCust(INV.cid)).find(a => String(a.email).toLowerCase() === String(e).toLowerCase()), { email: e })), INV.cid); } it.buyCid = INV.cid; }
-      const buy = bel && buyEditor(bel, { v: it.buy, qty: it.qty, soft: !!INV.requestId, min: () => planMin(linePlan(it)), need: () => fieldsFor(it).requiresBillingAddress, setQty: n => q.set(n) });
-      if (buy && INV.requestId && INV.orderId) acctPw('list', INV.orderId).then(d => buy.saved(d.items.map(x => x.email)), () => {});
+      const buy = bel && buyEditor(bel, { v: it.buy, qty: it.qty, soft: !!INV.requestId, min: () => planMin(linePlan(it)), need: () => fieldsFor(it).requiresBillingAddress, product: () => it.service, setQty: n => q.set(n) });
+      if (buy && INV.requestId && INV.orderId) acctPw('list', INV.orderId).then(d => buy.saved(d.items.map(x => x.kind + '|' + x.email)), () => {});
       const q = qtyStepper(w, { value: it.qty, min: planMin(linePlan(it)), onChange: n => {
         const u = k => Number($(`[data-k="${k}"]`, row).value);      // the unit prices as shown stay, the line follows
         it.qty = n; ['price', 'cost'].forEach(k => { it[k] = u(k) ? r2c(u(k) * n) : ''; });
@@ -3912,7 +3915,7 @@
     const was = reqQty(r), ex = addonSum(r), unit = ((Number(r.price) || 0) - ex) / was, on = () => { $('#itSave', m).disabled = false; };
     const note = n => { $('#itSum', m).textContent = unit ? `${n} × ${money(r2c(unit))} = ${money(r2c(unit * n))}` + (n !== was ? '. Totals, cost and profit follow after saving.' : '') : ''; };
     const co = isCo(r.cid), seats = / · \d+ seats?$/.test(r.plan || ''), pl = (productByName(r.product) || { plans: [] }).plans.find(x => x.name === planBase(r.plan));
-    const mails = co ? buyEditor($('#itEm', m), { v: buyStart(r.purchaseType || (seats ? 'Team' : 'Individual'), reqAccts(r), r.cid, { address: r.billAddress, city: r.billCity, postalCode: r.billPostal }), qty: was, soft: true, min: () => pl ? planMin(pl) : seats ? 2 : 1, need: () => needsAddr(r.product || 'Claude'), setQty: n => q.set(n), onChange: on })
+    const mails = co ? buyEditor($('#itEm', m), { v: buyStart(r.purchaseType || (seats ? 'Team' : 'Individual'), reqAccts(r), r.cid, { address: r.billAddress, city: r.billCity, postalCode: r.billPostal }), qty: was, soft: true, min: () => pl ? planMin(pl) : seats ? 2 : 1, need: () => needsAddr(r.product || 'Claude'), product: () => r.product || 'Claude', setQty: n => q.set(n), onChange: on })
       : emailList($('#itEm', m), { value: reqEmails(r), qty: was, onChange: on });
     if (co) bindAcctPw(m, r, s => mails.saved(s));
     const q = qtyStepper($('#itQty', m), { value: was, onChange: n => { mails.qty(n); note(n); on(); } }); note(was);

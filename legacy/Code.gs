@@ -179,7 +179,7 @@ const CONFIG = {
 };
 
 /** Bump when the admin app needs new server functions. The desktop app warns when the server is older. */
-const SERVER_VERSION = '4.32';
+const SERVER_VERSION = '4.33';
 
 const SHEETS = {
   CUSTOMERS: {
@@ -477,14 +477,16 @@ function optAddress_(f, at) {
   if (!/^\d{4}$/.test(pc)) throw new Error((at || '') + 'postal code must be 4 digits (e.g. 4100).');
   return { address: a, city: city, postalCode: pc };
 }
-/** Store sign-up of a company: account only, products come after. form = { name, repName, whatsapp, jobRole, billingMode, billing, accounts: [{ email, address… }] }.
+/** Store sign-up of a company: account only, products come after. form = { name, repName, whatsapp, jobRole, email }: one email, the representative's. Product accounts and their
+ *  Sub-CIDs come with the orders. Pages opened before 4.33 still send accounts: [{ email, … }].
  *  A phone or email already in use gets the same short answer as a personal sign-up and nothing else, so it says nothing about a saved company. */
 function registerCompany_(form) {
   const role = jobRole_(form.jobRole) || fail_("Type the representative's designation.");
   const list = Array.from(form.accounts || []).map(function (a) { return a || {}; });
   if (list.length > 50) throw new Error('Up to 50 accounts at sign-up. Add the rest with your orders.');
-  const co = companyOrder_({ type: 'Company', accounts: list, billingMode: form.billingMode, billing: form.billing }, '', null);
-  const data = validateCustomer_({ type: 'Company', name: form.name, repName: form.repName, whatsapp: form.whatsapp, emails: co.accounts.map(function (a) { return a.email; }).join(', ') }, {});
+  if (!list.length && !EMAIL_RX_.test(clean_(form.email))) throw new Error("Enter the representative's email.");
+  const co = list.length ? companyOrder_({ type: 'Company', accounts: list, billingMode: form.billingMode, billing: form.billing }, '', null) : { accounts: [] };
+  const data = validateCustomer_({ type: 'Company', name: form.name, repName: form.repName, whatsapp: form.whatsapp, emails: list.length ? co.accounts.map(function (a) { return a.email; }).join(', ') : clean_(form.email) }, {});
   const at = co.accounts.filter(function (a) { return a.address; })[0] || {}, none = cfg_().ADDRESS_NOT_NEEDED;
   data.address = at.address || none; data.city = at.city || none; data.postalCode = at.postalCode || none;
   const res = withLock_(function () {
@@ -973,7 +975,8 @@ function companyOrder_(form, productName, existing) {
     }
     return out;
   });
-  if (!accounts.length) throw new Error('Add at least one account.');
+  if (!accounts.length && form.repEmail === undefined) throw new Error('Add at least one account.');   // with its representative's email a company can start without accounts
+  const main = same && !accounts.length && optAddress_(shared, 'Company Billing Address: ') || null;
   const money = function (v, label) {
     if (v === '' || v === undefined || v === null) return '';
     const x = num_(v); if (x < 0) throw new Error(label + ' cannot be negative.'); return round2_(x);
@@ -981,7 +984,7 @@ function companyOrder_(form, productName, existing) {
   const cost = money(form.costBill, 'Costing bill'), sell = money(form.sellBill, 'Selling bill');
   const coPrices = companyPrices_(form, companyOwn_(existing), money);
   return { coPricesJson: JSON.stringify(coPrices), coSellPrice: coPrices.pro ? coPrices.pro.sell : '', coCostPrice: coPrices.pro ? coPrices.pro.cost : '',
-           accounts: accounts, withAddress: withAddress || accounts.some(function (a) { return a.address; }), customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
+           accounts: accounts, main: main, withAddress: withAddress || !!main || accounts.some(function (a) { return a.address; }), customUrl: custom ? url : '', customPrice: custom ? money(form.customPrice, 'Custom price') : '',
            costBill: cost, sellBill: sell, billProfit: cost === '' && sell === '' ? '' : round2_(num_(sell) - num_(cost)) };
 }
 
@@ -1028,15 +1031,19 @@ function adminSaveCustomer(token, form) {
   const existing = form.cid ? findBy_(SHEETS.CUSTOMERS, 'cid', normCid_(form.cid)) : null;
   const productName = clean_(form.product) || (existing ? existing.product : '');
   const co = companyOrder_(form, productName, existing);         // Company: account cards, Sub-CIDs, bills
-  if (co) form.emails = co.accounts.map(function (a) { return a.email; }).join(', ');
+  if (co) {   // the representative's email first: it is the contact email. Older panels send none: the first account's email is it.
+    const rep = clean_(form.repEmail).toLowerCase();
+    if (form.repEmail !== undefined && !EMAIL_RX_.test(rep)) throw new Error("Enter the representative's email.");
+    form.emails = [rep].concat(co.accounts.map(function (a) { return a.email; })).filter(function (e, i, a) { return e && a.indexOf(e) === i; }).join(', ');
+  }
   const needAddr = co ? false : needsAddress_(productName), given = !co && !productName ? optAddress_(form, 'Billing address: ') : null;
   const data = validateCustomer_(form, { requireAddress: needAddr, optionalPhone: true });
   if (form.messenger === undefined && existing) data.messenger = existing.messenger || '';   // the company form has no Messenger field
   if (!needAddr) { data.address = data.city = data.postalCode = cfg_().ADDRESS_NOT_NEEDED; }
   if (given) Object.assign(data, given);
   if (co) {
-    const first = co.accounts.filter(function (a) { return a.address; })[0] || co.accounts[0];
-    if (co.withAddress) { data.address = first.address; data.city = first.city; data.postalCode = first.postalCode; }
+    const first = co.accounts.filter(function (a) { return a.address; })[0] || co.main || co.accounts[0];
+    if (co.withAddress && first) { data.address = first.address; data.city = first.city; data.postalCode = first.postalCode; }
     Object.assign(data, { customUrl: co.customUrl, customPrice: co.customPrice, costBill: co.costBill, sellBill: co.sellBill, billProfit: co.billProfit,
       coSellPrice: co.coSellPrice, coCostPrice: co.coCostPrice, coPricesJson: co.coPricesJson });
   }
@@ -1605,7 +1612,7 @@ function customerActivityKeys_() {
 }
 function hasActivity_(c, keys) {
   const k = cidKey_(c.cid);
-  if (!k || keys[k] || c.addedBy) return true;      // the user keeps every customer they add themselves
+  if (!k || keys[k] || c.addedBy || String(c.type) === 'Company') return true;      // the user keeps every customer they add themselves; companies are never deleted automatically
   // records made for a company's Sub-CIDs (CID-2605D-ORB-01) also count
   for (const x in keys) if (x.indexOf(k) === 0) return true;
   // company accounts or bills typed in by an admin count as business too

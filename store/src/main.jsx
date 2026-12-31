@@ -1664,23 +1664,19 @@ const AddressFields = ({ id, name, label = 'Billing address' }) => <>
 const pcOnly = (k, v) => k === 'pc' ? v.replace(/\D/g, '').slice(0, 4) : v;
 /** Register a company: details only. Products come after, on the screen that shows its CID. */
 function CompanyRegister({ onSaved, onLogin }) {
-  const blank = () => ({ id: Math.random().toString(36).slice(2), email: '' });
-  const [f, setF] = useState({ name: '', repName: '', whatsapp: '', jobRole: '' }), [pass, setPass] = useState('');
-  const [accs, setAccs] = useState(() => [blank()]);
+  const [f, setF] = useState({ name: '', repName: '', whatsapp: '', jobRole: '', email: '' }), [pass, setPass] = useState('');
   const [err, setErr] = useState(''), [existing, setExisting] = useState(false), [busyNow, setBusy] = useState(false);
   const on = k => ({ value: f[k], onChange: e => { setF(s => ({ ...s, [k]: e.target.value })); setErr(''); } });
-  const setAcc = (id, k, v) => { setAccs(s => s.map(a => a.id === id ? { ...a, [k]: v } : a)); setErr(''); };
-  const add = () => { const a = blank(); setAccs(s => s.concat(a)); setTimeout(() => { const x = document.getElementById('crE' + a.id); if (x) x.focus(); }, 30); };
   const submit = async e => {
     e.preventDefault(); if (busyNow) return;
-    const jobRole = f.jobRole.trim().replace(/\s+/g, ' '), mails = accs.map(a => a.email.trim().toLowerCase());
+    const jobRole = f.jobRole.trim().replace(/\s+/g, ' ');
     const bad = jobRole.length < 2 ? 'Type the representative\'s designation.'
       : pass.length < 8 ? 'Choose a password with at least 8 characters.'
-      : mails.some((x, i) => mails.indexOf(x) < i) ? 'The same email is entered twice.' : '';   // the billing address is asked for with the first order that needs one
+      : '';   // product accounts and the billing address come with the orders
     if (bad) { setErr(bad); return; }
     setErr(''); setExisting(false); setBusy(true);
     try {
-      const r = await run('registerCustomer', { type: 'Company', name: f.name, repName: f.repName, whatsapp: f.whatsapp, email: mails[0], password: pass, jobRole, accounts: mails.map(email => ({ email })) });
+      const r = await run('registerCustomer', { type: 'Company', name: f.name, repName: f.repName, whatsapp: f.whatsapp, email: f.email.trim().toLowerCase(), password: pass, jobRole });
       if (r.existing) { setExisting(true); return; }
       const known = JOB_ROLE_OPTIONS.find(o => o.value !== 'Other' && o.value.toLowerCase() === jobRole.toLowerCase());   // the order page asks for the same thing: filled in there
       onSaved(r, known ? { role: known.value, roleText: '' } : { role: 'Other', roleText: jobRole });
@@ -1688,7 +1684,7 @@ function CompanyRegister({ onSaved, onLogin }) {
   };
   return (<>
     <div className="form-head co-head"><div className="co-title"><span className="co-badge"><Ico d={BUILDING} size={20} sw={1.75} /></span><h2>Register your company</h2></div>
-      <p>Fill in the fields marked <span className="req">*</span>. You get your Main CID and Sub-CIDs right after. You choose products after that.</p></div>
+      <p>Fill in the fields marked <span className="req">*</span>. You get your Main CID right after, then you choose products.</p></div>
     <form className="vform" onSubmit={submit}>
       <fieldset className="fs" disabled={busyNow}><legend>Company</legend>
         <div className="field"><label htmlFor="crN">Company name <span className="req">*</span></label><input id="crN" required minLength={2} autoComplete="organization" placeholder="e.g. Padma Soft Solutions" {...on('name')} /></div>
@@ -1696,15 +1692,10 @@ function CompanyRegister({ onSaved, onLogin }) {
           <div className="field"><label htmlFor="crR">Representative name <span className="req">*</span></label><input id="crR" required autoComplete="name" placeholder="e.g. Tahasin Kabir" {...on('repName')} /></div>
           <div className="field"><label htmlFor="crW">Representative WhatsApp <span className="req">*</span></label><input id="crW" required inputMode="tel" autoComplete="tel" placeholder="e.g. 01XXXXXXXXX" {...on('whatsapp')} /></div>
         </div>
+        <div className="field"><label htmlFor="crE">Representative email <span className="req">*</span></label><input id="crE" type="email" required autoComplete="email" placeholder="e.g. tahasin@company.com" {...on('email')} />
+          <div className="muted small">Your company's contact email. The emails of product accounts are asked for when you order.</div></div>
         <div className="field"><label htmlFor="crD">Representative designation <span className="req">*</span></label><input id="crD" required maxLength={60} autoComplete="organization-title" placeholder="e.g. Manager, People Team" {...on('jobRole')} /></div>
         <PwField id="crPw" name="password" label="Password" req value={pass} onChange={v => { setPass(v); setErr(''); }} auto="new-password" hint={PW_RULE + ' You log in with it and your phone number or CID.'} />
-      </fieldset>
-      <fieldset className="fs" disabled={busyNow}><legend>Accounts</legend>
-        <div className="muted small">One email per account. Each one gets its own Sub-CID.</div>
-        {accs.map((a, i) => <div className="co-acct cr-acct" key={a.id}><div className="field"><label htmlFor={'crE' + a.id}>Account {i + 1} email <span className="req">*</span></label>
-            <div className="co-em"><input id={'crE' + a.id} type="email" required autoComplete="off" value={a.email} onChange={e => setAcc(a.id, 'email', e.target.value)} placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} />
-              {accs.length > 1 && <button type="button" className="co-em-x" onClick={() => setAccs(s => s.filter(x => x.id !== a.id))} aria-label={'Remove account ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>}</div></div></div>)}
-        {accs.length < 50 && <button type="button" className="co-add" onClick={add}><Ico d={I.plus} size={16} sw={2} />Add account</button>}
       </fieldset>
       <label className="check"><input type="checkbox" required /> <span>I confirm that the information above is correct.</span></label>
       <Button type="submit" variant="filled" size="lg" loading={busyNow} className="wide">Complete Registration</Button>
@@ -1723,7 +1714,7 @@ function Pick2({ label, value, onChange, options }) {
  * hidden and come back when it goes up. Passwords are only in this state until the order is sent. */
 const BUY_TYPES = [{ value: 'Individual', label: 'Individual Accounts' }, { value: 'Team', label: 'Team Plan' }];
 const BUY_TEXT = { Individual: 'Separate individual accounts purchased under your company.', Team: 'One shared team workspace with several seats.' };
-const buyRow = () => ({ id: Math.random().toString(36).slice(2), email: '', pw: '', address: '', city: '', pc: '' });
+const buyRow = () => ({ id: Math.random().toString(36).slice(2), email: '', mailPw: '', pw: '', address: '', city: '', pc: '' });
 const buyBill = b => ({ address: b ? b.address : '', city: b ? b.city : '', pc: b ? b.postalCode : '' });
 const newBuy = (type, billing) => ({ type, rows: [buyRow()], bill: buyBill(billing), other: false });
 /** The rows shown for this quantity. Missing ones get an ID that no kept row has, so typing in one box never moves another. */
@@ -1732,6 +1723,9 @@ function buyRows(v, qty) {
   for (let k = 0; out.length < qty; k++) if (!used.has('n' + k)) out.push({ ...buyRow(), id: 'n' + k });
   return out;
 }
+const buyFilled = x => !!(x.email || x.mailPw || x.pw || x.address);
+/** A lower quantity takes the empty rows away first. Filled ones past it stay in v.rows and come back when it goes up. */
+const buyFewer = (v, n) => v.rows.slice(n).some(buyFilled) ? { ...v, rows: [...v.rows.filter(buyFilled), ...v.rows.filter(x => !buyFilled(x))] } : v;
 const hidesSaved = (v, saved, billing) => saved && !billing && !v.other;   // an address is on file, but this visitor hasn't logged in to the company: it is used and not shown
 function buyProblem(v, qty, needAddr, saved, billing) {
   const rows = buyRows(v, qty), mails = rows.map(x => x.email.trim().toLowerCase()), who = v.type === 'Team' ? 'member' : 'account';
@@ -1743,18 +1737,17 @@ function buyProblem(v, qty, needAddr, saved, billing) {
 }
 function buyPayload(v, qty, needAddr, saved, billing) {
   const at = x => ({ address: x.address.trim(), city: x.city.trim(), postalCode: x.pc.trim() }), solo = v.type === 'Individual';
-  return { purchaseType: v.type, accounts: buyRows(v, qty).map(x => ({ email: x.email.trim().toLowerCase(), ...(solo && x.pw ? { password: x.pw } : {}), ...(solo && needAddr ? at(x) : {}) })),
+  return { purchaseType: v.type, accounts: buyRows(v, qty).map(x => ({ email: x.email.trim().toLowerCase(), ...(solo && x.pw ? { password: x.pw } : {}), ...(solo && x.mailPw ? { mailPassword: x.mailPw } : {}), ...(solo && needAddr ? at(x) : {}) })),
     ...(!solo && needAddr && !hidesSaved(v, saved, billing) ? { billing: at(v.bill) } : {}) };
 }
-function CompanyPurchase({ v, onChange, qty, min = 1, onQty, needAddr, product, saved, billing, disabled, children }) {
-  const rows = buyRows(v, qty), solo = v.type === 'Individual', hide = hidesSaved(v, saved, billing);
+function CompanyPurchase({ v, onChange, qty, min = 1, onQty, needAddr, product, saved, billing, disabled }) {
+  const rows = buyRows(v, qty), kept = v.rows.slice(qty).filter(buyFilled).length, solo = v.type === 'Individual', hide = hidesSaved(v, saved, billing);
   const row = (id, k, x) => onChange({ ...v, rows: rows.concat(v.rows.slice(qty)).map(r => r.id === id ? { ...r, [k]: pcOnly(k, x) } : r) });
   const add = () => { onQty(qty + 1); setTimeout(() => { const l = document.querySelectorAll('.buy-mail'); if (l.length) l[l.length - 1].focus(); }, 60); };
   const drop = id => { onChange({ ...v, rows: rows.filter(r => r.id !== id).concat(v.rows.slice(qty)) }); if (qty > min) onQty(qty - 1); };
   return (<div className="buy">
     <SegmentedControl className="acct-type buy-type" aria-label="Purchase type" value={v.type} onValueChange={type => onChange({ ...v, type })} size="md" items={BUY_TYPES} />
     <p className="muted small buy-hint">{BUY_TEXT[v.type]}</p>
-    {children}
     {!solo && needAddr && <div className="co-acct cr-acct buy-main">
       <b className="buy-h">Company Billing Address</b>
       {hide ? <div className="muted small">The address saved for your company is used. <button type="button" className="linkbtn" onClick={() => onChange({ ...v, other: true })}>Use another address for this order</button></div>
@@ -1763,17 +1756,21 @@ function CompanyPurchase({ v, onChange, qty, min = 1, onQty, needAddr, product, 
     </div>}
     {!solo && <div className="flabel">Member emails <span className="req">*</span></div>}
     {rows.map((x, i) => solo ? <section className="co-acct cr-acct buy-card" key={x.id} aria-label={'Account ' + (i + 1)}>
-        <div className="buy-top"><b className="buy-h">Account {i + 1}</b>{(qty > 1 || x.email || x.pw) && <button type="button" className="co-em-x" onClick={() => drop(x.id)} aria-label={'Remove account ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>}</div>
+        <div className="buy-top"><b className="buy-h">Account {i + 1}</b>{(qty > 1 || x.email || x.pw || x.mailPw) && <button type="button" className="co-em-x" onClick={() => drop(x.id)} aria-label={'Remove account ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button>}</div>
         <div className="field"><label htmlFor={'bE' + x.id}>Email Address <span className="req">*</span></label>
           <input id={'bE' + x.id} className="buy-mail" type="email" value={x.email} disabled={disabled} onChange={e => row(x.id, 'email', e.target.value)} autoComplete="off" placeholder="e.g. name@company.com" /></div>
-        <div className="field"><label htmlFor={'bP' + x.id}>Password <span className="muted">(optional)</span></label>
-          <PwInput id={'bP' + x.id} value={x.pw} onChange={p => row(x.id, 'pw', p)} auto="new-password" />
-          {i === 0 && <div className="muted small buy-pw">The login of this {product} account, if you already have one. It is stored encrypted, only our team can open it, and it is never on an invoice.</div>}</div>
+        <div className="grid g2">
+          <div className="field"><label htmlFor={'bM' + x.id}>Email password <span className="muted">(optional)</span></label>
+            <PwInput id={'bM' + x.id} value={x.mailPw} onChange={p => row(x.id, 'mailPw', p)} auto="new-password" /></div>
+          <div className="field"><label htmlFor={'bP' + x.id}>{product} password <span className="muted">(optional)</span></label>
+            <PwInput id={'bP' + x.id} value={x.pw} onChange={p => row(x.id, 'pw', p)} auto="new-password" /></div></div>
+        {i === 0 && <div className="muted small buy-pw">Only if this email already has them. Passwords are stored encrypted, only our team can open them, and they are never on an invoice.</div>}
         {needAddr && <AddressFields id={'bA' + x.id} label="Billing Address" name={k => ({ value: x[k], disabled, onChange: e => row(x.id, k, e.target.value) })} />}
       </section>
       : <div className="co-em" key={x.id}><span className="co-em-n">{i + 1}</span>
         <input id={'bE' + x.id} className="buy-mail" type="email" required value={x.email} disabled={disabled} onChange={e => row(x.id, 'email', e.target.value)} autoComplete="off" placeholder={i ? 'e.g. member@company.com' : 'e.g. lead@company.com'} aria-label={'Member ' + (i + 1) + ' email address, required'} />
         <button type="button" className="co-em-x" onClick={() => drop(x.id)} disabled={qty <= min && !x.email} aria-label={'Remove member ' + (i + 1)} title="Remove"><Ico d={I.xMark} size={16} sw={2} /></button></div>)}
+    {kept > 0 && <p className="muted small buy-kept" role="status">{kept === 1 ? '1 more you filled in is not in this order. It comes' : kept + ' more you filled in are not in this order. They come'} back if you raise the quantity.</p>}
     {qty < MAX_SEATS && <button type="button" className="co-add" disabled={disabled} onClick={add}><Ico d={I.plus} size={16} sw={2} />{solo ? 'Add Account' : 'Add Email'}</button>}
   </div>);
 }
@@ -1851,7 +1848,7 @@ function CompanyForm({ onIssue, start }) {
   const plan = prod && (prod.plans.find(p => p.key === planKey) || prod.plans[0]);
   const minN = plan && plan.perSeat ? plan.minSeats || 2 : 1;
   const count = Math.max(want, minN);
-  const setQty = n => { setWant(n); setErr(''); };
+  const setQty = n => { if (n < want) setBuy(b => buyFewer(b, n)); setWant(n); setErr(''); };
   const kindOf = p => { const team = !!(p && p.perSeat); if (team !== !!(plan && plan.perSeat)) setBuy(b => ({ ...b, type: team ? 'Team' : 'Individual' })); };   // a seat plan starts on Team Plan, the others on Individual Accounts; both can be switched
   const fitRows = p => { const need = p && p.perSeat ? p.minSeats || 2 : 1; if (want < need) setQty(need); };
   const pickProd = k => { const p = prods.find(x => x.key === k) || prods[0]; setProdKey(p.key); const pl = p.plans.find(x => !x.ask) || p.plans[0]; setErr(''); setSent(null); setPlanKey(pl ? pl.key : ''); fitRows(pl); kindOf(pl); };
@@ -1860,7 +1857,21 @@ function CompanyForm({ onIssue, start }) {
   const fee = method === 'MFS' ? round2(sub * MFS_FEE) : 0, total = round2(sub + fee);
   const unit = plan && plan.perSeat ? 'seat' : 'account';
   /* Any edit to the CID / phone drops the found company and the job role: every later step and Previous Accounts go back to empty. */
-  const unverify = () => { findSeq.current++; setRole(''); setRoleText(''); setFinding(false); setFindErr(''); setErr(''); setSent(null); setCo(null); };
+  // step 2 shrinks to one line once a role is picked; arrow keys only move through the cards, Enter or Tab confirms
+  const [roleOpen, setRoleOpen] = useState(!(start && start.role.role));
+  const roleKeys = useRef(false), roleBox = useRef(null), typedRole = role === 'Other' ? roleText.trim() : role;
+  const showRoles = roleOpen || !typedRole;
+  const roleFocus = q => setTimeout(() => { const el = roleBox.current && roleBox.current.querySelector(q); if (el) el.focus({ preventScroll: true }); }, 0);
+  const shutRole = () => { if (!typedRole) return; setRoleOpen(false); roleFocus('.co-role button'); };
+  const openRole = () => { setRoleOpen(true); roleFocus('input:checked'); };
+  const roleKey = e => { roleKeys.current = true; if ((e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) && role && role !== 'Other') { e.preventDefault(); shutRole(); } };
+  // the click arrives on the radio itself, before React has the new role
+  const roleClick = e => { const v = e.target.type === 'radio' && e.target.value; if (!v || roleKeys.current) return; if (v === 'Other') setTimeout(() => roleRef.current && roleRef.current.focus(), 0); else { setRoleOpen(false); roleFocus('.co-role button'); } };
+  // leaving the typed role by a click elsewhere: shrink only after that click, so it lands where the person aimed
+  const roleBlur = e => { if (!typedRole || (e.relatedTarget && roleBox.current && roleBox.current.contains(e.relatedTarget))) return; let done = false;
+    const shut = () => { if (done) return; done = true; document.removeEventListener('click', later); if (!roleBox.current || !roleBox.current.contains(document.activeElement)) setRoleOpen(false); };
+    const later = () => setTimeout(shut, 0); document.addEventListener('click', later); setTimeout(shut, 400); };
+  const unverify = () => { findSeq.current++; setRole(''); setRoleText(''); setRoleOpen(true); setFinding(false); setFindErr(''); setErr(''); setSent(null); setCo(null); };
   const change = () => { unverify(); qRef.current.value = ''; qRef.current.focus(); };
   useEffect(() => { if (start) find({ preventDefault() {} }); }, []);
   const find = async e => {
@@ -1915,12 +1926,16 @@ function CompanyForm({ onIssue, start }) {
           </fieldset>
         </form>
         {!co && <p className="muted small co-hint">Find your company to start your order.</p>}
-        {co && <form className="vform co-reveal" onSubmit={e => e.preventDefault()}>
+        {co && <form className="vform co-reveal" ref={roleBox} onSubmit={e => { e.preventDefault(); shutRole(); }}>
           <fieldset className="fs" disabled={busyNow}><legend id="coRoleL"><span className="vstep">2</span><span>Your job role <span className="req">*</span></span></legend>
-            <div className="occ occ-2 occ-bare" role="radiogroup" aria-labelledby="coRoleL" aria-required="true">
+            {!showRoles && <div className="co-card co-role">
+              <span className="occ-ico"><Ico d={[(JOB_ROLE_OPTIONS.find(o => o.value === role) || {}).icon]} size={20} /></span><b>{typedRole}</b>
+              <button type="button" className="btn ghost sm" aria-label={'Change job role, now ' + typedRole} onClick={openRole}>Change</button></div>}
+            {showRoles && <><div className="occ occ-2 occ-bare" role="radiogroup" aria-labelledby="coRoleL" aria-required="true" onPointerDown={() => { roleKeys.current = false; }} onKeyDown={roleKey} onClick={roleClick}>
               {JOB_ROLE_OPTIONS.map(o => <RadioCard key={o.value} name="jobRole" o={o} on={role === o.value} onPick={v => { setRole(v); setErr(''); }} required />)}</div>
             {role === 'Other' && <div className="field"><label htmlFor="coRole">Type your job role <span className="req">*</span></label>
-              <input id="coRole" ref={roleRef} value={roleText} onChange={e => { setRoleText(e.target.value); setErr(''); }} maxLength={60} autoComplete="organization-title" placeholder="e.g. Marketing Manager" /></div>}
+              <div className="co-find"><input id="coRole" ref={roleRef} onBlur={roleBlur} value={roleText} onChange={e => { setRoleText(e.target.value); setErr(''); }} maxLength={60} autoComplete="organization-title" placeholder="e.g. Marketing Manager" />
+                <button type="submit" className="btn" disabled={!roleText.trim()}>Done</button></div></div>}</>}
           </fieldset>
         </form>}
         {co && !role && <p className="muted small co-hint">Choose your job role to see products and payment.</p>}
@@ -1932,14 +1947,13 @@ function CompanyForm({ onIssue, start }) {
               <div className="field"><label id="coPlanL" htmlFor="coPlan">Plan <span className="req">*</span></label>
                 <PlanPicker id="coPlan" labelId="coPlanL" plans={prod.plans} value={plan ? plan.key : ''} onPick={pickPlan} /></div>
             </div>
+            {!plan.ask && <div className="seatrow co-qty"><div><div className="flabel">Quantity</div><div className="muted small">{plan.perSeat ? `How many seats you want, min. ${minN}` : 'How many accounts you want'}</div></div>
+              <QtyStepper min={minN} value={count} onChange={setQty} disabled={busyNow} /></div>}
             <div className="muted small co-sub">{plan.companyPrice ? (prod.plans.every(p => p.companyPrice || p.ask) ? `${prod.name} plans at company-only prices.` : 'This plan is at your company price.') : `${prod.name} ${prod.plans.some(p => p.companyPrice) ? 'plan at our store price.' : 'plans at our store prices.'}`}</div>
             <CoDetails prod={prod} plan={plan} count={count} fee={fee} total={total} cid={co.cid} />
           </fieldset>
           {!plan.ask && <fieldset className="fs" disabled={busyNow}><legend><span className="vstep">4</span>Account details</legend>
-            <CompanyPurchase v={buy} onChange={v => { setBuy(v); setErr(''); }} qty={count} min={minN} onQty={setQty} needAddr={prod.address} product={prod.name} saved={co.savedAddress} billing={co.billing} disabled={busyNow}>
-              <div className="seatrow co-qty"><div><div className="flabel">Quantity</div><div className="muted small">{count} × {money(plan.price)}{plan.perSeat ? ` · seats, min. ${minN}` : ''}</div></div>
-                <QtyStepper min={minN} value={count} onChange={setQty} disabled={busyNow} /></div>
-            </CompanyPurchase>
+            <CompanyPurchase v={buy} onChange={v => { setBuy(v); setErr(''); }} qty={count} min={minN} onQty={setQty} needAddr={prod.address} product={prod.name} saved={co.savedAddress} billing={co.billing} disabled={busyNow} />
           </fieldset>}
           {!plan.ask && <><fieldset className="fs" disabled={busyNow}><legend><span className="vstep">5</span>Payment</legend>
             <div className="grid g2">

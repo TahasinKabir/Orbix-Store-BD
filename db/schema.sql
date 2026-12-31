@@ -499,6 +499,9 @@ ALTER TABLE customer_sessions ADD COLUMN IF NOT EXISTS password boolean NOT NULL
 CREATE TABLE IF NOT EXISTS customer_passwords (cid text PRIMARY KEY, hash text NOT NULL, set_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS password_links (
   cid text PRIMARY KEY, token_hash text NOT NULL UNIQUE, phone text NOT NULL DEFAULT '', admin_id text NOT NULL DEFAULT '', expires_at timestamptz NOT NULL);
-CREATE TABLE IF NOT EXISTS account_secrets (order_id text NOT NULL, line int NOT NULL DEFAULT 0, email text NOT NULL, sealed text NOT NULL, set_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (order_id, line, email));
+CREATE TABLE IF NOT EXISTS account_secrets (order_id text NOT NULL, line int NOT NULL DEFAULT 0, email text NOT NULL, sealed text NOT NULL, set_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE account_secrets ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'product';
+ALTER TABLE account_secrets DROP CONSTRAINT IF EXISTS account_secrets_pkey;
+CREATE UNIQUE INDEX IF NOT EXISTS account_secrets_one ON account_secrets (order_id, line, email, kind);
 CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value text NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS app_cache (key text PRIMARY KEY, value text NOT NULL, expires_at timestamptz NOT NULL);
