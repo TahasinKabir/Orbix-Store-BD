@@ -336,7 +336,7 @@ app.get('/api/live', async (req, res) => {
  */
 const SALES_SQL = `SELECT md5('orbix-live:' || r.request_id) AS id,
     coalesce(nullif(c.name, ''), r.name) AS name, (c.type = 'Company' OR r.account_type = 'Company') AS company,
-    r.product, r.plan, r.channel, r.live_published_at, r.note
+    r.product, r.plan, r.channel, r.live_published_at, r.note, r.months, r.is_demo
   FROM requests r LEFT JOIN customers c ON c.cid = r.cid AND r.cid <> ''
   WHERE r.live_feed_approved = 'true' AND r.account_type <> 'Vendor'
   ORDER BY r.live_published_at DESC, r.request_id DESC LIMIT 200`;
@@ -357,6 +357,15 @@ function publicName(name, company) {
   const last = w[w.length - 1].replace(/^[^\p{L}]+/u, '');
   return last ? first + ' ' + last.charAt(0).toLocaleUpperCase() + '.' : first;
 }
+/* Click-to-open details on the store show only what the row already shows plus the plan length. Nothing else about the order
+   (no CID, order / invoice number, amount, contact, address, company account or note) is ever sent. */
+function durationText(months, plan) {
+  let m = Number(months);
+  if (!(m > 0)) { const x = /(\d+)\s*months?\b/i.exec(String(plan || '')); m = x ? Number(x[1]) : 0; }
+  if (!(m > 0) || m > 60) return '';
+  m = Math.round(m * 10) / 10;
+  return m === 12 ? '1 year' : m + (m === 1 ? ' month' : ' months');
+}
 async function liveSales() {
     const { rows } = await getPool().query(SALES_SQL);
     const all = await getPool().query(`SELECT count(*)::int AS orders, count(DISTINCT coalesce(nullif(cid, ''), name))::int AS customers
@@ -368,6 +377,8 @@ async function liveSales() {
       plan: String(r.plan || ''),
       channel: CHANNELS.includes(r.channel) ? r.channel : /Created by /.test(r.note || '') ? 'WhatsApp' : 'Website',
       publishedAt: String(r.live_published_at || ''),
+      duration: durationText(r.months, r.plan),       // "1 month" / "3 months", '' when unknown
+      ...(String(r.is_demo) === 'true' ? { sample: true } : {}),   // demo rows: the store labels them as samples, never as real orders
     }));
     return { ok: true, orders: all.rows[0].orders, customers: all.rows[0].customers, items };
 }

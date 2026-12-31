@@ -792,8 +792,47 @@ function ago(iso, now) {
 const planPill = x => { const pl = String(x.plan || '').replace(/\s*·\s*1 month$/i, '').trim();   // "Netflix · TV", longer terms stay ("· 3 months")
   return pl && pl.toLowerCase() !== String(x.product || '').toLowerCase() ? x.product + ' · ' + pl : x.product; };
 
+const planOnly = x => String(x.plan || '').replace(/\s*·\s*\d+(\.\d+)?\s*(months?|days?|years?)$/i, '').trim();
+const DHAKA_DAY = { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' };
+function deliveredDay(iso, now) {             // a day, never a clock time: "Mon, 29 Dec 2026", "2 days ago"
+  const t = Date.parse(iso); if (!t) return null;
+  const key = d => new Date(d).toLocaleDateString('en-CA', DHAKA_DAY);
+  const days = Math.round((Date.parse(key(now)) - Date.parse(key(t))) / 864e5);
+  return { day: new Date(t).toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+    rel: days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 30 ? days + ' days ago' : '' };
+}
+/** Details of one Live Deliveries row. Only what the row already shows plus the plan length: no contact, order number or amount
+ *  is ever sent to the page. Demo rows say plainly that they are samples. */
+function LiveDetail({ x, onClose }) {
+  const [now] = useState(() => Date.now());
+  const k = x || LiveDetail.last || {}; if (x) LiveDetail.last = x;
+  const d = deliveredDay(k.publishedAt, now), plan = planOnly(k);
+  const rows = [
+    ['Customer', k.customerName],
+    ['Product', productTitle(k.product) || k.product],
+    plan && plan.toLowerCase() !== String(k.product || '').toLowerCase() ? ['Plan', plan] : null,
+    k.duration ? ['Duration', k.duration] : null,
+    ['Order source', <span className={'lv-ch lv-' + String(k.channel).toLowerCase()}>{CH_ICONS[k.channel] || CH_ICONS.Website}{k.channel}</span>],
+    ['Status', k.sample ? <span className="lv-sample">Sample</span> : <span className="lv-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>Delivered</span>],
+    d ? [k.sample ? 'Added' : 'Delivered', <>{d.day}{d.rel && <span className="lv-dim"> · {d.rel}</span>}</>] : null,
+  ].filter(Boolean);
+  return <Modal open={!!x} onOpenChange={v => { if (!v) onClose(); }} title={k.sample ? 'Sample delivery' : 'Delivery details'}>
+    <div className="lvd">
+      <div className="lvd-top">
+        <ProductLogo name={k.product} />
+        <div><b className="lvd-name">{k.customerName}</b><span className="lvd-what">{planPill(k)}</span></div>
+      </div>
+      {k.sample && <p className="lvd-note lvd-sample" role="note">This is a sample entry that shows how the feed works. It is not a real order.</p>}
+      <dl className="lvd-list">{rows.map(([t, v]) => <div key={t}><dt>{t}</dt><dd>{v}</dd></div>)}</dl>
+      <p className="lvd-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">{HI.shield.map((dd, i) => <path key={i} d={dd} strokeLinecap="round" strokeLinejoin="round" />)}</svg>
+        <span>Shown with first name and last initial only. Phone numbers, emails, order numbers and amounts are never shared.</span></p>
+    </div>
+  </Modal>;
+}
+
 const LiveSales = memo(function LiveSales({ data }) {
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(null);
   const [now, setNow] = useState(() => Date.now());
   const seen = useRef(null);                       // ids already on screen: anything new slides in at the top
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
@@ -830,7 +869,8 @@ const LiveSales = memo(function LiveSales({ data }) {
               <li key={x.id} className={'lv-row' + (fresh.has(x.id) ? ' lv-new' : '')}>
                 <ProductLogo name={x.product} />
                 <div className="lv-main">
-                  <b className="lv-name">{x.customerName}</b>
+                  <b className="lv-name"><button type="button" className="lv-open" aria-haspopup="dialog" onClick={() => setOpen(x)}
+                    aria-label={x.customerName + ', ' + planPill(x) + (x.sample ? ', sample' : '') + ': see details'}>{x.customerName}</button></b>
                   <div className="lv-tags">
                     <span className="lv-pill">{planPill(x)}</span>
                     <span className={'lv-ch lv-' + String(x.channel).toLowerCase()}>{CH_ICONS[x.channel] || CH_ICONS.Website}{x.channel}</span>
@@ -845,6 +885,7 @@ const LiveSales = memo(function LiveSales({ data }) {
           {items.length > LIVE_SHOW && <button type="button" className="lv-more" aria-expanded={all} onClick={() => setAll(v => !v)}>
             {all ? 'Show less ↑' : `See all ${items.length} sales ↓`}</button>}
         </div>
+        <LiveDetail x={open} onClose={() => setOpen(null)} />
       </div>
     </section>);
 });
